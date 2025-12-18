@@ -157,79 +157,95 @@ class _MedRefillPageState extends State<MedRefillPage> {
   Widget build(BuildContext context) {
     return Scaffold(
       backgroundColor: const Color(0xFF2E96B2),
-      body: Stack(
+      body: Column(
         children: [
-          Container(
-            height: 250,
-            width: double.infinity,
-            color: const Color(0xFF2E96B2),
-          ),
-          Column(
-            children: [
-              SafeArea(
-                bottom: false,
-                child: Padding(
-                  padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 20),
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
+          SafeArea(
+            bottom: false,
+            child: Padding(
+              padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 20),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  Row(
+                    mainAxisAlignment: MainAxisAlignment.spaceBetween,
                     children: [
-                      Row(
-                        children: [
-                          Container(
-                            padding: const EdgeInsets.all(5),
-                            decoration: BoxDecoration(
-                              color: Colors.white,
-                              borderRadius: BorderRadius.circular(12),
-                              boxShadow: [
-                                BoxShadow(
-                                  color: Colors.black.withOpacity(0.1),
-                                  blurRadius: 4,
-                                  offset: const Offset(0, 2),
-                                ),
-                              ],
-                            ),
-                            child: IconButton(
-                              onPressed: () => Navigator.pop(context),
-                              icon: const Icon(
-                                Icons.arrow_back_ios_new,
-                                color: Color(0xFF2E96B2),
-                                size: 28,
-                              ),
-                            ),
-                          ),
-                          const Spacer(),
-                          Text(
-                            widget.medication.name ?? "Medicine",
-                            style: const TextStyle(
-                              color: Colors.white,
-                              fontSize: 26,
-                              fontWeight: FontWeight.bold,
-                            ),
-                          ),
-                          const Spacer(flex: 2),
-                        ],
-                      ),
-                      const SizedBox(height: 45),
-                      const Text(
-                        "Do you want to set a Refill Reminder?",
-                        style: TextStyle(
+                      Container(
+                        padding: const EdgeInsets.all(5),
+                        decoration: BoxDecoration(
                           color: Colors.white,
-                          fontSize: 22,
-                          fontWeight: FontWeight.w600,
+                          borderRadius: BorderRadius.circular(15),
+                          boxShadow: [
+                            BoxShadow(
+                              color: Colors.black.withOpacity(0.1),
+                              blurRadius: 4,
+                              offset: const Offset(0, 2),
+                            ),
+                          ],
+                        ),
+                        child: IconButton(
+                          onPressed: () => Navigator.pop(context),
+                          icon: const Icon(
+                            Icons.arrow_back_ios_new,
+                            color: Color(0xFF2E96B2),
+                            size: 28,
+                          ),
                         ),
                       ),
-                      // Simple hint
-                      const SizedBox(height: 8),
-                      Text( "Fill both fields with numbers only",
-                        style: TextStyle(
-                          color: Colors.white.withOpacity(0.8),
-                          fontSize: 14,
+                      Expanded(
+                        child: Text(
+                          widget.medication.name ?? "Medicine",
+                          style: const TextStyle(
+                            color: Colors.white,
+                            fontSize: 26,
+                            fontWeight: FontWeight.bold,
+                          ),
+                          textAlign: TextAlign.center,
+                          maxLines: 2,
+                          overflow: TextOverflow.visible,
+                        ),
+                      ),
+                      // Invisible container to balance the row
+                      Opacity(
+                        opacity: 0,
+                        child: Container(
+                          padding: const EdgeInsets.all(5),
+                          decoration: BoxDecoration(
+                            color: Colors.white,
+                            borderRadius: BorderRadius.circular(15),
+                          ),
+                          child: IconButton(
+                            onPressed: null,
+                            icon: const Icon(
+                              Icons.arrow_back_ios_new,
+                              size: 28,
+                            ),
+                          ),
                         ),
                       ),
                     ],
                   ),
-                ),
+                  const SizedBox(height: 15),
+                  const Text(
+                    "Set a Refill Reminder",
+                    style: TextStyle(
+                      color: Colors.white,
+                      fontSize: 22,
+                      fontWeight: FontWeight.w600,
+                    ),
+                  ),
+                  // Simple hint
+                  const SizedBox(height: 5),
+                  Text( "Fill both fields with numbers only",
+                    style: TextStyle(
+                      color: Colors.white.withOpacity(0.8),
+                      fontSize: 14,
+                    ),
+                  ),
+                ],
               ),
+            ),
+          ),
 
               Expanded(
                 child: ClipRRect(
@@ -316,8 +332,7 @@ class _MedRefillPageState extends State<MedRefillPage> {
               ),
             ],
           ),
-        ],
-      ),
+
     );
   }
 
@@ -369,7 +384,7 @@ class _MedRefillPageState extends State<MedRefillPage> {
               child: Icon(
                 Icons.error_outline,
                 color: Colors.red,
-                size: 20,
+                size: 18,
               ),
             ),
         ],

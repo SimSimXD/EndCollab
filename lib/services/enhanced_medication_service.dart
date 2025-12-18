@@ -4,6 +4,9 @@ import 'dart:convert';
 import 'package:flutter/services.dart';
 import 'package:flutter/foundation.dart';
 import 'package:http/http.dart' as http;
+import 'package:string_similarity/string_similarity.dart';
+import 'package:fuzzywuzzy/fuzzywuzzy.dart' as fuzzy;
+import 'ai_medication_service.dart';
 
 class MedicationDatabaseService {
   // Singleton instance
@@ -40,7 +43,7 @@ class MedicationDatabaseService {
   }
 
   // Search medications
-  List<Map<String, dynamic>> searchMedications(String query) {
+  List<Map<String, dynamic>> searchMedications(String query, {bool fuzzySearch = false}) {
     if (query.isEmpty) {
       // Return popular medications (first 10)
       return _medications.take(10).toList();
@@ -52,14 +55,19 @@ class MedicationDatabaseService {
     for (var medication in _medications) {
       final name = medication['name']?.toString().toLowerCase() ?? '';
       final generic = medication['genericName']?.toString().toLowerCase() ?? '';
-      final category = medication['category']?.toString().toLowerCase() ?? '';
-      final uses = (medication['commonUses'] as List<dynamic>?)?.join(' ').toLowerCase() ?? '';
-
-      if (name.contains(lowerQuery) ||
-          generic.contains(lowerQuery) ||
-          category.contains(lowerQuery) ||
-          uses.contains(lowerQuery)) {
+      
+      // Traditional substring search
+      if (name.contains(lowerQuery) || generic.contains(lowerQuery)) {
         results.add(medication);
+      } 
+      // Add fuzzy search if enabled
+      else if (fuzzySearch && lowerQuery.length >= 4) {
+        final nameSim = StringSimilarity.compareTwoStrings(name, lowerQuery);
+        final genSim = StringSimilarity.compareTwoStrings(generic, lowerQuery);
+        
+        if (nameSim > 0.7 || genSim > 0.7) {
+          results.add(medication);
+        }
       }
     }
 
@@ -67,12 +75,22 @@ class MedicationDatabaseService {
     results.sort((a, b) {
       final aName = a['name']?.toString().toLowerCase() ?? '';
       final bName = b['name']?.toString().toLowerCase() ?? '';
+      final aGeneric = a['genericName']?.toString().toLowerCase() ?? '';
+      final bGeneric = b['genericName']?.toString().toLowerCase() ?? '';
 
+      // High priority for exact name match
       if (aName == lowerQuery) return -1;
       if (bName == lowerQuery) return 1;
 
-      if (aName.startsWith(lowerQuery)) return -1;
-      if (bName.startsWith(lowerQuery)) return 1;
+      // Priority for name starting with query
+      if (aName.startsWith(lowerQuery) != bName.startsWith(lowerQuery)) {
+        return aName.startsWith(lowerQuery) ? -1 : 1;
+      }
+      
+      // Priority for generic starting with query
+      if (aGeneric.startsWith(lowerQuery) != bGeneric.startsWith(lowerQuery)) {
+        return aGeneric.startsWith(lowerQuery) ? -1 : 1;
+      }
 
       return aName.compareTo(bName);
     });
@@ -341,6 +359,69 @@ class EnhancedMedicationService {
       'notes': 'Brand name for clotrimazole cream',
     },
     {
+      'name': 'Furosemide',
+      'genericName': 'Furosemide',
+      'dosageOptions': [
+        {'strength': '20 mg', 'form': 'Tablet', 'unit': 'mg'},
+        {'strength': '40 mg', 'form': 'Tablet', 'unit': 'mg'},
+      ],
+      'defaultDosage': {'strength': '40 mg', 'form': 'Tablet', 'unit': 'mg'},
+      'category': 'Cardiovascular',
+      'commonUses': ['Edema', 'Hypertension', 'Heart Failure'],
+      'frequencyOptions': ['Once daily', 'Twice daily'],
+      'commonDosage': '20-40 mg once daily',
+      'requiresMeal': false,
+      'source': 'local',
+      'notes': 'Diuretic (water pill)',
+    },
+    {
+      'name': 'Lasix',
+      'genericName': 'Furosemide',
+      'dosageOptions': [
+        {'strength': '20 mg', 'form': 'Tablet', 'unit': 'mg'},
+        {'strength': '40 mg', 'form': 'Tablet', 'unit': 'mg'},
+      ],
+      'defaultDosage': {'strength': '40 mg', 'form': 'Tablet', 'unit': 'mg'},
+      'category': 'Cardiovascular',
+      'commonUses': ['Edema', 'Hypertension', 'Heart Failure'],
+      'frequencyOptions': ['Once daily', 'Twice daily'],
+      'commonDosage': '20-40 mg once daily',
+      'requiresMeal': false,
+      'source': 'local',
+      'notes': 'Brand name for Furosemide',
+    },
+    {
+      'name': 'Tamiflu',
+      'genericName': 'Oseltamivir',
+      'dosageOptions': [
+        {'strength': '30 mg', 'form': 'Capsule', 'unit': 'mg'},
+        {'strength': '45 mg', 'form': 'Capsule', 'unit': 'mg'},
+        {'strength': '75 mg', 'form': 'Capsule', 'unit': 'mg'},
+      ],
+      'defaultDosage': {'strength': '75 mg', 'form': 'Capsule', 'unit': 'mg'},
+      'category': 'Antivirals',
+      'commonUses': ['Influenza (Flu)', 'Flu Prevention'],
+      'frequencyOptions': ['Twice daily for 5 days'],
+      'commonDosage': '75 mg twice daily',
+      'requiresMeal': true,
+      'source': 'local',
+    },
+    {
+      'name': 'Amlodipine',
+      'genericName': 'Amlodipine Besylate',
+      'dosageOptions': [
+        {'strength': '5 mg', 'form': 'Tablet', 'unit': 'mg'},
+        {'strength': '10 mg', 'form': 'Tablet', 'unit': 'mg'},
+      ],
+      'defaultDosage': {'strength': '5 mg', 'form': 'Tablet', 'unit': 'mg'},
+      'category': 'Cardiovascular',
+      'commonUses': ['Hypertension', 'Chest Pain (Angina)'],
+      'frequencyOptions': ['Once daily'],
+      'commonDosage': '5-10 mg once daily',
+      'requiresMeal': false,
+      'source': 'local',
+    },
+    {
       'name': 'Paracetamol',
       'genericName': 'Paracetamol',
       'dosageOptions': [
@@ -366,7 +447,24 @@ class EnhancedMedicationService {
       'frequencyOptions': ['Every 4-6 hours'],
       'commonDosage': '500 mg every 4-6 hours',
       'requiresMeal': false,
+    },
+    {
+      'name': 'Xanax',
+      'genericName': 'Alprazolam',
+      'dosageOptions': [
+        {'strength': '0.25 mg', 'form': 'Tablet', 'unit': 'mg'},
+        {'strength': '0.5 mg', 'form': 'Tablet', 'unit': 'mg'},
+        {'strength': '1 mg', 'form': 'Tablet', 'unit': 'mg'},
+        {'strength': '2 mg', 'form': 'Tablet', 'unit': 'mg'},
+      ],
+      'defaultDosage': {'strength': '0.5 mg', 'form': 'Tablet', 'unit': 'mg'},
+      'category': 'Anxiety / Sedative',
+      'commonUses': ['Anxiety', 'Panic Disorders'],
+      'frequencyOptions': ['Three times daily', 'As needed'],
+      'commonDosage': '0.25-0.5 mg three times daily',
+      'requiresMeal': false,
       'source': 'local',
+      'notes': 'Alprazolam (brand name Xanax)',
     },
   ];
 
@@ -407,10 +505,25 @@ class EnhancedMedicationService {
       }
     }
 
-    // 3. Try API search as fallback (only if we have few results)
-    if (allResults.length < 5 && query.length >= 3) {
+    // 4. Try fuzzy search if minimal results
+    if (allResults.length < 3 && lowerQuery.length >= 3) {
+      final fuzzyResults = _databaseService.searchMedications(lowerQuery, fuzzySearch: true);
+      for (var med in fuzzyResults) {
+        if (!_isDuplicate(allResults, med)) {
+          allResults.add(_formatMedicationForDisplay(med));
+        }
+      }
+    }
+
+    // 5. Try API search as fallback
+    // Only if we have few results AND no good prefix matches in local/database
+    final hasGoodMatch = allResults.any((med) => 
+        (med['name']?.toString().toLowerCase().startsWith(lowerQuery) ?? false) || 
+        (med['genericName']?.toString().toLowerCase().startsWith(lowerQuery) ?? false));
+
+    if (allResults.length < 5 && lowerQuery.length >= 3 && !hasGoodMatch) {
       try {
-        final apiResults = await _searchRxNorm(query);
+        final apiResults = await _searchRxNorm(lowerQuery);
         for (var apiMed in apiResults) {
           if (!_isDuplicate(allResults, apiMed)) {
             allResults.add(_formatMedicationForDisplay(apiMed));
@@ -424,21 +537,74 @@ class EnhancedMedicationService {
       }
     }
 
-    // Sort by relevance
+    // Final sorting with comprehensive scores
     allResults.sort((a, b) {
       final aName = a['name']?.toString().toLowerCase() ?? '';
       final bName = b['name']?.toString().toLowerCase() ?? '';
       final aGeneric = a['genericName']?.toString().toLowerCase() ?? '';
       final bGeneric = b['genericName']?.toString().toLowerCase() ?? '';
 
-      int scoreA = _calculateMatchScore(aName, aGeneric, lowerQuery);
-      int scoreB = _calculateMatchScore(bName, bGeneric, lowerQuery);
+      int scoreA = _calculateEnhancedMatchScore(aName, aGeneric, lowerQuery);
+      int scoreB = _calculateEnhancedMatchScore(bName, bGeneric, lowerQuery);
 
-      return scoreB.compareTo(scoreA); // Higher score first
+      if (scoreA != scoreB) return scoreB.compareTo(scoreA);
+      
+      // Tie-breaker: Prioritize local/database over API for better data quality
+      final aSource = a['source']?.toString().toLowerCase() ?? '';
+      final bSource = b['source']?.toString().toLowerCase() ?? '';
+      
+      final sourcePriority = {'local': 0, 'database': 1, 'json': 1, 'api': 2, 'api_approx': 3};
+      final priorityA = sourcePriority[aSource] ?? 99;
+      final priorityB = sourcePriority[bSource] ?? 99;
+      
+      if (priorityA != priorityB) return priorityA.compareTo(priorityB);
+      
+      return aName.compareTo(bName);
     });
 
-    // Remove duplicates and return
     return _removeDuplicates(allResults).take(20).toList();
+  }
+
+  // NEW: Smart AI-powered search
+  static Future<List<Map<String, dynamic>>> smartSearchAI(String query) async {
+    return await AiMedicationService.smartSearch(query);
+  }
+
+  // Enhanced scoring method using string similarity
+  static int _calculateEnhancedMatchScore(String name, String generic, String query) {
+    int score = 0;
+
+    // Normalize
+    name = name.toLowerCase();
+    generic = generic.toLowerCase();
+    query = query.toLowerCase();
+
+    // 1. Exact Matches (Highest Priority)
+    if (name == query) return 1000;
+    if (generic == query) return 900;
+
+    // 2. Prefix Matches
+    if (name.startsWith(query)) score += 500;
+    else if (generic.startsWith(query)) score += 400;
+
+    // 3. Substring Matches
+    if (name.contains(query)) score += 200;
+    else if (generic.contains(query)) score += 150;
+
+    // 4. Fuzzy Similarity (Dice's Coefficient)
+    double diceSim = StringSimilarity.compareTwoStrings(name, query);
+    double genericSim = StringSimilarity.compareTwoStrings(generic, query);
+    double bestSim = diceSim > genericSim ? diceSim : genericSim;
+
+    if (bestSim > 0.85) score += 300;
+    else if (bestSim > 0.7) score += 100;
+    else if (bestSim > 0.5) score += 50;
+
+    // 5. Partial Ratio (Levenshtein based - handles missing words/reordering)
+    int partialRatio = fuzzy.partialRatio(name, query);
+    if (partialRatio > 90) score += 100;
+
+    return score;
   }
 
   // Check for duplicates
@@ -636,10 +802,13 @@ class EnhancedMedicationService {
       return true;
     }
 
-    // 6. Check for common abbreviations
-    final abbreviationMatches = _checkAbbreviations(query, name, generic);
-    if (abbreviationMatches) {
-      return true;
+    // 7. Fuzzy match for typos (e.g., "xinax" matches "xanax")
+    if (query.length >= 4) {
+      final diceSim = StringSimilarity.compareTwoStrings(name, query);
+      final genericSim = StringSimilarity.compareTwoStrings(generic, query);
+      if (diceSim > 0.7 || genericSim > 0.7) {
+        return true;
+      }
     }
 
     return false;
@@ -673,14 +842,14 @@ class EnhancedMedicationService {
   static bool _checkAbbreviations(String query, String name, String generic) {
     final abbreviationMap = {
       'para': ['paracetamol', 'acetaminophen'],
-      'acet': ['acetaminophen', 'paracetamol'],
+      'acet': ['acetaminophen', 'paracetamol', 'acetylsalicylic acid'],
       'ibu': ['ibuprofen'],
-      'amox': ['amoxicillin'],
+      'amox': ['amoxicillin', 'amoxicillin/clavulanate'],
       'metro': ['metronidazole'],
       'cet': ['cetirizine'],
       'omep': ['omeprazole'],
       'meta': ['metformin'],
-      'asp': ['aspirin'],
+      'asp': ['aspirin', 'acetylsalicylic acid'],
       'chlor': ['chlorpheniramine'],
       'vit': ['vitamin'],
       'd': ['vitamin d', 'cholecalciferol'],
@@ -688,6 +857,13 @@ class EnhancedMedicationService {
       'clot': ['clotrimazole'],
       'sim': ['simvastatin'],
       'levo': ['levothyroxine'],
+      'ator': ['atorvastatin'],
+      'aml': ['amlodipine'],
+      'lisin': ['lisinopril'],
+      'gab': ['gabapentin'],
+      'vent': ['ventolin', 'salbutamol'],
+      'salb': ['salbutamol'],
+      'augment': ['augmentin', 'amoxicillin/clavulanate'],
     };
 
     if (abbreviationMap.containsKey(query)) {
@@ -812,6 +988,58 @@ class EnhancedMedicationService {
           return results.take(15).toList();
         }
       }
+
+      // If drugs.json returned nothing, try approximate term search for better partial matching
+      final approxUrl = Uri.parse('https://rxnav.nlm.nih.gov/REST/approximateTerm.json?term=$query&maxEntries=5');
+      final approxResponse = await http.get(approxUrl);
+      if (approxResponse.statusCode == 200) {
+        final approxData = json.decode(approxResponse.body);
+        final candidates = approxData['approximateGroup']?['candidate'];
+        if (candidates != null && candidates is List && candidates.isNotEmpty) {
+          final results = <Map<String, dynamic>>[];
+          // Take the top candidate and get its groups
+          final bestRxcui = candidates[0]['rxcui'];
+          if (bestRxcui != null) {
+            final detailUrl = Uri.parse('https://rxnav.nlm.nih.gov/REST/rxcui/$bestRxcui/properties.json');
+            final detailResponse = await http.get(detailUrl);
+            if (detailResponse.statusCode == 200) {
+              final detailData = json.decode(detailResponse.body);
+              final props = detailData['properties'];
+              if (props != null) {
+                final medName = props['name']?.toString() ?? '';
+                if (medName.isNotEmpty) {
+                   final parsedName = _parseMedicationName(medName);
+                   results.add({
+                    'name': parsedName['name'] ?? medName,
+                    'genericName': parsedName['genericName'] ?? medName,
+                    'dosageOptions': [
+                      {
+                        'strength': parsedName['strength'] ?? '?',
+                        'form': parsedName['form'] ?? 'Tablet',
+                        'unit': _getUnitFromForm(parsedName['form'] ?? 'Tablet'),
+                      }
+                    ],
+                    'defaultDosage': {
+                      'strength': parsedName['strength'] ?? '?',
+                      'form': parsedName['form'] ?? 'Tablet',
+                      'unit': _getUnitFromForm(parsedName['form'] ?? 'Tablet'),
+                    },
+                    'category': parsedName['category'] ?? 'Other',
+                    'commonUses': _getCommonUsesForCategory(parsedName['category'] ?? 'Other'),
+                    'frequencyOptions': _getFrequencyForForm(parsedName['form'] ?? 'Tablet'),
+                    'commonDosage': _getCommonDosage(parsedName['form'] ?? 'Tablet'),
+                    'requiresMeal': _requiresMeal(parsedName['name'] ?? '', parsedName['category'] ?? 'Other'),
+                    'source': 'api_approx',
+                    'rxNormName': medName,
+                    'rxcui': bestRxcui,
+                  });
+                }
+              }
+            }
+          }
+          return results;
+        }
+      }
     } catch (e) {
       // Return empty list on error
     }
@@ -911,7 +1139,7 @@ class EnhancedMedicationService {
       return 'Apply drops as directed';
     }
 
-    return 'Use as directed';
+    return 'Dosage as directed by physician';
   }
 
   // Helper for requiresMeal
@@ -1017,16 +1245,22 @@ class EnhancedMedicationService {
     final words = lowerName.split(' ');
     String name = words[0];
     
+    // List of technical/junk words to skip when identifying the medication name
+    final forbiddenWords = {
+      'nda', 'anda', 'hr', 'hrs', 'hour', 'hours', 'usp', 'bp', 'ip', 'mg', 'g', 'ml', 'mcg',
+      'extended', 'release', 'delayed', 'sustained', 'coated', 'film', 'oral', 'tablet', 'capsule'
+    };
+    
     for (var word in words) {
       // Remove special chars to check content
-      String cleanWord = word.replaceAll(RegExp(r'[^\w]'), '');
+      String cleanWord = word.replaceAll(RegExp(r'[^\w]'), '').toLowerCase();
       
-      // Skip if empty, starts with digit, or shorter than 2 chars (unless it's a known short med?)
-      // We want the first REAL word (e.g. "Acetaminophen" from "12 Hour Acetaminophen")
+      // Skip if empty, starts with digit, is shorter than 2 chars, or is a forbidden technical word
       if (cleanWord.isNotEmpty && 
           !RegExp(r'^\d').hasMatch(cleanWord) && 
-          cleanWord.length > 1) {
-        name = word; // Keep original casing/chars for now, clean later if needed
+          cleanWord.length > 1 &&
+          !forbiddenWords.contains(cleanWord)) {
+        name = word;
         break;
       }
     }
@@ -1126,8 +1360,12 @@ class EnhancedMedicationService {
     } else if (lowerMedName.contains('clotrimazole') ||
         lowerMedName.contains('miconazole') ||
         lowerMedName.contains('ketoconazole') ||
+        lowerName.contains('alprazolam') ||
+        lowerName.contains('xanax') ||
+        lowerName.contains('diazepam') ||
+        lowerName.contains('lorazepam') ||
         lowerName.contains('antifungal')) {
-      category = 'Antifungal';
+      category = (lowerName.contains('clot') || lowerName.contains('azole')) ? 'Antifungal' : 'Anxiety / Sedative';
     } else if (lowerName.contains('cream') || lowerName.contains('ointment') ||
         lowerName.contains('lotion') || lowerName.contains('topical') ||
         lowerName.contains('gel')) {
