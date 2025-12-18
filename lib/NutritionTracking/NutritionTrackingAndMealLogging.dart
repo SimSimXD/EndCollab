@@ -70,9 +70,9 @@ class _NutritionMealPageState extends State<NutritionMealPage> {
             ],
           ),
           child: CircleAvatar(
-            radius: 24,
+            radius: 22, // Slightly smaller
             backgroundColor: Colors.transparent,
-            child: Icon(Icons.person, color: Colors.white, size: 28),
+            child: Icon(Icons.person, color: Colors.white, size: 24), // Smaller icon
           ),
         ),
         const SizedBox(width: 12),
@@ -83,7 +83,7 @@ class _NutritionMealPageState extends State<NutritionMealPage> {
               Text(
                 userName,
                 style: TextStyle(
-                  fontSize: 24,
+                  fontSize: 20, // Smaller font
                   fontWeight: FontWeight.bold,
                   color: Color(0xFF1A1A1A),
                 ),
@@ -346,13 +346,13 @@ class _NutritionMealPageState extends State<NutritionMealPage> {
           children: [
             // Modern Header
             Padding(
-              padding: const EdgeInsets.all(20),
+              padding: const EdgeInsets.all(16), // Reduced padding
               child: _modernHeader(),
             ),
 
             // Statistics Cards
             Padding(
-              padding: const EdgeInsets.symmetric(horizontal: 30),
+              padding: const EdgeInsets.symmetric(horizontal: 16), // Reduced padding
               child: Row(
                 children: [
                   Expanded(
@@ -378,14 +378,14 @@ class _NutritionMealPageState extends State<NutritionMealPage> {
 
             // Title
             Padding(
-              padding: const EdgeInsets.fromLTRB(20, 24, 20, 16),
+              padding: const EdgeInsets.fromLTRB(16, 20, 16, 12), // Reduced padding
               child: Row(
                 mainAxisAlignment: MainAxisAlignment.spaceBetween,
                 children: [
                   Text(
                     "Track Your Meals",
                     style: TextStyle(
-                      fontSize: 22,
+                      fontSize: 20, // Smaller font
                       fontWeight: FontWeight.bold,
                       color: Color(0xFF1A1A1A),
                     ),
@@ -400,7 +400,7 @@ class _NutritionMealPageState extends State<NutritionMealPage> {
                       "4 Categories",
                       style: TextStyle(
                         color: Color(0xFF2E96B2),
-                        fontSize: 18,
+                        fontSize: 14, // Smaller font
                         fontWeight: FontWeight.w600,
                       ),
                     ),
@@ -412,11 +412,11 @@ class _NutritionMealPageState extends State<NutritionMealPage> {
             // MEAL BUTTONS GRID
             Expanded(
               child: Padding(
-                padding: const EdgeInsets.symmetric(horizontal: 20),
+                padding: const EdgeInsets.symmetric(horizontal: 16), // Reduced padding
                 child: GridView.count(
                   crossAxisCount: 2,
-                  crossAxisSpacing: 16,
-                  mainAxisSpacing: 16,
+                  crossAxisSpacing: 12, // Reduced spacing
+                  mainAxisSpacing: 12, // Reduced spacing
                   children: [
                     _buildMealCard(
                       mealType: "Breakfast",
@@ -468,35 +468,35 @@ class _NutritionMealPageState extends State<NutritionMealPage> {
 
       // FLOATING ACTION BUTTON for Summary with summary.png icon
       floatingActionButton: Container(
-        width: 68,
-        height: 68,
+        width: 60, // Smaller button
+        height: 60, // Smaller button
         decoration: BoxDecoration(
           gradient: LinearGradient(
             colors: [Color(0xFF2E96B2), Color(0xFF3AA8C6)],
             begin: Alignment.topLeft,
             end: Alignment.bottomRight,
           ),
-          borderRadius: BorderRadius.circular(34),
+          borderRadius: BorderRadius.circular(30),
           boxShadow: [
             BoxShadow(
-              color: Color(0xFF2E96B2).withOpacity(0.4),
-              blurRadius: 20,
-              offset: Offset(0, 8),
+              color: Color(0xFF2E96B2).withOpacity(0.3), // Softer shadow
+              blurRadius: 12,
+              offset: Offset(0, 4),
             ),
           ],
         ),
         child: Material(
           color: Colors.transparent,
           child: InkWell(
-            borderRadius: BorderRadius.circular(34),
+            borderRadius: BorderRadius.circular(30),
             onTap: () {
               _navigateToSummaryPage();
             },
             child: Center(
               child: Image.asset(
                 "assets/icons/summary.png",
-                width: 32,
-                height: 32,
+                width: 28, // Smaller icon
+                height: 28, // Smaller icon
               ),
             ),
           ),
@@ -530,14 +530,14 @@ class _NutritionMealPageState extends State<NutritionMealPage> {
     required Color color,
   }) {
     return Container(
-      padding: EdgeInsets.all(16),
+      padding: EdgeInsets.all(12), // Reduced padding
       decoration: BoxDecoration(
         color: color,
-        borderRadius: BorderRadius.circular(20),
+        borderRadius: BorderRadius.circular(16), // Smaller radius
         boxShadow: [
           BoxShadow(
             color: Colors.black.withOpacity(0.05),
-            blurRadius: 10,
+            blurRadius: 8,
             offset: Offset(0, 4),
           ),
         ],
@@ -545,29 +545,30 @@ class _NutritionMealPageState extends State<NutritionMealPage> {
       child: Row(
         children: [
           Container(
-            padding: EdgeInsets.all(8),
+            padding: EdgeInsets.all(6), // Reduced padding
             decoration: BoxDecoration(
               color: Color(0xFF2E96B2).withOpacity(0.1),
-              borderRadius: BorderRadius.circular(12),
+              borderRadius: BorderRadius.circular(10), // Smaller radius
             ),
-            child: Icon(icon, color: Color(0xFF2E96B2), size: 24),
+            child: Icon(icon, color: Color(0xFF2E96B2), size: 20), // Smaller icon
           ),
-          SizedBox(width: 12),
+          SizedBox(width: 10), // Reduced spacing
           Column(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
               Text(
                 count,
                 style: TextStyle(
-                  fontSize: 24,
+                  fontSize: 20, // Smaller font
                   fontWeight: FontWeight.bold,
                   color: Colors.grey[800],
                 ),
               ),
+              SizedBox(height: 2), // Reduced spacing
               Text(
                 label,
                 style: TextStyle(
-                  fontSize: 12,
+                  fontSize: 11, // Smaller font
                   color: Colors.grey[600],
                   fontWeight: FontWeight.w500,
                 ),
@@ -596,63 +597,63 @@ class _NutritionMealPageState extends State<NutritionMealPage> {
     return Container(
       decoration: BoxDecoration(
         gradient: gradient,
-        borderRadius: BorderRadius.circular(24),
+        borderRadius: BorderRadius.circular(20), // Smaller radius
         boxShadow: [
           BoxShadow(
             color: color.withOpacity(0.3),
-            blurRadius: 15,
-            offset: Offset(0, 8),
+            blurRadius: 12,
+            offset: Offset(0, 6),
           ),
         ],
       ),
       child: Material(
         color: Colors.transparent,
         child: InkWell(
-          borderRadius: BorderRadius.circular(24),
+          borderRadius: BorderRadius.circular(20),
           onTap: () {
             _showAddMealDialog(mealType, redirectToSummary: true);
           },
           child: Padding(
-            padding: const EdgeInsets.all(20),
+            padding: const EdgeInsets.all(16), // Reduced padding
             child: Column(
               mainAxisAlignment: MainAxisAlignment.center,
               children: [
                 Container(
-                  width: 60,
-                  height: 60,
+                  width: 50, // Smaller container
+                  height: 50, // Smaller container
                   decoration: BoxDecoration(
                     color: Colors.white.withOpacity(0.2),
-                    borderRadius: BorderRadius.circular(20),
+                    borderRadius: BorderRadius.circular(16), // Smaller radius
                   ),
                   child: Center(
                     child: Image.asset(
                       iconPath,
-                      width: 32,
-                      height: 32,
+                      width: 28, // Smaller icon
+                      height: 28, // Smaller icon
                     ),
                   ),
                 ),
-                SizedBox(height: 12),
+                SizedBox(height: 10), // Reduced spacing
                 Text(
                   mealType,
                   style: TextStyle(
                     color: Colors.white,
-                    fontSize: 18,
+                    fontSize: 16, // Smaller font
                     fontWeight: FontWeight.bold,
                   ),
                 ),
-                SizedBox(height: 8),
+                SizedBox(height: 6), // Reduced spacing
                 Container(
-                  padding: EdgeInsets.symmetric(horizontal: 12, vertical: 4),
+                  padding: EdgeInsets.symmetric(horizontal: 10, vertical: 4),
                   decoration: BoxDecoration(
                     color: Colors.white.withOpacity(0.2),
-                    borderRadius: BorderRadius.circular(12),
+                    borderRadius: BorderRadius.circular(10),
                   ),
                   child: Text(
                     "$todayMealCount today • $mealCount total",
                     style: TextStyle(
                       color: Colors.white,
-                      fontSize: 12,
+                      fontSize: 11, // Smaller font
                       fontWeight: FontWeight.w500,
                     ),
                   ),
@@ -710,45 +711,45 @@ class _NutritionMealPageState extends State<NutritionMealPage> {
           builder: (context, setStateDialog) {
             return Dialog(
               shape: RoundedRectangleBorder(
-                borderRadius: BorderRadius.circular(24),
+                borderRadius: BorderRadius.circular(20), // Smaller radius
               ),
               child: ConstrainedBox(
                 constraints: BoxConstraints(
-                  maxHeight: MediaQuery.of(context).size.height * 0.8,
+                  maxHeight: MediaQuery.of(context).size.height * 0.75, // Slightly smaller
                 ),
                 child: Form(
                   key: _formKey,
                   child: Padding(
-                    padding: const EdgeInsets.all(20.0),
+                    padding: const EdgeInsets.all(16.0), // Reduced padding
                     child: Column(
                       mainAxisSize: MainAxisSize.min,
                       children: [
                         Row(
                           children: [
                             Container(
-                              padding: EdgeInsets.all(8),
+                              padding: EdgeInsets.all(6), // Reduced padding
                               decoration: BoxDecoration(
                                 color: Color(0xFF2E96B2).withOpacity(0.1),
-                                borderRadius: BorderRadius.circular(12),
+                                borderRadius: BorderRadius.circular(10), // Smaller radius
                               ),
                               child: Icon(
                                 Icons.restaurant_menu_rounded,
                                 color: Color(0xFF2E96B2),
-                                size: 24,
+                                size: 20, // Smaller icon
                               ),
                             ),
-                            SizedBox(width: 12),
+                            SizedBox(width: 10), // Reduced spacing
                             Text(
                               existingMeal == null ? "Add $mealType" : "Edit $mealType",
                               style: const TextStyle(
-                                fontSize: 20,
+                                fontSize: 18, // Smaller font
                                 fontWeight: FontWeight.bold,
                                 color: Colors.grey,
                               ),
                             ),
                           ],
                         ),
-                        const SizedBox(height: 20),
+                        const SizedBox(height: 16),
                         Expanded(
                           child: SingleChildScrollView(
                             child: Column(
@@ -761,19 +762,20 @@ class _NutritionMealPageState extends State<NutritionMealPage> {
                                     labelText: "Food Name *",
                                     hintText: "Type food name...",
                                     border: OutlineInputBorder(
-                                      borderRadius: BorderRadius.circular(16),
+                                      borderRadius: BorderRadius.circular(12), // Smaller radius
                                       borderSide: BorderSide(color: Colors.grey[300]!),
                                     ),
                                     focusedBorder: OutlineInputBorder(
-                                      borderRadius: BorderRadius.circular(16),
+                                      borderRadius: BorderRadius.circular(12),
                                       borderSide: BorderSide(color: Color(0xFF2E96B2)),
                                     ),
                                     errorBorder: OutlineInputBorder(
-                                      borderRadius: BorderRadius.circular(16),
+                                      borderRadius: BorderRadius.circular(12),
                                       borderSide: BorderSide(color: Colors.red),
                                     ),
-                                    prefixIcon: Icon(Icons.search_rounded, color: Colors.grey[500]),
+                                    prefixIcon: Icon(Icons.search_rounded, color: Colors.grey[500], size: 20), // Smaller icon
                                   ),
+                                  style: TextStyle(fontSize: 14), // Smaller font
                                   validator: (value) {
                                     if (value == null || value.trim().isEmpty) {
                                       return 'Please enter a food name';
@@ -798,15 +800,15 @@ class _NutritionMealPageState extends State<NutritionMealPage> {
                                   },
                                 ),
 
-                                const SizedBox(height: 12),
+                                const SizedBox(height: 10),
 
                                 // Suggestions list with fixed height
                                 if (suggestions.isNotEmpty && foodController.text.isNotEmpty)
                                   Container(
-                                    height: 150,
+                                    height: 120, // Smaller height
                                     decoration: BoxDecoration(
                                       border: Border.all(color: Colors.grey.shade300),
-                                      borderRadius: BorderRadius.circular(12),
+                                      borderRadius: BorderRadius.circular(10),
                                     ),
                                     child: ListView.builder(
                                       shrinkWrap: true,
@@ -814,8 +816,12 @@ class _NutritionMealPageState extends State<NutritionMealPage> {
                                       itemBuilder: (context, index) {
                                         final item = suggestions[index];
                                         return ListTile(
-                                          leading: Icon(Icons.fastfood_rounded, color: Color(0xFF2E96B2)),
-                                          title: Text(item),
+                                          dense: true, // More compact
+                                          leading: Icon(Icons.fastfood_rounded, color: Color(0xFF2E96B2), size: 18),
+                                          title: Text(
+                                            item,
+                                            style: TextStyle(fontSize: 14), // Smaller font
+                                          ),
                                           onTap: () {
                                             setStateDialog(() {
                                               foodController.text =
@@ -829,7 +835,7 @@ class _NutritionMealPageState extends State<NutritionMealPage> {
                                     ),
                                   ),
 
-                                const SizedBox(height: 16),
+                                const SizedBox(height: 12),
 
                                 // Portion Size Dropdown with validation
                                 DropdownButtonFormField<String>(
@@ -837,21 +843,25 @@ class _NutritionMealPageState extends State<NutritionMealPage> {
                                   decoration: InputDecoration(
                                     labelText: "Portion Size *",
                                     border: OutlineInputBorder(
-                                      borderRadius: BorderRadius.circular(16),
+                                      borderRadius: BorderRadius.circular(12),
                                     ),
                                     focusedBorder: OutlineInputBorder(
-                                      borderRadius: BorderRadius.circular(16),
+                                      borderRadius: BorderRadius.circular(12),
                                       borderSide: BorderSide(color: Color(0xFF2E96B2)),
                                     ),
                                     errorBorder: OutlineInputBorder(
-                                      borderRadius: BorderRadius.circular(16),
+                                      borderRadius: BorderRadius.circular(12),
                                       borderSide: BorderSide(color: Colors.red),
                                     ),
                                   ),
+                                  style: TextStyle(fontSize: 14), // Smaller font
                                   items: ["Small", "Medium", "Large"]
                                       .map((portion) => DropdownMenuItem(
                                     value: portion,
-                                    child: Text(portion),
+                                    child: Text(
+                                      portion,
+                                      style: TextStyle(fontSize: 14), // Smaller font
+                                    ),
                                   ))
                                       .toList(),
                                   onChanged: (value) {
@@ -873,14 +883,14 @@ class _NutritionMealPageState extends State<NutritionMealPage> {
                                   },
                                 ),
 
-                                const SizedBox(height: 16),
+                                const SizedBox(height: 12),
 
                                 // Nutrition information card with error state
                                 Container(
-                                  padding: const EdgeInsets.all(16),
+                                  padding: const EdgeInsets.all(12),
                                   decoration: BoxDecoration(
                                     color: calories > 0 ? Color(0xFFE8F5E8) : Color(0xFFFFF0F0),
-                                    borderRadius: BorderRadius.circular(16),
+                                    borderRadius: BorderRadius.circular(12),
                                     border: Border.all(
                                       color: calories > 0 ? Colors.green.shade200 : Colors.red.shade200,
                                     ),
@@ -892,24 +902,26 @@ class _NutritionMealPageState extends State<NutritionMealPage> {
                                           Icon(
                                             calories > 0 ? Icons.check_circle_rounded : Icons.error_outline_rounded,
                                             color: calories > 0 ? Colors.green : Colors.red,
+                                            size: 18, // Smaller icon
                                           ),
-                                          SizedBox(width: 8),
+                                          SizedBox(width: 6),
                                           Text(
                                             calories > 0 ? "Nutrition Information" : "Food Not Found",
                                             style: TextStyle(
                                               fontWeight: FontWeight.bold,
+                                              fontSize: 14, // Smaller font
                                               color: calories > 0 ? Colors.green : Colors.red,
                                             ),
                                           ),
                                         ],
                                       ),
-                                      SizedBox(height: 8),
+                                      SizedBox(height: 6),
                                       Text(
                                         calories > 0
                                             ? "🔥 $calories cal • 🥩 ${protein.toStringAsFixed(1)}g • 🍚 ${carbs.toStringAsFixed(1)}g • 🥑 ${fat.toStringAsFixed(1)}g"
                                             : "Please select a food from suggestions or add as custom food",
                                         style: TextStyle(
-                                          fontSize: 14,
+                                          fontSize: 12, // Smaller font
                                           color: calories > 0 ? Colors.green.shade800 : Colors.red.shade800,
                                         ),
                                       ),
@@ -921,19 +933,19 @@ class _NutritionMealPageState extends State<NutritionMealPage> {
                                 // only show the custom-add card if user typed something and food not found
                                 if (foodController.text.trim().isNotEmpty && calories == 0)
                                   Padding(
-                                    padding: const EdgeInsets.only(top: 12.0),
+                                    padding: const EdgeInsets.only(top: 10.0),
                                     child: Card(
-                                      elevation: 2,
+                                      elevation: 1,
                                       shape: RoundedRectangleBorder(
-                                        borderRadius: BorderRadius.circular(16),
+                                        borderRadius: BorderRadius.circular(12),
                                       ),
                                       child: Padding(
-                                        padding: const EdgeInsets.all(16),
+                                        padding: const EdgeInsets.all(12),
                                         child: Row(
                                           crossAxisAlignment: CrossAxisAlignment.center,
                                           children: [
-                                            Icon(Icons.info_outline_rounded, color: Colors.orange, size: 28),
-                                            const SizedBox(width: 12),
+                                            Icon(Icons.info_outline_rounded, color: Colors.orange, size: 24),
+                                            const SizedBox(width: 10),
                                             Expanded(
                                               child: Column(
                                                 crossAxisAlignment: CrossAxisAlignment.start,
@@ -942,13 +954,13 @@ class _NutritionMealPageState extends State<NutritionMealPage> {
                                                     "Add Custom Food",
                                                     style: TextStyle(
                                                         fontWeight: FontWeight.bold,
-                                                        fontSize: 16
+                                                        fontSize: 14 // Smaller font
                                                     ),
                                                   ),
-                                                  SizedBox(height: 4),
+                                                  SizedBox(height: 2),
                                                   Text(
                                                     "Add this food manually to save it for later",
-                                                    style: TextStyle(fontSize: 12, color: Colors.grey[600]),
+                                                    style: TextStyle(fontSize: 11, color: Colors.grey[600]),
                                                   ),
                                                 ],
                                               ),
@@ -956,8 +968,9 @@ class _NutritionMealPageState extends State<NutritionMealPage> {
                                             ElevatedButton(
                                               style: ElevatedButton.styleFrom(
                                                 backgroundColor: Color(0xFF2E96B2),
+                                                padding: EdgeInsets.symmetric(horizontal: 12, vertical: 8),
                                                 shape: RoundedRectangleBorder(
-                                                  borderRadius: BorderRadius.circular(12),
+                                                  borderRadius: BorderRadius.circular(10),
                                                 ),
                                               ),
                                               onPressed: () {
@@ -1006,7 +1019,10 @@ class _NutritionMealPageState extends State<NutritionMealPage> {
                                                   ),
                                                 );
                                               },
-                                              child: const Text("Add"),
+                                              child: const Text(
+                                                "Add",
+                                                style: TextStyle(fontSize: 12), // Smaller font
+                                              ),
                                             ),
                                           ],
                                         ),
@@ -1018,7 +1034,7 @@ class _NutritionMealPageState extends State<NutritionMealPage> {
                           ),
                         ),
 
-                        const SizedBox(height: 20),
+                        const SizedBox(height: 16),
 
                         Row(
                           mainAxisAlignment: MainAxisAlignment.end,
@@ -1026,18 +1042,21 @@ class _NutritionMealPageState extends State<NutritionMealPage> {
                             TextButton(
                               style: TextButton.styleFrom(
                                 foregroundColor: Colors.grey[600],
-                                padding: EdgeInsets.symmetric(horizontal: 20, vertical: 12),
+                                padding: EdgeInsets.symmetric(horizontal: 16, vertical: 10),
                               ),
                               onPressed: () => Navigator.of(context).pop(),
-                              child: const Text("Cancel"),
+                              child: const Text(
+                                "Cancel",
+                                style: TextStyle(fontSize: 14), // Smaller font
+                              ),
                             ),
                             const SizedBox(width: 8),
                             ElevatedButton(
                               style: ElevatedButton.styleFrom(
                                 backgroundColor: Color(0xFF2E96B2),
-                                padding: EdgeInsets.symmetric(horizontal: 24, vertical: 12),
+                                padding: EdgeInsets.symmetric(horizontal: 20, vertical: 10),
                                 shape: RoundedRectangleBorder(
-                                  borderRadius: BorderRadius.circular(12),
+                                  borderRadius: BorderRadius.circular(10),
                                 ),
                               ),
                               onPressed: () async {
@@ -1055,12 +1074,12 @@ class _NutritionMealPageState extends State<NutritionMealPage> {
                                     SnackBar(
                                       content: Row(
                                         children: [
-                                          Icon(Icons.error_outline, color: Colors.white, size: 20),
+                                          Icon(Icons.error_outline, color: Colors.white, size: 18),
                                           SizedBox(width: 8),
                                           Expanded(
                                             child: Text(
                                               "Food not found. Please select from suggestions or add as custom food",
-                                              style: TextStyle(fontSize: 14),
+                                              style: TextStyle(fontSize: 13),
                                             ),
                                           ),
                                         ],
@@ -1068,7 +1087,7 @@ class _NutritionMealPageState extends State<NutritionMealPage> {
                                       backgroundColor: Colors.red,
                                       behavior: SnackBarBehavior.floating,
                                       shape: RoundedRectangleBorder(
-                                        borderRadius: BorderRadius.circular(12),
+                                        borderRadius: BorderRadius.circular(10),
                                       ),
                                       duration: Duration(seconds: 3),
                                     ),
@@ -1116,7 +1135,7 @@ class _NutritionMealPageState extends State<NutritionMealPage> {
                                         backgroundColor: Colors.green,
                                         behavior: SnackBarBehavior.floating,
                                         shape: RoundedRectangleBorder(
-                                          borderRadius: BorderRadius.circular(12),
+                                          borderRadius: BorderRadius.circular(10),
                                         ),
                                       ),
                                     );
@@ -1130,7 +1149,10 @@ class _NutritionMealPageState extends State<NutritionMealPage> {
                                   });
                                 }
                               },
-                              child: Text(existingMeal == null ? "Add Meal" : "Save Changes"),
+                              child: Text(
+                                existingMeal == null ? "Add Meal" : "Save Changes",
+                                style: TextStyle(fontSize: 14), // Smaller font
+                              ),
                             ),
                           ],
                         ),
@@ -1243,7 +1265,7 @@ class _DailySummaryPageState extends State<DailySummaryPage> {
         title: const Text(
           "Nutrition Summary",
           style: TextStyle(
-            fontSize: 20,
+            fontSize: 18, // Smaller font
             fontWeight: FontWeight.bold,
             color: Colors.white,
           ),
@@ -1253,8 +1275,8 @@ class _DailySummaryPageState extends State<DailySummaryPage> {
         elevation: 0,
         shape: const RoundedRectangleBorder(
           borderRadius: BorderRadius.only(
-            bottomLeft: Radius.circular(20),
-            bottomRight: Radius.circular(20),
+            bottomLeft: Radius.circular(16), // Smaller radius
+            bottomRight: Radius.circular(16),
           ),
         ),
       ),
@@ -1276,7 +1298,7 @@ class _DailySummaryPageState extends State<DailySummaryPage> {
 
   Widget _buildFilterSection() {
     return Container(
-      padding: const EdgeInsets.all(16),
+      padding: const EdgeInsets.all(12), // Reduced padding
       color: Colors.white,
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
@@ -1287,30 +1309,30 @@ class _DailySummaryPageState extends State<DailySummaryPage> {
               Text(
                 "Filter by Date",
                 style: TextStyle(
-                  fontSize: 16,
+                  fontSize: 14, // Smaller font
                   fontWeight: FontWeight.bold,
                   color: Colors.grey[800],
                 ),
               ),
               if (_selectedDate != null && _selectedFilter == 'Custom Date')
                 Container(
-                  padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
+                  padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 5),
                   decoration: BoxDecoration(
                     color: Color(0xFF2E96B2).withOpacity(0.1),
-                    borderRadius: BorderRadius.circular(12),
+                    borderRadius: BorderRadius.circular(10),
                   ),
                   child: Row(
                     children: [
                       Icon(
                         Icons.calendar_today,
-                        size: 14,
+                        size: 12,
                         color: Color(0xFF2E96B2),
                       ),
-                      const SizedBox(width: 6),
+                      const SizedBox(width: 5),
                       Text(
                         _formatCustomDate(_selectedDate!),
                         style: TextStyle(
-                          fontSize: 12,
+                          fontSize: 11, // Smaller font
                           color: Color(0xFF2E96B2),
                           fontWeight: FontWeight.w500,
                         ),
@@ -1320,20 +1342,23 @@ class _DailySummaryPageState extends State<DailySummaryPage> {
                 ),
             ],
           ),
-          const SizedBox(height: 12),
+          const SizedBox(height: 10),
 
           // Filter Chips - FIXED with SingleChildScrollView
           SizedBox(
-            height: 80, // Fixed height to contain all chips
+            height: 70, // Smaller height
             child: SingleChildScrollView(
               scrollDirection: Axis.horizontal,
               child: Row(
                 children: _filterOptions.map((filter) {
                   bool isSelected = _selectedFilter == filter;
                   return Container(
-                    margin: const EdgeInsets.only(right: 8),
+                    margin: const EdgeInsets.only(right: 6), // Reduced margin
                     child: FilterChip(
-                      label: Text(filter),
+                      label: Text(
+                        filter,
+                        style: TextStyle(fontSize: 12), // Smaller font
+                      ),
                       selected: isSelected,
                       onSelected: (selected) {
                         if (filter == 'Custom Date') {
@@ -1348,11 +1373,12 @@ class _DailySummaryPageState extends State<DailySummaryPage> {
                       backgroundColor: Colors.grey[100],
                       selectedColor: Color(0xFF2E96B2),
                       labelStyle: TextStyle(
+                        fontSize: 12, // Smaller font
                         color: isSelected ? Colors.white : Colors.grey[700],
                       ),
                       checkmarkColor: Colors.white,
                       shape: RoundedRectangleBorder(
-                        borderRadius: BorderRadius.circular(12),
+                        borderRadius: BorderRadius.circular(10), // Smaller radius
                         side: BorderSide(
                           color: isSelected ? Color(0xFF2E96B2) : Colors.grey[300]!,
                         ),
@@ -1462,35 +1488,35 @@ class _DailySummaryPageState extends State<DailySummaryPage> {
         mainAxisAlignment: MainAxisAlignment.center,
         children: [
           Container(
-            width: 120,
-            height: 120,
+            width: 100, // Smaller
+            height: 100, // Smaller
             decoration: BoxDecoration(
               color: Color(0xFF2E96B2).withOpacity(0.1),
               shape: BoxShape.circle,
             ),
             child: Icon(
               Icons.restaurant_menu_outlined,
-              size: 60,
+              size: 50, // Smaller
               color: Color(0xFF2E96B2).withOpacity(0.5),
             ),
           ),
-          const SizedBox(height: 24),
+          const SizedBox(height: 20), // Reduced spacing
           Text(
             "No meals found",
             style: TextStyle(
-              fontSize: 20,
+              fontSize: 18, // Smaller font
               color: Colors.grey[700],
               fontWeight: FontWeight.w600,
             ),
           ),
-          const SizedBox(height: 8),
+          const SizedBox(height: 6),
           Padding(
-            padding: const EdgeInsets.symmetric(horizontal: 32.0),
+            padding: const EdgeInsets.symmetric(horizontal: 24.0),
             child: Text(
               message,
               style: TextStyle(
                 color: Colors.grey[500],
-                fontSize: 14,
+                fontSize: 12, // Smaller font
               ),
               textAlign: TextAlign.center,
             ),
@@ -1524,13 +1550,13 @@ class _DailySummaryPageState extends State<DailySummaryPage> {
 
   Widget _buildSummaryList(List<String> sortedDates, Map<String, List<MealLog>> mealsByDate) {
     return SingleChildScrollView(
-      padding: const EdgeInsets.all(16),
+      padding: const EdgeInsets.all(12), // Reduced padding
       child: Column(
         mainAxisSize: MainAxisSize.min,
         children: [
           // Summary Statistics Card - SIMPLIFIED VERSION
           _buildSummaryStatsCard(mealsByDate),
-          const SizedBox(height: 16),
+          const SizedBox(height: 12),
 
           // Date-wise meal entries
           ...sortedDates.map((dateStr) {
@@ -1550,32 +1576,32 @@ class _DailySummaryPageState extends State<DailySummaryPage> {
             }
 
             return Container(
-              margin: const EdgeInsets.only(bottom: 16),
+              margin: const EdgeInsets.only(bottom: 12), // Reduced margin
               decoration: BoxDecoration(
                 color: Colors.white,
-                borderRadius: BorderRadius.circular(20),
+                borderRadius: BorderRadius.circular(16), // Smaller radius
                 boxShadow: [
                   BoxShadow(
                     color: Colors.black.withOpacity(0.05),
-                    blurRadius: 15,
+                    blurRadius: 12,
                     offset: const Offset(0, 4),
                   ),
                 ],
               ),
               child: ExpansionTile(
-                tilePadding: const EdgeInsets.symmetric(horizontal: 20, vertical: 12),
+                tilePadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 10),
                 title: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
                     Text(
                       _formatDate(dateStr),
                       style: const TextStyle(
-                        fontSize: 20,
+                        fontSize: 16, // Smaller font
                         fontWeight: FontWeight.bold,
                         color: Color(0xFF2E96B2),
                       ),
                     ),
-                    const SizedBox(height: 12),
+                    const SizedBox(height: 8),
                     _buildNutritionRow(
                       calories: totalCalories.toInt(),
                       protein: totalProtein,
@@ -1586,7 +1612,7 @@ class _DailySummaryPageState extends State<DailySummaryPage> {
                 ),
                 children: [
                   Padding(
-                    padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
+                    padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
                     child: Column(
                       children: [
                         // Meal type sections
@@ -1602,9 +1628,9 @@ class _DailySummaryPageState extends State<DailySummaryPage> {
           }).toList(),
 
           // Nutrition Legend Card
-          const SizedBox(height: 16),
+          const SizedBox(height: 12),
           _buildNutritionLegend(),
-          const SizedBox(height: 20),
+          const SizedBox(height: 16),
         ],
       ),
     );
@@ -1630,14 +1656,14 @@ class _DailySummaryPageState extends State<DailySummaryPage> {
     });
 
     return Container(
-      padding: const EdgeInsets.all(20),
+      padding: const EdgeInsets.all(16), // Reduced padding
       decoration: BoxDecoration(
         color: Colors.white,
-        borderRadius: BorderRadius.circular(20),
+        borderRadius: BorderRadius.circular(16), // Smaller radius
         boxShadow: [
           BoxShadow(
             color: Colors.black.withOpacity(0.05),
-            blurRadius: 15,
+            blurRadius: 12,
             offset: const Offset(0, 4),
           ),
         ],
@@ -1655,14 +1681,14 @@ class _DailySummaryPageState extends State<DailySummaryPage> {
                   Text(
                     "Viewing:",
                     style: TextStyle(
-                      fontSize: 17,
+                      fontSize: 14, // Smaller font
                       color: Colors.grey[600],
                     ),
                   ),
                   Text(
                     _selectedFilter,
                     style: TextStyle(
-                      fontSize: 20,
+                      fontSize: 18, // Smaller font
                       fontWeight: FontWeight.bold,
                       color: Color(0xFF2E96B2),
                     ),
@@ -1670,15 +1696,15 @@ class _DailySummaryPageState extends State<DailySummaryPage> {
                 ],
               ),
               Container(
-                padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
+                padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 5),
                 decoration: BoxDecoration(
                   color: Color(0xFF2E96B2).withOpacity(0.1),
-                  borderRadius: BorderRadius.circular(12),
+                  borderRadius: BorderRadius.circular(10),
                 ),
                 child: Text(
                   "$totalDays ${totalDays == 1 ? 'day' : 'days'}",
                   style: TextStyle(
-                    fontSize: 16,
+                    fontSize: 14, // Smaller font
                     color: Color(0xFF2E96B2),
                     fontWeight: FontWeight.w600,
                   ),
@@ -1686,18 +1712,18 @@ class _DailySummaryPageState extends State<DailySummaryPage> {
               ),
             ],
           ),
-          const SizedBox(height: 24),
+          const SizedBox(height: 20),
 
           // MEALS SECTION - Only Total Meals
           Column(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
               Padding(
-                padding: const EdgeInsets.only(bottom: 8.0),
+                padding: const EdgeInsets.only(bottom: 6.0),
                 child: Text(
                   "MEALS",
                   style: TextStyle(
-                    fontSize: 15,
+                    fontSize: 13, // Smaller font
                     color: Colors.grey[500],
                     fontWeight: FontWeight.w600,
                   ),
@@ -1713,18 +1739,18 @@ class _DailySummaryPageState extends State<DailySummaryPage> {
             ],
           ),
 
-          const SizedBox(height: 20),
+          const SizedBox(height: 16),
 
           // CALORIES SECTION - Only Total Calories
           Column(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
               Padding(
-                padding: const EdgeInsets.only(bottom: 8.0),
+                padding: const EdgeInsets.only(bottom: 6.0),
                 child: Text(
                   "CALORIES",
                   style: TextStyle(
-                    fontSize: 15,
+                    fontSize: 13, // Smaller font
                     color: Colors.grey[500],
                     fontWeight: FontWeight.w600,
                   ),
@@ -1740,9 +1766,9 @@ class _DailySummaryPageState extends State<DailySummaryPage> {
             ],
           ),
 
-          const SizedBox(height: 24),
+          const SizedBox(height: 20),
           Divider(color: Colors.grey.shade300),
-          const SizedBox(height: 16),
+          const SizedBox(height: 12),
         ],
       ),
     );
@@ -1755,10 +1781,10 @@ class _DailySummaryPageState extends State<DailySummaryPage> {
     required Color color,
   }) {
     return Container(
-      padding: const EdgeInsets.all(16),
+      padding: const EdgeInsets.all(12), // Reduced padding
       decoration: BoxDecoration(
         color: Colors.grey[50],
-        borderRadius: BorderRadius.circular(16),
+        borderRadius: BorderRadius.circular(12), // Smaller radius
         border: Border.all(color: Colors.grey.shade200),
       ),
       child: Column(
@@ -1768,25 +1794,25 @@ class _DailySummaryPageState extends State<DailySummaryPage> {
             children: [
               Icon(
                 icon,
-                size: 28,
+                size: 24, // Smaller icon
                 color: color,
               ),
-              const SizedBox(width: 8),
+              const SizedBox(width: 6),
               Text(
                 value,
                 style: TextStyle(
-                  fontSize: 28,
+                  fontSize: 24, // Smaller font
                   fontWeight: FontWeight.bold,
                   color: color,
                 ),
               ),
             ],
           ),
-          const SizedBox(height: 8),
+          const SizedBox(height: 6),
           Text(
             label,
             style: TextStyle(
-              fontSize: 16,
+              fontSize: 14, // Smaller font
               color: Colors.grey[600],
               fontWeight: FontWeight.w500,
             ),
@@ -1804,30 +1830,30 @@ class _DailySummaryPageState extends State<DailySummaryPage> {
     required Color color,
   }) {
     return Container(
-      padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 12),
+      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 10),
       decoration: BoxDecoration(
         color: color.withOpacity(0.1),
-        borderRadius: BorderRadius.circular(12),
+        borderRadius: BorderRadius.circular(10),
         border: Border.all(color: color.withOpacity(0.2)),
       ),
       child: Column(
         mainAxisSize: MainAxisSize.min,
         children: [
-          Icon(icon, size: 20, color: color),
-          const SizedBox(height: 6),
+          Icon(icon, size: 18, color: color), // Smaller icon
+          const SizedBox(height: 4),
           Text(
             value,
             style: TextStyle(
-              fontSize: 14,
+              fontSize: 12, // Smaller font
               fontWeight: FontWeight.bold,
               color: color,
             ),
           ),
-          const SizedBox(height: 4),
+          const SizedBox(height: 2),
           Text(
             label,
             style: TextStyle(
-              fontSize: 11,
+              fontSize: 10, // Smaller font
               color: Colors.grey[600],
             ),
           ),
@@ -1838,14 +1864,14 @@ class _DailySummaryPageState extends State<DailySummaryPage> {
 
   Widget _buildNutritionLegend() {
     return Container(
-      padding: const EdgeInsets.all(16),
+      padding: const EdgeInsets.all(12), // Reduced padding
       decoration: BoxDecoration(
         color: Colors.white,
-        borderRadius: BorderRadius.circular(20),
+        borderRadius: BorderRadius.circular(16), // Smaller radius
         boxShadow: [
           BoxShadow(
             color: Colors.black.withOpacity(0.05),
-            blurRadius: 15,
+            blurRadius: 12,
             offset: const Offset(0, 4),
           ),
         ],
@@ -1858,23 +1884,23 @@ class _DailySummaryPageState extends State<DailySummaryPage> {
               Icon(
                 Icons.info_outline_rounded,
                 color: Color(0xFF2E96B2),
-                size: 20,
+                size: 18, // Smaller icon
               ),
-              const SizedBox(width: 8),
+              const SizedBox(width: 6),
               Text(
                 "Nutrition Legend",
                 style: TextStyle(
-                  fontSize: 16,
+                  fontSize: 14, // Smaller font
                   fontWeight: FontWeight.bold,
                   color: Color(0xFF2E96B2),
                 ),
               ),
             ],
           ),
-          const SizedBox(height: 12),
+          const SizedBox(height: 10),
           Wrap(
-            spacing: 12,
-            runSpacing: 8,
+            spacing: 8,
+            runSpacing: 6,
             children: [
               _buildLegendItem("🔥", "Calories", "Energy from food"),
               _buildLegendItem("🥩", "Protein", "Builds & repairs tissues"),
@@ -1889,10 +1915,10 @@ class _DailySummaryPageState extends State<DailySummaryPage> {
 
   Widget _buildLegendItem(String emoji, String title, String description) {
     return Container(
-      padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
       decoration: BoxDecoration(
         color: Colors.grey[50],
-        borderRadius: BorderRadius.circular(12),
+        borderRadius: BorderRadius.circular(10),
         border: Border.all(color: Colors.grey.shade200),
       ),
       child: Column(
@@ -1902,13 +1928,13 @@ class _DailySummaryPageState extends State<DailySummaryPage> {
             children: [
               Text(
                 emoji,
-                style: const TextStyle(fontSize: 18),
+                style: const TextStyle(fontSize: 16), // Smaller emoji
               ),
-              const SizedBox(width: 6),
+              const SizedBox(width: 4),
               Text(
                 title,
                 style: TextStyle(
-                  fontSize: 16,
+                  fontSize: 14, // Smaller font
                   fontWeight: FontWeight.w600,
                 ),
               ),
@@ -1918,7 +1944,7 @@ class _DailySummaryPageState extends State<DailySummaryPage> {
           Text(
             description,
             style: TextStyle(
-              fontSize: 14,
+              fontSize: 12, // Smaller font
               color: Colors.grey[600],
             ),
           ),
@@ -1947,26 +1973,26 @@ class _DailySummaryPageState extends State<DailySummaryPage> {
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
         Padding(
-          padding: const EdgeInsets.symmetric(vertical: 8),
+          padding: const EdgeInsets.symmetric(vertical: 6),
           child: Row(
             children: [
               Container(
-                padding: const EdgeInsets.all(6),
+                padding: const EdgeInsets.all(5),
                 decoration: BoxDecoration(
                   color: getMealColor(mealType),
-                  borderRadius: BorderRadius.circular(10),
+                  borderRadius: BorderRadius.circular(8),
                 ),
                 child: Icon(
                   _getMealTypeIcon(mealType),
                   color: Colors.white,
-                  size: 16,
+                  size: 14, // Smaller icon
                 ),
               ),
-              const SizedBox(width: 8),
+              const SizedBox(width: 6),
               Text(
                 mealType.toUpperCase(),
                 style: TextStyle(
-                  fontSize: 16,
+                  fontSize: 14, // Smaller font
                   fontWeight: FontWeight.bold,
                   color: getMealColor(mealType),
                 ),
@@ -1975,7 +2001,7 @@ class _DailySummaryPageState extends State<DailySummaryPage> {
           ),
         ),
         ...meals.map((meal) => _buildMealItem(meal)),
-        const SizedBox(height: 8),
+        const SizedBox(height: 6),
       ],
     );
   }
@@ -1991,14 +2017,15 @@ class _DailySummaryPageState extends State<DailySummaryPage> {
       margin: const EdgeInsets.symmetric(vertical: 4),
       decoration: BoxDecoration(
         color: Colors.grey[50],
-        borderRadius: BorderRadius.circular(16),
+        borderRadius: BorderRadius.circular(12), // Smaller radius
       ),
       child: ListTile(
-        contentPadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
+        dense: true, // More compact
+        contentPadding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
         title: Text(
           meal.foodName,
           style: const TextStyle(
-            fontSize: 16,
+            fontSize: 14, // Smaller font
             fontWeight: FontWeight.w600,
           ),
         ),
@@ -2008,12 +2035,12 @@ class _DailySummaryPageState extends State<DailySummaryPage> {
             Text(
               "Portion: $portionText",
               style: TextStyle(
-                fontSize: 14,
+                fontSize: 12, // Smaller font
                 color: Colors.grey[600],
                 fontWeight: FontWeight.w500,
               ),
             ),
-            const SizedBox(height: 8),
+            const SizedBox(height: 6),
             _buildNutritionRow(
               calories: meal.calories,
               protein: meal.protein,
@@ -2027,14 +2054,14 @@ class _DailySummaryPageState extends State<DailySummaryPage> {
           mainAxisSize: MainAxisSize.min,
           children: [
             IconButton(
-              icon: const Icon(Icons.edit_rounded, color: Color(0xFF2E96B2), size: 20),
+              icon: const Icon(Icons.edit_rounded, color: Color(0xFF2E96B2), size: 18), // Smaller icon
               onPressed: () async {
                 await widget.showEditDialog(meal.mealType, existingMeal: meal);
                 setState(() {});
               },
             ),
             IconButton(
-              icon: Icon(Icons.delete_rounded, color: Colors.red.shade400, size: 20),
+              icon: Icon(Icons.delete_rounded, color: Colors.red.shade400, size: 18), // Smaller icon
               onPressed: () {
                 _showDeleteConfirmation(meal);
               },
@@ -2055,29 +2082,29 @@ class _DailySummaryPageState extends State<DailySummaryPage> {
     if (compact) {
       // Use Wrap instead of Row to allow items to wrap
       return Wrap(
-        spacing: 8,
-        runSpacing: 8,
+        spacing: 6,
+        runSpacing: 6,
         alignment: WrapAlignment.start,
         children: [
           // Calories
           Container(
-            padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
+            padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 3),
             decoration: BoxDecoration(
               color: Colors.red.shade50,
-              borderRadius: BorderRadius.circular(8),
+              borderRadius: BorderRadius.circular(6),
             ),
             child: Row(
               mainAxisSize: MainAxisSize.min,
               children: [
                 Text(
                   "🔥",
-                  style: TextStyle(fontSize: 14),
+                  style: TextStyle(fontSize: 12), // Smaller emoji
                 ),
-                const SizedBox(width: 4),
+                const SizedBox(width: 2),
                 Text(
                   "$calories cal",
                   style: TextStyle(
-                    fontSize: 12,
+                    fontSize: 10, // Smaller font
                     fontWeight: FontWeight.bold,
                     color: Colors.red.shade700,
                   ),
@@ -2088,23 +2115,23 @@ class _DailySummaryPageState extends State<DailySummaryPage> {
 
           // Protein
           Container(
-            padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
+            padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 3),
             decoration: BoxDecoration(
               color: Colors.blue.shade50,
-              borderRadius: BorderRadius.circular(8),
+              borderRadius: BorderRadius.circular(6),
             ),
             child: Row(
               mainAxisSize: MainAxisSize.min,
               children: [
                 Text(
                   "🥩",
-                  style: TextStyle(fontSize: 14),
+                  style: TextStyle(fontSize: 12), // Smaller emoji
                 ),
-                const SizedBox(width: 4),
+                const SizedBox(width: 2),
                 Text(
                   "${protein.toStringAsFixed(1)}g",
                   style: TextStyle(
-                    fontSize: 12, // Smaller font
+                    fontSize: 10, // Smaller font
                     fontWeight: FontWeight.w600,
                     color: Colors.blue.shade700,
                   ),
@@ -2115,23 +2142,23 @@ class _DailySummaryPageState extends State<DailySummaryPage> {
 
           // Carbs
           Container(
-            padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
+            padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 3),
             decoration: BoxDecoration(
               color: Colors.green.shade50,
-              borderRadius: BorderRadius.circular(8),
+              borderRadius: BorderRadius.circular(6),
             ),
             child: Row(
               mainAxisSize: MainAxisSize.min,
               children: [
                 Text(
                   "🍚",
-                  style: TextStyle(fontSize: 14),
+                  style: TextStyle(fontSize: 12), // Smaller emoji
                 ),
-                const SizedBox(width: 4),
+                const SizedBox(width: 2),
                 Text(
                   "${carbs.toStringAsFixed(1)}g",
                   style: TextStyle(
-                    fontSize: 12,
+                    fontSize: 10, // Smaller font
                     fontWeight: FontWeight.w600,
                     color: Colors.green.shade700,
                   ),
@@ -2142,23 +2169,23 @@ class _DailySummaryPageState extends State<DailySummaryPage> {
 
           // Fat
           Container(
-            padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
+            padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 3),
             decoration: BoxDecoration(
               color: Colors.amber.shade50,
-              borderRadius: BorderRadius.circular(8),
+              borderRadius: BorderRadius.circular(6),
             ),
             child: Row(
               mainAxisSize: MainAxisSize.min,
               children: [
                 Text(
                   "🥑",
-                  style: TextStyle(fontSize: 14),
+                  style: TextStyle(fontSize: 12), // Smaller emoji
                 ),
-                const SizedBox(width: 4),
+                const SizedBox(width: 2),
                 Text(
                   "${fat.toStringAsFixed(1)}g",
                   style: TextStyle(
-                    fontSize: 12,
+                    fontSize: 10, // Smaller font
                     fontWeight: FontWeight.w600,
                     color: Colors.amber.shade700,
                   ),
@@ -2171,49 +2198,49 @@ class _DailySummaryPageState extends State<DailySummaryPage> {
     } else {
       return Column(
         crossAxisAlignment: CrossAxisAlignment.start,
-        mainAxisSize: MainAxisSize.min, // Added to prevent overflow
+        mainAxisSize: MainAxisSize.min,
         children: [
           // Calories
           Row(
             children: [
               Text(
                 "🔥",
-                style: TextStyle(fontSize: 20),
+                style: TextStyle(fontSize: 18), // Smaller emoji
               ),
-              const SizedBox(width: 8),
+              const SizedBox(width: 6),
               Flexible(
                 child: Text(
                   "$calories CALORIES",
                   style: TextStyle(
-                    fontSize: 18,
+                    fontSize: 16, // Smaller font
                     fontWeight: FontWeight.bold,
                     color: Colors.red.shade700,
-                    letterSpacing: 0.5,
+                    letterSpacing: 0.3,
                   ),
                   overflow: TextOverflow.ellipsis,
                 ),
               ),
             ],
           ),
-          const SizedBox(height: 12),
+          const SizedBox(height: 8),
 
           SizedBox(
-            height: 100,
+            height: 90, // Smaller height
             child: GridView.count(
               shrinkWrap: true,
               physics: const NeverScrollableScrollPhysics(),
               crossAxisCount: 3,
-              crossAxisSpacing: 6,
-              mainAxisSpacing: 6,
+              crossAxisSpacing: 4,
+              mainAxisSpacing: 4,
               childAspectRatio: 1.1,
               padding: EdgeInsets.zero,
               children: [
                 // Protein
                 Container(
-                  padding: const EdgeInsets.all(6),
+                  padding: const EdgeInsets.all(4),
                   decoration: BoxDecoration(
                     color: Colors.blue.shade50,
-                    borderRadius: BorderRadius.circular(6),
+                    borderRadius: BorderRadius.circular(4),
                     border: Border.all(color: Colors.blue.shade100),
                   ),
                   child: Column(
@@ -2222,13 +2249,13 @@ class _DailySummaryPageState extends State<DailySummaryPage> {
                     children: [
                       Text(
                         "🥩",
-                        style: TextStyle(fontSize: 14),
+                        style: TextStyle(fontSize: 12), // Smaller emoji
                       ),
                       const SizedBox(height: 2),
                       Text(
                         "PROTEIN",
                         style: TextStyle(
-                          fontSize: 9,
+                          fontSize: 8, // Smaller font
                           fontWeight: FontWeight.bold,
                           color: Colors.blue.shade600,
                         ),
@@ -2237,7 +2264,7 @@ class _DailySummaryPageState extends State<DailySummaryPage> {
                       Text(
                         "${protein.toStringAsFixed(1)}g",
                         style: TextStyle(
-                          fontSize: 12,
+                          fontSize: 10, // Smaller font
                           fontWeight: FontWeight.bold,
                           color: Colors.blue.shade800,
                         ),
@@ -2248,10 +2275,10 @@ class _DailySummaryPageState extends State<DailySummaryPage> {
 
                 // Carbs
                 Container(
-                  padding: const EdgeInsets.all(6),
+                  padding: const EdgeInsets.all(4),
                   decoration: BoxDecoration(
                     color: Colors.green.shade50,
-                    borderRadius: BorderRadius.circular(6),
+                    borderRadius: BorderRadius.circular(4),
                     border: Border.all(color: Colors.green.shade100),
                   ),
                   child: Column(
@@ -2260,13 +2287,13 @@ class _DailySummaryPageState extends State<DailySummaryPage> {
                     children: [
                       Text(
                         "🍚",
-                        style: TextStyle(fontSize: 14),
+                        style: TextStyle(fontSize: 12), // Smaller emoji
                       ),
                       const SizedBox(height: 2),
                       Text(
                         "CARBS",
                         style: TextStyle(
-                          fontSize: 9,
+                          fontSize: 8, // Smaller font
                           fontWeight: FontWeight.bold,
                           color: Colors.green.shade600,
                         ),
@@ -2275,7 +2302,7 @@ class _DailySummaryPageState extends State<DailySummaryPage> {
                       Text(
                         "${carbs.toStringAsFixed(1)}g",
                         style: TextStyle(
-                          fontSize: 12,
+                          fontSize: 10, // Smaller font
                           fontWeight: FontWeight.bold,
                           color: Colors.green.shade800,
                         ),
@@ -2286,10 +2313,10 @@ class _DailySummaryPageState extends State<DailySummaryPage> {
 
                 // Fat
                 Container(
-                  padding: const EdgeInsets.all(6),
+                  padding: const EdgeInsets.all(4),
                   decoration: BoxDecoration(
                     color: Colors.amber.shade50,
-                    borderRadius: BorderRadius.circular(6),
+                    borderRadius: BorderRadius.circular(4),
                     border: Border.all(color: Colors.amber.shade100),
                   ),
                   child: Column(
@@ -2298,13 +2325,13 @@ class _DailySummaryPageState extends State<DailySummaryPage> {
                     children: [
                       Text(
                         "🥑",
-                        style: TextStyle(fontSize: 14),
+                        style: TextStyle(fontSize: 12), // Smaller emoji
                       ),
                       const SizedBox(height: 2),
                       Text(
                         "FAT",
                         style: TextStyle(
-                          fontSize: 9,
+                          fontSize: 8, // Smaller font
                           fontWeight: FontWeight.bold,
                           color: Colors.amber.shade600,
                         ),
@@ -2313,7 +2340,7 @@ class _DailySummaryPageState extends State<DailySummaryPage> {
                       Text(
                         "${fat.toStringAsFixed(1)}g",
                         style: TextStyle(
-                          fontSize: 12,
+                          fontSize: 10, // Smaller font
                           fontWeight: FontWeight.bold,
                           color: Colors.amber.shade800,
                         ),
@@ -2386,42 +2413,42 @@ class _DailySummaryPageState extends State<DailySummaryPage> {
       context: context,
       builder: (context) => AlertDialog(
         shape: RoundedRectangleBorder(
-          borderRadius: BorderRadius.circular(20),
+          borderRadius: BorderRadius.circular(16), // Smaller radius
         ),
         title: Row(
           children: [
             Container(
-              padding: const EdgeInsets.all(8),
+              padding: const EdgeInsets.all(6), // Reduced padding
               decoration: BoxDecoration(
                 color: Colors.red.withOpacity(0.1),
-                borderRadius: BorderRadius.circular(12),
+                borderRadius: BorderRadius.circular(10),
               ),
-              child: const Icon(Icons.delete_rounded, color: Colors.red),
+              child: const Icon(Icons.delete_rounded, color: Colors.red, size: 20), // Smaller icon
             ),
-            const SizedBox(width: 12),
+            const SizedBox(width: 10),
             const Text(
               "Delete Meal",
-              style: TextStyle(fontSize: 18),
+              style: TextStyle(fontSize: 16), // Smaller font
             ),
           ],
         ),
         content: Text(
           "Are you sure you want to delete ${meal.foodName} from ${meal.mealType}?",
-          style: TextStyle(color: Colors.grey[600]),
+          style: TextStyle(color: Colors.grey[600], fontSize: 14), // Smaller font
         ),
         actions: [
           TextButton(
             onPressed: () => Navigator.pop(context),
             child: Text(
               "Cancel",
-              style: TextStyle(color: Colors.grey[600]),
+              style: TextStyle(color: Colors.grey[600], fontSize: 14), // Smaller font
             ),
           ),
           ElevatedButton(
             style: ElevatedButton.styleFrom(
               backgroundColor: Colors.red,
               shape: RoundedRectangleBorder(
-                borderRadius: BorderRadius.circular(12),
+                borderRadius: BorderRadius.circular(10),
               ),
             ),
             onPressed: () async {
@@ -2434,12 +2461,15 @@ class _DailySummaryPageState extends State<DailySummaryPage> {
                   backgroundColor: Colors.green,
                   behavior: SnackBarBehavior.floating,
                   shape: RoundedRectangleBorder(
-                    borderRadius: BorderRadius.circular(12),
+                    borderRadius: BorderRadius.circular(10),
                   ),
                 ),
               );
             },
-            child: const Text("Delete"),
+            child: const Text(
+              "Delete",
+              style: TextStyle(fontSize: 14), // Smaller font
+            ),
           ),
         ],
       ),
@@ -2497,7 +2527,10 @@ class _AddCustomFoodPageState extends State<AddCustomFoodPage> {
     return Scaffold(
       backgroundColor: Color(0xFFF8FAFB),
       appBar: AppBar(
-        title: Text("Add Custom Food", style: TextStyle(color: Colors.white)),
+        title: Text(
+          "Add Custom Food",
+          style: TextStyle(color: Colors.white, fontSize: 16), // Smaller font
+        ),
         backgroundColor: Color(0xFF2E96B2),
         foregroundColor: Colors.white,
         elevation: 0,
@@ -2505,18 +2538,18 @@ class _AddCustomFoodPageState extends State<AddCustomFoodPage> {
       body: Form(
         key: _formKey,
         child: Padding(
-          padding: const EdgeInsets.all(20),
+          padding: const EdgeInsets.all(16), // Reduced padding
           child: ListView(
             children: [
               Container(
-                padding: EdgeInsets.all(20),
+                padding: EdgeInsets.all(16), // Reduced padding
                 decoration: BoxDecoration(
                   color: Colors.white,
-                  borderRadius: BorderRadius.circular(20),
+                  borderRadius: BorderRadius.circular(16), // Smaller radius
                   boxShadow: [
                     BoxShadow(
                       color: Colors.black.withOpacity(0.05),
-                      blurRadius: 15,
+                      blurRadius: 12,
                       offset: Offset(0, 4),
                     ),
                   ],
@@ -2529,17 +2562,18 @@ class _AddCustomFoodPageState extends State<AddCustomFoodPage> {
                       decoration: InputDecoration(
                         labelText: "Food Name *",
                         border: OutlineInputBorder(
-                          borderRadius: BorderRadius.circular(12),
+                          borderRadius: BorderRadius.circular(10), // Smaller radius
                         ),
                         focusedBorder: OutlineInputBorder(
-                          borderRadius: BorderRadius.circular(12),
+                          borderRadius: BorderRadius.circular(10),
                           borderSide: BorderSide(color: Color(0xFF2E96B2)),
                         ),
                         errorBorder: OutlineInputBorder(
-                          borderRadius: BorderRadius.circular(12),
+                          borderRadius: BorderRadius.circular(10),
                           borderSide: BorderSide(color: Colors.red),
                         ),
                       ),
+                      style: TextStyle(fontSize: 14), // Smaller font
                       validator: (value) {
                         if (value == null || value.trim().isEmpty) {
                           return 'Please enter a food name';
@@ -2547,7 +2581,7 @@ class _AddCustomFoodPageState extends State<AddCustomFoodPage> {
                         return null;
                       },
                     ),
-                    const SizedBox(height: 16),
+                    const SizedBox(height: 12),
 
                     // Calories Field with validation
                     TextFormField(
@@ -2556,17 +2590,18 @@ class _AddCustomFoodPageState extends State<AddCustomFoodPage> {
                       decoration: InputDecoration(
                         labelText: "Calories *",
                         border: OutlineInputBorder(
-                          borderRadius: BorderRadius.circular(12),
+                          borderRadius: BorderRadius.circular(10),
                         ),
                         focusedBorder: OutlineInputBorder(
-                          borderRadius: BorderRadius.circular(12),
+                          borderRadius: BorderRadius.circular(10),
                           borderSide: BorderSide(color: Color(0xFF2E96B2)),
                         ),
                         errorBorder: OutlineInputBorder(
-                          borderRadius: BorderRadius.circular(12),
+                          borderRadius: BorderRadius.circular(10),
                           borderSide: BorderSide(color: Colors.red),
                         ),
                       ),
+                      style: TextStyle(fontSize: 14),
                       validator: (value) {
                         if (value == null || value.trim().isEmpty) {
                           return 'Please enter calories';
@@ -2584,7 +2619,7 @@ class _AddCustomFoodPageState extends State<AddCustomFoodPage> {
                         return null;
                       },
                     ),
-                    const SizedBox(height: 16),
+                    const SizedBox(height: 12),
 
                     // Protein Field with validation
                     TextFormField(
@@ -2593,17 +2628,18 @@ class _AddCustomFoodPageState extends State<AddCustomFoodPage> {
                       decoration: InputDecoration(
                         labelText: "Protein (g) *",
                         border: OutlineInputBorder(
-                          borderRadius: BorderRadius.circular(12),
+                          borderRadius: BorderRadius.circular(10),
                         ),
                         focusedBorder: OutlineInputBorder(
-                          borderRadius: BorderRadius.circular(12),
+                          borderRadius: BorderRadius.circular(10),
                           borderSide: BorderSide(color: Color(0xFF2E96B2)),
                         ),
                         errorBorder: OutlineInputBorder(
-                          borderRadius: BorderRadius.circular(12),
+                          borderRadius: BorderRadius.circular(10),
                           borderSide: BorderSide(color: Colors.red),
                         ),
                       ),
+                      style: TextStyle(fontSize: 14),
                       validator: (value) {
                         if (value == null || value.trim().isEmpty) {
                           return 'Please enter protein amount';
@@ -2621,7 +2657,7 @@ class _AddCustomFoodPageState extends State<AddCustomFoodPage> {
                         return null;
                       },
                     ),
-                    const SizedBox(height: 16),
+                    const SizedBox(height: 12),
 
                     // Carbs Field with validation
                     TextFormField(
@@ -2630,17 +2666,18 @@ class _AddCustomFoodPageState extends State<AddCustomFoodPage> {
                       decoration: InputDecoration(
                         labelText: "Carbs (g) *",
                         border: OutlineInputBorder(
-                          borderRadius: BorderRadius.circular(12),
+                          borderRadius: BorderRadius.circular(10),
                         ),
                         focusedBorder: OutlineInputBorder(
-                          borderRadius: BorderRadius.circular(12),
+                          borderRadius: BorderRadius.circular(10),
                           borderSide: BorderSide(color: Color(0xFF2E96B2)),
                         ),
                         errorBorder: OutlineInputBorder(
-                          borderRadius: BorderRadius.circular(12),
+                          borderRadius: BorderRadius.circular(10),
                           borderSide: BorderSide(color: Colors.red),
                         ),
                       ),
+                      style: TextStyle(fontSize: 14),
                       validator: (value) {
                         if (value == null || value.trim().isEmpty) {
                           return 'Please enter carbs amount';
@@ -2658,7 +2695,7 @@ class _AddCustomFoodPageState extends State<AddCustomFoodPage> {
                         return null;
                       },
                     ),
-                    const SizedBox(height: 16),
+                    const SizedBox(height: 12),
 
                     // Fat Field with validation
                     TextFormField(
@@ -2667,17 +2704,18 @@ class _AddCustomFoodPageState extends State<AddCustomFoodPage> {
                       decoration: InputDecoration(
                         labelText: "Fat (g) *",
                         border: OutlineInputBorder(
-                          borderRadius: BorderRadius.circular(12),
+                          borderRadius: BorderRadius.circular(10),
                         ),
                         focusedBorder: OutlineInputBorder(
-                          borderRadius: BorderRadius.circular(12),
+                          borderRadius: BorderRadius.circular(10),
                           borderSide: BorderSide(color: Color(0xFF2E96B2)),
                         ),
                         errorBorder: OutlineInputBorder(
-                          borderRadius: BorderRadius.circular(12),
+                          borderRadius: BorderRadius.circular(10),
                           borderSide: BorderSide(color: Colors.red),
                         ),
                       ),
+                      style: TextStyle(fontSize: 14),
                       validator: (value) {
                         if (value == null || value.trim().isEmpty) {
                           return 'Please enter fat amount';
@@ -2695,25 +2733,32 @@ class _AddCustomFoodPageState extends State<AddCustomFoodPage> {
                         return null;
                       },
                     ),
-                    const SizedBox(height: 20),
+                    const SizedBox(height: 16),
 
                     // Portion Size Dropdown
                     DropdownButtonFormField(
                       value: portionSize,
                       items: ["Small", "Medium", "Large"]
-                          .map((p) => DropdownMenuItem(value: p, child: Text(p)))
+                          .map((p) => DropdownMenuItem(
+                        value: p,
+                        child: Text(
+                          p,
+                          style: TextStyle(fontSize: 14),
+                        ),
+                      ))
                           .toList(),
                       onChanged: (v) => setState(() => portionSize = v!),
                       decoration: InputDecoration(
                         labelText: "Portion Size",
                         border: OutlineInputBorder(
-                          borderRadius: BorderRadius.circular(12),
+                          borderRadius: BorderRadius.circular(10),
                         ),
                         focusedBorder: OutlineInputBorder(
-                          borderRadius: BorderRadius.circular(12),
+                          borderRadius: BorderRadius.circular(10),
                           borderSide: BorderSide(color: Color(0xFF2E96B2)),
                         ),
                       ),
+                      style: TextStyle(fontSize: 14),
                       validator: (value) {
                         if (value == null || value.toString().isEmpty) {
                           return 'Please select a portion size';
@@ -2721,41 +2766,41 @@ class _AddCustomFoodPageState extends State<AddCustomFoodPage> {
                         return null;
                       },
                     ),
-                    const SizedBox(height: 25),
+                    const SizedBox(height: 20),
 
                     // Required fields note
                     Container(
-                      padding: EdgeInsets.all(12),
+                      padding: EdgeInsets.all(10),
                       decoration: BoxDecoration(
                         color: Colors.blue.shade50,
-                        borderRadius: BorderRadius.circular(12),
+                        borderRadius: BorderRadius.circular(10),
                         border: Border.all(color: Colors.blue.shade100),
                       ),
                       child: Row(
                         children: [
-                          Icon(Icons.info_outline, color: Colors.blue, size: 20),
-                          SizedBox(width: 8),
+                          Icon(Icons.info_outline, color: Colors.blue, size: 18),
+                          SizedBox(width: 6),
                           Expanded(
                             child: Text(
                               "Fields marked with * are required",
                               style: TextStyle(
                                 color: Colors.blue.shade800,
-                                fontSize: 14,
+                                fontSize: 12, // Smaller font
                               ),
                             ),
                           ),
                         ],
                       ),
                     ),
-                    const SizedBox(height: 20),
+                    const SizedBox(height: 16),
 
                     // Save Button
                     ElevatedButton(
                       style: ElevatedButton.styleFrom(
                         backgroundColor: Color(0xFF2E96B2),
-                        padding: EdgeInsets.symmetric(vertical: 18),
+                        padding: EdgeInsets.symmetric(vertical: 14),
                         shape: RoundedRectangleBorder(
-                          borderRadius: BorderRadius.circular(12),
+                          borderRadius: BorderRadius.circular(10),
                         ),
                       ),
                       onPressed: () {
@@ -2778,7 +2823,10 @@ class _AddCustomFoodPageState extends State<AddCustomFoodPage> {
 
                         widget.onSave(name, calories, protein, carbs, fat, portion);
                       },
-                      child: const Text("Save Food", style: TextStyle(fontSize: 16)),
+                      child: const Text(
+                        "Save Food",
+                        style: TextStyle(fontSize: 14), // Smaller font
+                      ),
                     ),
                   ],
                 ),
