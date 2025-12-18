@@ -12,12 +12,12 @@ import 'FamilyConnect/firebase_messaging_service.dart';
 import 'FamilyConnect/SOSLiveMapScreen.dart';
 import 'FamilyConnect/NotificationsScreen.dart';
 
-// Global navigator key for navigation from anywhere (including background handlers)
-final GlobalKey<NavigatorState> navigatorKey = GlobalKey<NavigatorState>();
-
 import 'package:care_companion/services/text_size_provider.dart';
 import 'package:care_companion/services/language_provider.dart';
 import 'package:provider/provider.dart';
+// Global navigator key for navigation from anywhere (including background handlers)
+final GlobalKey<NavigatorState> navigatorKey = GlobalKey<NavigatorState>();
+
 
 void main() async {
   WidgetsFlutterBinding.ensureInitialized();
@@ -72,22 +72,10 @@ class MyApp extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return MaterialApp(
-      navigatorKey: navigatorKey,
-      title: 'CareCompanion',
-      theme: ThemeData(
-        colorScheme: ColorScheme.fromSeed(seedColor: Colors.deepPurple),
-        useMaterial3: true,
-      ),
-      home: StreamBuilder<User?>(
-        stream: FirebaseAuth.instance.authStateChanges(),
-        builder: (context, snapshot) {
-          if (snapshot.connectionState == ConnectionState.waiting) {
-            return const Center(child: CircularProgressIndicator());
-          }
     return Consumer2<TextSizeProvider, LanguageProvider>(
       builder: (context, textSizeProvider, languageProvider, child) {
         return MaterialApp(
+          navigatorKey: navigatorKey,
           title: 'CareCompanion',
           theme: ThemeData(
             colorScheme: ColorScheme.fromSeed(seedColor: Colors.deepPurple),
@@ -132,3 +120,4 @@ class MyApp extends StatelessWidget {
     );
   }
 }
+
