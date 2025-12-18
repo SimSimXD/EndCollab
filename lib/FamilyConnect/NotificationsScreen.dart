@@ -129,9 +129,6 @@ class _NotificationsScreenState extends State<NotificationsScreen> {
                               fontWeight:
                                   isRead ? FontWeight.w600 : FontWeight.bold,
                               color: isSOSInactive ? Colors.grey[600] : null,
-                              decoration: isSOSInactive 
-                                  ? TextDecoration.lineThrough 
-                                  : null,
                             ),
                           ),
                         ),

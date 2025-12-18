@@ -572,6 +572,7 @@ class _MedicationHomePageState extends State<MedicationHomePage> {
                             _buildModernFilterButton(),
                             SizedBox(width: 8),
                             _buildModernReportButton(),
+                            SizedBox(width: 48), // Add spacing to prevent overlap with bell icon
                           ],
                         ),
                       ],

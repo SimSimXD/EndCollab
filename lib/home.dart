@@ -26,10 +26,13 @@ class HomePage extends StatefulWidget {
   State<HomePage> createState() => _HomePageState();
 }
 
-class _HomePageState extends State<HomePage> {
+class _HomePageState extends State<HomePage> with SingleTickerProviderStateMixin {
   DateTime _selectedDate = DateTime.now();
   DateTime _today = DateTime.now();
   PageController _weekController = PageController(initialPage: 1000);
+  late AnimationController _shakeController;
+  late Animation<double> _shakeAnimation;
+  late Animation<double> _scaleAnimation;
 
   String userName = "";
   int _selectedIndex = 0;
@@ -44,8 +47,26 @@ class _HomePageState extends State<HomePage> {
   @override
   void initState() {
     super.initState();
+    _shakeController = AnimationController(
+      duration: const Duration(milliseconds: 300),
+      vsync: this,
+    )..repeat(reverse: true);
+    // Rotation animation: -0.15 to 0.15 radians (approximately -8.6 to 8.6 degrees)
+    _shakeAnimation = Tween<double>(begin: -0.15, end: 0.15).animate(
+      CurvedAnimation(parent: _shakeController, curve: Curves.easeInOut),
+    );
+    // Scale animation: 1.0 to 1.15 (grows 15% bigger)
+    _scaleAnimation = Tween<double>(begin: 1.0, end: 1.15).animate(
+      CurvedAnimation(parent: _shakeController, curve: Curves.easeInOut),
+    );
     fetchUserName();
     _fetchConnections(); // Added
+  }
+
+  @override
+  void dispose() {
+    _shakeController.dispose();
+    super.dispose();
   }
 
   Future<void> fetchUserName() async {
@@ -197,11 +218,14 @@ class _HomePageState extends State<HomePage> {
             ],
           ),
         ),
-        const SizedBox(width: 8),
-        // Bell icon with SOS alert badge on the RIGHT
-        Flexible(
-          flex: 0,
-          child: _buildNotificationBell(),
+
+        // Clock icon (reminder entry) and Bell icon with SOS alert badge on the RIGHT
+        Row(
+          children: [
+            const NotificationEntryButton(),
+            SizedBox(width: 8), // Add gap between clock and bell icons
+            _buildNotificationBell(),
+          ],
         ),
       ],
     );
@@ -248,52 +272,76 @@ class _HomePageState extends State<HomePage> {
   }
 
   Widget _buildBellIcon(int count) {
-    return Stack(
-      clipBehavior: Clip.none,
-      children: [
-        IconButton(
-          icon: Icon(
-            Icons.notifications_none_outlined,
-            color: Color(0xFF2E96B2),
-            size: 35,
-          ),
-          onPressed: () {
-            Navigator.of(context).push(
-              MaterialPageRoute(builder: (_) => NotificationsScreen()),
-            );
-          },
-        ),
-        if (count > 0)
-          Positioned(
-            right: 8,
-            top: 8,
-            child: Container(
-              padding: EdgeInsets.all(4),
-              decoration: BoxDecoration(
-                color: Colors.red,
-                shape: BoxShape.circle,
-                border: Border.all(color: Colors.white, width: 2),
-              ),
-              constraints: BoxConstraints(
-                minWidth: 18,
-                minHeight: 18,
-              ),
-              child: Center(
-                child: Text(
-                  count > 99 ? '99+' : '$count',
-                  style: TextStyle(
-                    color: Colors.white,
-                    fontSize: 10,
-                    fontWeight: FontWeight.bold,
+    // Control animation based on notification count
+    if (count > 0 && !_shakeController.isAnimating) {
+      _shakeController.repeat(reverse: true);
+    } else if (count == 0 && _shakeController.isAnimating) {
+      _shakeController.stop();
+      _shakeController.reset();
+    }
+
+    return AnimatedBuilder(
+      animation: _shakeController,
+      builder: (context, child) {
+        return Transform.scale(
+          scale: count > 0 ? _scaleAnimation.value : 1.0,
+          child: Transform.rotate(
+            angle: count > 0 ? _shakeAnimation.value : 0.0,
+            child: Stack(
+              clipBehavior: Clip.none,
+              children: [
+                IconButton(
+                  icon: Icon(
+                    Icons.notifications_none_outlined,
+                    color: Color(0xFF2E96B2),
+                    size: 42,
                   ),
-                  textAlign: TextAlign.center,
+                  onPressed: () {
+                    Navigator.of(context).push(
+                      MaterialPageRoute(builder: (_) => NotificationsScreen()),
+                    );
+                  },
                 ),
-              ),
+                if (count > 0)
+                  Positioned(
+                    right: 4,
+                    top: 4,
+                    child: Container(
+                      padding: EdgeInsets.symmetric(horizontal: 6, vertical: 4),
+                      decoration: BoxDecoration(
+                        color: Colors.red,
+                        shape: BoxShape.circle,
+                        border: Border.all(color: Colors.white, width: 2.5),
+                        boxShadow: [
+                          BoxShadow(
+                            color: Colors.red.withOpacity(0.5),
+                            blurRadius: 8,
+                            spreadRadius: 1,
+                          ),
+                        ],
+                      ),
+                      constraints: BoxConstraints(
+                        minWidth: 24,
+                        minHeight: 24,
+                      ),
+                      child: Center(
+                        child: Text(
+                          count > 99 ? '99+' : '$count',
+                          style: TextStyle(
+                            color: Colors.white,
+                            fontSize: 14,
+                            fontWeight: FontWeight.bold,
+                          ),
+                          textAlign: TextAlign.center,
+                        ),
+                      ),
+                    ),
+                  ),
+              ],
             ),
           ),
-        // Notifications entry
-        const NotificationEntryButton(),
-      ],
+        );
+      },
     );
   }
 

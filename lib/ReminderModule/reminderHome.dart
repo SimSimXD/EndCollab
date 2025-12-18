@@ -1,6 +1,8 @@
 import 'package:flutter/material.dart';
 import 'package:intl/intl.dart';
 import 'notificationService.dart';
+import 'reminderRepository.dart';
+import 'reminderModel.dart';
 
 /// Reminder module UI that mirrors the current system styling.
 class ReminderModulePage extends StatefulWidget {
@@ -14,55 +16,54 @@ class _ReminderModulePageState extends State<ReminderModulePage> {
   final Color _primary = const Color(0xFF2E96B2);
   final Color _secondary = const Color(0xFF3AA8C6);
   final NotificationService _notifier = NotificationService();
+  final ReminderRepository _reminderRepository = ReminderRepository();
 
-  final List<Map<String, dynamic>> _activeReminders = [
-    {
-      "name": "AliBaba",
-      "type": "Pill",
-      "time": "08:00 AM",
-      "schedule": "Daily",
-      "critical": false,
-    },
-    {
-      "name": "Blood Pressure Med",
-      "type": "Pill",
-      "time": "09:00 PM",
-      "schedule": "Daily",
-      "critical": true,
-    },
-  ];
-
-  final List<Map<String, dynamic>> _inactiveReminders = [
-    {
-      "name": "Blood Pressure Med",
-      "type": "Pill",
-      "time": "09:00 PM",
-      "schedule": "Daily",
-    },
-  ];
-
-  final List<Map<String, dynamic>> _history = [
-    {
-      "name": "AliBaba",
-      "date": DateTime(2025, 11, 23, 8, 0),
-      "status": "Skip",
-      "note": "Side Effects",
-    },
-    {
-      "name": "Advantine",
-      "date": DateTime(2025, 11, 23, 21, 0),
-      "status": "Missed",
-      "note": "",
-    },
-    {
-      "name": "AliBaba",
-      "date": DateTime(2025, 11, 22, 8, 0),
-      "status": "Taken",
-      "note": "08:10 AM",
-    },
-  ];
+  List<Reminder> _activeReminders = [];
+  List<Reminder> _inactiveReminders = [];
+  List<AdherenceLog> _history = [];
+  bool _isLoading = true;
 
   DateTimeRange? _dateRange;
+
+  @override
+  void initState() {
+    super.initState();
+    _loadReminders();
+    _loadHistory();
+  }
+
+  Future<void> _loadReminders() async {
+    setState(() => _isLoading = true);
+    try {
+      final allReminders = await _reminderRepository.getReminders();
+      setState(() {
+        _activeReminders = allReminders.where((r) => r.isActive).toList();
+        _inactiveReminders = allReminders.where((r) => !r.isActive).toList();
+        _isLoading = false;
+      });
+    } catch (e) {
+      print('Error loading reminders: $e');
+      setState(() => _isLoading = false);
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(content: Text('Error loading reminders: $e')),
+        );
+      }
+    }
+  }
+
+  Future<void> _loadHistory() async {
+    try {
+      final logs = await _reminderRepository.getAdherenceLogs(
+        startDate: DateTime.now().subtract(const Duration(days: 30)),
+      );
+      setState(() {
+        _history = logs;
+      });
+    } catch (e) {
+      print('Error loading history: $e');
+    }
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -74,7 +75,9 @@ class _ReminderModulePageState extends State<ReminderModulePage> {
           children: [
             _buildHeader(context),
             Expanded(
-              child: TabBarView(
+              child: _isLoading
+                  ? const Center(child: CircularProgressIndicator())
+                  : TabBarView(
                 children: [
                   _buildRemindersTab(context),
                   _buildHistoryTab(context),
@@ -170,27 +173,40 @@ class _ReminderModulePageState extends State<ReminderModulePage> {
   }
 
   Widget _buildRemindersTab(BuildContext context) {
-    return SingleChildScrollView(
-      padding: const EdgeInsets.all(20),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          _notificationPreviewCard(context),
-          const SizedBox(height: 20),
-          _sectionTitle("Active Reminders (${_activeReminders.length})"),
-          const SizedBox(height: 12),
-          ..._activeReminders.map((reminder) => _reminderCard(reminder, true)),
-          const SizedBox(height: 20),
-          _sectionTitle("Inactive Reminders (${_inactiveReminders.length})"),
-          const SizedBox(height: 12),
-          ..._inactiveReminders.map((reminder) => _reminderCard(reminder, false)),
-          const SizedBox(height: 28),
-          _primaryButton(
-            label: "Create Reminder",
-            icon: Icons.add_rounded,
-            onTap: () => _openCreateReminder(context),
-          ),
-        ],
+    return RefreshIndicator(
+      onRefresh: () async {
+        await _loadReminders();
+        await _loadHistory();
+      },
+      child: SingleChildScrollView(
+        physics: const AlwaysScrollableScrollPhysics(),
+        padding: const EdgeInsets.all(20),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            _notificationPreviewCard(context),
+            const SizedBox(height: 20),
+            _sectionTitle("Active Reminders (${_activeReminders.length})"),
+            const SizedBox(height: 12),
+            if (_activeReminders.isEmpty)
+              _emptyStateCard("No active reminders", Icons.notifications_off)
+            else
+              ..._activeReminders.map((reminder) => _reminderCard(reminder, true)),
+            const SizedBox(height: 20),
+            _sectionTitle("Inactive Reminders (${_inactiveReminders.length})"),
+            const SizedBox(height: 12),
+            if (_inactiveReminders.isEmpty)
+              _emptyStateCard("No inactive reminders", Icons.check_circle)
+            else
+              ..._inactiveReminders.map((reminder) => _reminderCard(reminder, false)),
+            const SizedBox(height: 28),
+            _primaryButton(
+              label: "Create Reminder",
+              icon: Icons.add_rounded,
+              onTap: () => _openCreateReminder(context),
+            ),
+          ],
+        ),
       ),
     );
   }
@@ -198,9 +214,9 @@ class _ReminderModulePageState extends State<ReminderModulePage> {
   Widget _buildHistoryTab(BuildContext context) {
     final logs = _filteredHistory();
     final total = logs.length;
-    final taken = logs.where((e) => e["status"] == "Taken").length;
-    final missed = logs.where((e) => e["status"] == "Missed").length;
-    final skipped = logs.where((e) => e["status"] == "Skip").length;
+    final taken = logs.where((e) => e.status == "Taken").length;
+    final missed = logs.where((e) => e.status == "Missed").length;
+    final skipped = logs.where((e) => e.status == "Skipped").length;
     final adherence = total == 0 ? 0 : ((taken / total) * 100).round();
 
     return SingleChildScrollView(
@@ -298,8 +314,8 @@ class _ReminderModulePageState extends State<ReminderModulePage> {
     );
   }
 
-  Widget _reminderCard(Map<String, dynamic> reminder, bool active) {
-    final critical = reminder["critical"] == true;
+  Widget _reminderCard(Reminder reminder, bool active) {
+    final critical = reminder.isCritical;
 
     return Container(
       margin: const EdgeInsets.only(bottom: 14),
@@ -337,7 +353,7 @@ class _ReminderModulePageState extends State<ReminderModulePage> {
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
                     Text(
-                      reminder["name"],
+                      reminder.name,
                       style: const TextStyle(
                         fontWeight: FontWeight.bold,
                         fontSize: 17,
@@ -349,14 +365,14 @@ class _ReminderModulePageState extends State<ReminderModulePage> {
                         Icon(Icons.alarm, size: 16, color: Colors.grey.shade500),
                         const SizedBox(width: 4),
                         Text(
-                          reminder["time"],
+                          reminder.times.join(", "),
                           style: TextStyle(color: Colors.grey.shade600),
                         ),
                         const SizedBox(width: 12),
                         Icon(Icons.calendar_today, size: 16, color: Colors.grey.shade500),
                         const SizedBox(width: 4),
                         Text(
-                          reminder["schedule"],
+                          reminder.frequency,
                           style: TextStyle(color: Colors.grey.shade600),
                         ),
                       ],
@@ -475,8 +491,8 @@ class _ReminderModulePageState extends State<ReminderModulePage> {
     );
   }
 
-  Widget _historyTile(Map<String, dynamic> entry) {
-    final status = entry["status"] as String;
+  Widget _historyTile(AdherenceLog entry) {
+    final status = entry.status;
     Color bg;
     Color fg;
     IconData icon;
@@ -486,7 +502,7 @@ class _ReminderModulePageState extends State<ReminderModulePage> {
         fg = const Color(0xFF10B981);
         icon = Icons.check_circle;
         break;
-      case "Skip":
+      case "Skipped":
         bg = const Color(0xFFFFA000).withOpacity(0.15);
         fg = const Color(0xFFFFA000);
         icon = Icons.more_horiz;
@@ -518,7 +534,7 @@ class _ReminderModulePageState extends State<ReminderModulePage> {
             mainAxisAlignment: MainAxisAlignment.spaceBetween,
             children: [
               Text(
-                entry["name"],
+                entry.reminderName,
                 style: const TextStyle(
                   fontWeight: FontWeight.bold,
                   fontSize: 16,
@@ -548,13 +564,13 @@ class _ReminderModulePageState extends State<ReminderModulePage> {
           ),
           const SizedBox(height: 8),
           Text(
-            DateFormat("EEE, MMM d • hh:mm a").format(entry["date"]),
+            DateFormat("EEE, MMM d • hh:mm a").format(entry.scheduledTime),
             style: TextStyle(color: Colors.grey.shade600, fontSize: 12),
           ),
-          if ((entry["note"] as String).isNotEmpty) ...[
+          if (entry.notes != null && entry.notes!.isNotEmpty) ...[
             const SizedBox(height: 6),
             Text(
-              "Reason: ${entry["note"]}",
+              "Reason: ${entry.notes}",
               style: TextStyle(color: Colors.grey.shade700, fontSize: 12),
             ),
           ],
@@ -613,11 +629,11 @@ class _ReminderModulePageState extends State<ReminderModulePage> {
     );
   }
 
-  List<Map<String, dynamic>> _filteredHistory() {
+  List<AdherenceLog> _filteredHistory() {
     if (_dateRange == null) return _history;
     return _history
         .where((entry) {
-      final date = entry["date"] as DateTime;
+      final date = entry.scheduledTime;
       // Include entries that fall within the date range (inclusive of start and end dates)
       final startOfDay = DateTime(_dateRange!.start.year, _dateRange!.start.month, _dateRange!.start.day);
       final endOfDay = DateTime(_dateRange!.end.year, _dateRange!.end.month, _dateRange!.end.day, 23, 59, 59);
@@ -1165,46 +1181,103 @@ class _ReminderModulePageState extends State<ReminderModulePage> {
     await _showSkipSheet(context, notificationData: data);
   }
 
-  void _addToHistory(String medication, String status, String note) {
-    setState(() {
-      _history.insert(0, {
-        'name': medication,
-        'date': DateTime.now(),
-        'status': status,
-        'note': note,
-      });
-    });
+  Future<void> _addToHistory(String medication, String status, String note) async {
+    try {
+      // Find the reminder by name to get reminderId
+      final reminder = _activeReminders.firstWhere(
+            (r) => r.name == medication,
+        orElse: () => _inactiveReminders.firstWhere(
+              (r) => r.name == medication,
+          orElse: () => Reminder(
+            id: '',
+            name: medication,
+            dosage: '',
+            type: '',
+            times: [],
+            frequency: 'Daily',
+            startDate: DateTime.now(),
+            createdAt: DateTime.now(),
+            updatedAt: DateTime.now(),
+          ),
+        ),
+      );
+
+      final log = AdherenceLog(
+        id: DateTime.now().millisecondsSinceEpoch.toString(),
+        reminderId: reminder.id,
+        reminderName: medication,
+        scheduledTime: DateTime.now(),
+        actualTime: DateTime.now(),
+        status: status,
+        notes: note.isEmpty ? null : note,
+        createdAt: DateTime.now(),
+      );
+
+      await _reminderRepository.logAdherence(log);
+      await _loadHistory();
+    } catch (e) {
+      print('Error adding to history: $e');
+    }
   }
 
-  void _toggleReminder(Map<String, dynamic> reminder, bool enable) {
-    setState(() {
-      // Preserve all fields including critical and isActive
-      final updatedReminder = Map<String, dynamic>.from(reminder);
-      updatedReminder['isActive'] = enable;
+  Future<void> _toggleReminder(Reminder reminder, bool enable) async {
+    try {
+      // Update reminder in Firebase
+      final updatedReminder = reminder.copyWith(
+        isActive: enable,
+        updatedAt: DateTime.now(),
+      );
 
-      if (enable) {
-        _inactiveReminders.removeWhere(
-              (r) => r['name'] == reminder['name'] && r['time'] == reminder['time'],
+      await _reminderRepository.updateReminder(updatedReminder);
+
+      // Reload reminders from Firebase
+      await _loadReminders();
+
+      final action = enable ? "enabled" : "disabled";
+      if (mounted) {
+        _showInlineMessage(
+          context,
+          title: "Reminder $action",
+          message: "${reminder.name} has been $action.",
+          color: enable ? _primary : Colors.grey.shade700,
         );
-        _activeReminders.add(updatedReminder);
-      } else {
-        _activeReminders.removeWhere(
-              (r) => r['name'] == reminder['name'] && r['time'] == reminder['time'],
-        );
-        _inactiveReminders.add(updatedReminder);
       }
-    });
+    } catch (e) {
+      print('Error toggling reminder: $e');
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(
+            content: Text('Error: $e'),
+            backgroundColor: Colors.red,
+          ),
+        );
+      }
+    }
+  }
 
-    final action = enable ? "enabled" : "disabled";
-    _showInlineMessage(
-      context,
-      title: "Reminder $action",
-      message: "${reminder['name']} has been $action.",
-      color: enable ? _primary : Colors.grey.shade700,
+  Widget _emptyStateCard(String message, IconData icon) {
+    return Card(
+      elevation: 1,
+      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
+      child: Padding(
+        padding: const EdgeInsets.all(32),
+        child: Center(
+          child: Column(
+            children: [
+              Icon(icon, size: 48, color: Colors.grey[400]),
+              const SizedBox(height: 12),
+              Text(
+                message,
+                style: TextStyle(fontSize: 14, color: Colors.grey[600]),
+              ),
+            ],
+          ),
+        ),
+      ),
     );
   }
 
-  Future<void> _confirmDelete(Map<String, dynamic> reminder, bool active) async {
+  Future<void> _confirmDelete(Reminder reminder, bool active) async {
     final result = await showDialog<bool>(
       context: context,
       builder: (ctx) {
@@ -1225,7 +1298,7 @@ class _ReminderModulePageState extends State<ReminderModulePage> {
             ],
           ),
           content: Text(
-            "Are you sure you want to delete ${reminder['name']}?",
+            "Are you sure you want to delete ${reminder.name}?",
             style: TextStyle(color: Colors.grey.shade800),
           ),
           actions: [
@@ -1247,26 +1320,32 @@ class _ReminderModulePageState extends State<ReminderModulePage> {
     );
 
     if (result == true) {
-      setState(() {
-        if (active) {
-          _activeReminders.removeWhere(
-                (r) => r['name'] == reminder['name'] && r['time'] == reminder['time'],
-          );
-        } else {
-          _inactiveReminders.removeWhere(
-                (r) => r['name'] == reminder['name'] && r['time'] == reminder['time'],
+      try {
+        await _reminderRepository.deleteReminder(reminder.id, confirmed: true);
+        await _loadReminders();
+
+        if (mounted) {
+          _showInlineMessage(
+            context,
+            title: "Deleted",
+            message: "${reminder.name} has been removed.",
+            color: Colors.redAccent,
           );
         }
-      });
-
-      _showInlineMessage(
-        context,
-        title: "Deleted",
-        message: "${reminder['name']} has been removed.",
-        color: Colors.redAccent,
-      );
+      } catch (e) {
+        print('Error deleting reminder: $e');
+        if (mounted) {
+          ScaffoldMessenger.of(context).showSnackBar(
+            SnackBar(
+              content: Text('Error: $e'),
+              backgroundColor: Colors.red,
+            ),
+          );
+        }
+      }
     }
   }
+
 
   Future<void> _showInlineMessage(
       BuildContext context, {
@@ -1365,8 +1444,12 @@ class _ReminderModulePageState extends State<ReminderModulePage> {
 
   Future<void> _scheduleNextReminder() async {
     // Use the first active reminder for demo scheduling.
+    if (_activeReminders.isEmpty) return;
+
     final first = _activeReminders.first;
-    final parsedTime = DateFormat('hh:mm a').parse(first["time"]);
+    if (first.times.isEmpty) return;
+
+    final parsedTime = DateFormat('hh:mm a').parse(first.times.first);
     final now = DateTime.now();
     final scheduled = DateTime(now.year, now.month, now.day, parsedTime.hour, parsedTime.minute);
 
@@ -1374,15 +1457,15 @@ class _ReminderModulePageState extends State<ReminderModulePage> {
       id: 1001,
       time: scheduled,
       title: "Time for Medication!",
-      body: "${first["name"]} • ${first["time"]}",
-      medicationName: first["name"],
-      dosage: first["type"],
+      body: "${first.name} • ${first.times.first}",
+      medicationName: first.name,
+      dosage: first.dosage,
     );
 
     if (mounted) {
       ScaffoldMessenger.of(context).showSnackBar(
         SnackBar(
-          content: Text("Notification scheduled for ${first["time"]}"),
+          content: Text("Notification scheduled for ${first.times.first}"),
           backgroundColor: _primary,
           duration: const Duration(seconds: 2),
         ),
@@ -2002,7 +2085,7 @@ class _ReminderModulePageState extends State<ReminderModulePage> {
                         const SizedBox(width: 12),
                         Expanded(
                           child: ElevatedButton(
-                            onPressed: () {
+                            onPressed: () async {
                               // Validation
                               bool isValid = true;
                               setFormState(() {
@@ -2028,32 +2111,53 @@ class _ReminderModulePageState extends State<ReminderModulePage> {
 
                               if (!isValid) return;
 
-                              // Create reminder
-                              final newReminder = {
-                                "name": nameController.text.trim(),
-                                "type": dosageController.text.trim().isEmpty
+                              // Create reminder and save to Firebase
+                              final now = DateTime.now();
+                              final newReminder = Reminder(
+                                id: '', // Will be set by Firebase
+                                name: nameController.text.trim(),
+                                dosage: dosageController.text.trim().isEmpty
+                                    ? "1 tablet"
+                                    : dosageController.text.trim(),
+                                type: dosageController.text.trim().isEmpty
                                     ? "Pill"
                                     : dosageController.text.trim(),
-                                "time": times.first,
-                                "schedule": selectedSchedule,
-                                "critical": isCritical.value,
-                                "isActive": true,
-                                "times": times,
-                                "startDate": startDate,
-                                "selectedDays": selectedDays,
-                              };
-
-                              setState(() {
-                                _activeReminders.add(newReminder);
-                              });
-
-                              Navigator.pop(context);
-                              _showInlineMessage(
-                                context,
-                                title: "Reminder Created",
-                                message: "${nameController.text.trim()} has been added successfully!",
-                                color: _primary,
+                                times: times,
+                                frequency: selectedSchedule,
+                                specificDays: showSpecificDays ? selectedDays : null,
+                                startDate: startDate,
+                                endDate: null,
+                                isCritical: isCritical.value,
+                                isActive: true,
+                                notes: null,
+                                createdAt: now,
+                                updatedAt: now,
                               );
+
+                              try {
+                                await _reminderRepository.createReminder(newReminder);
+                                await _loadReminders();
+
+                                if (context.mounted) {
+                                  Navigator.pop(context);
+                                  _showInlineMessage(
+                                    context,
+                                    title: "Reminder Created",
+                                    message: "${nameController.text.trim()} has been added successfully!",
+                                    color: _primary,
+                                  );
+                                }
+                              } catch (e) {
+                                print('Error creating reminder: $e');
+                                if (context.mounted) {
+                                  ScaffoldMessenger.of(context).showSnackBar(
+                                    SnackBar(
+                                      content: Text('Error: $e'),
+                                      backgroundColor: Colors.red,
+                                    ),
+                                  );
+                                }
+                              }
                             }, child: null,
                           ),
                         ),
@@ -2069,7 +2173,7 @@ class _ReminderModulePageState extends State<ReminderModulePage> {
     );
   }
 
-  Future<void> _openEditReminder(BuildContext context, Map<String, dynamic> reminder, bool active) async {
+  Future<void> _openEditReminder(BuildContext context, Reminder reminder, bool active) async {
     await showModalBottomSheet(
       context: context,
       isScrollControlled: true,
@@ -2078,19 +2182,13 @@ class _ReminderModulePageState extends State<ReminderModulePage> {
       ),
       builder: (_) {
         // Form state variables - pre-populate with existing data
-        final nameController = TextEditingController(text: reminder["name"] ?? "");
-        final dosageController = TextEditingController(text: reminder["type"] ?? "");
-        final isCritical = ValueNotifier<bool>(reminder["critical"] == true);
-        String selectedSchedule = reminder["schedule"] ?? "Daily";
-        DateTime startDate = reminder["startDate"] is DateTime
-            ? reminder["startDate"]
-            : DateTime.now();
-        List<String> times = reminder["times"] is List
-            ? List<String>.from(reminder["times"])
-            : [reminder["time"] ?? "08:00 AM"];
-        List<int> selectedDays = reminder["selectedDays"] is List
-            ? List<int>.from(reminder["selectedDays"])
-            : [];
+        final nameController = TextEditingController(text: reminder.name);
+        final dosageController = TextEditingController(text: reminder.dosage);
+        final isCritical = ValueNotifier<bool>(reminder.isCritical);
+        String selectedSchedule = reminder.frequency;
+        DateTime startDate = reminder.startDate;
+        List<String> times = List<String>.from(reminder.times);
+        List<int> selectedDays = reminder.specificDays ?? [];
         bool showSpecificDays = selectedSchedule == "Specific Days";
         String? nameError;
         String? timesError;
@@ -2382,7 +2480,7 @@ class _ReminderModulePageState extends State<ReminderModulePage> {
                         const SizedBox(width: 12),
                         Expanded(
                           child: ElevatedButton(
-                            onPressed: () {
+                            onPressed: () async {
                               // Validation
                               bool isValid = true;
                               setFormState(() {
@@ -2408,43 +2506,47 @@ class _ReminderModulePageState extends State<ReminderModulePage> {
 
                               if (!isValid) return;
 
-                              // Update reminder
-                              final reminderIndex = active
-                                  ? _activeReminders.indexWhere(
-                                      (r) => r['name'] == reminder['name'] && r['time'] == reminder['time'])
-                                  : _inactiveReminders.indexWhere(
-                                      (r) => r['name'] == reminder['name'] && r['time'] == reminder['time']);
+                              // Update reminder in Firebase
+                              final updatedReminder = reminder.copyWith(
+                                name: nameController.text.trim(),
+                                dosage: dosageController.text.trim().isEmpty
+                                    ? reminder.dosage
+                                    : dosageController.text.trim(),
+                                type: dosageController.text.trim().isEmpty
+                                    ? reminder.type
+                                    : dosageController.text.trim(),
+                                times: times,
+                                frequency: selectedSchedule,
+                                isCritical: isCritical.value,
+                                isActive: active,
+                                startDate: startDate,
+                                specificDays: showSpecificDays ? selectedDays : null,
+                                updatedAt: DateTime.now(),
+                              );
 
-                              if (reminderIndex != -1) {
-                                final updatedReminder = {
-                                  "name": nameController.text.trim(),
-                                  "type": dosageController.text.trim().isEmpty
-                                      ? "Pill"
-                                      : dosageController.text.trim(),
-                                  "time": times.first,
-                                  "schedule": selectedSchedule,
-                                  "critical": isCritical.value,
-                                  "isActive": active,
-                                  "times": times,
-                                  "startDate": startDate,
-                                  "selectedDays": selectedDays,
-                                };
+                              try {
+                                await _reminderRepository.updateReminder(updatedReminder);
+                                await _loadReminders();
 
-                                setState(() {
-                                  if (active) {
-                                    _activeReminders[reminderIndex] = updatedReminder;
-                                  } else {
-                                    _inactiveReminders[reminderIndex] = updatedReminder;
-                                  }
-                                });
-
-                                Navigator.pop(context);
-                                _showInlineMessage(
-                                  context,
-                                  title: "Reminder Updated",
-                                  message: "${nameController.text.trim()} has been updated successfully!",
-                                  color: _primary,
-                                );
+                                if (context.mounted) {
+                                  Navigator.pop(context);
+                                  _showInlineMessage(
+                                    context,
+                                    title: "Reminder Updated",
+                                    message: "${nameController.text.trim()} has been updated successfully!",
+                                    color: _primary,
+                                  );
+                                }
+                              } catch (e) {
+                                print('Error updating reminder: $e');
+                                if (context.mounted) {
+                                  ScaffoldMessenger.of(context).showSnackBar(
+                                    SnackBar(
+                                      content: Text('Error: $e'),
+                                      backgroundColor: Colors.red,
+                                    ),
+                                  );
+                                }
                               }
                             },
                             style: ElevatedButton.styleFrom(

@@ -226,7 +226,7 @@ class _SOSLiveMapScreenState extends State<SOSLiveMapScreen> {
             }
           }
 
-          // Build history polyline
+          // Build history poly
           final historyPoints = <LatLng>[];
           if (history != null && history.isNotEmpty) {
             for (final entry in history) {
@@ -303,21 +303,9 @@ class _SOSLiveMapScreenState extends State<SOSLiveMapScreen> {
             );
           }
 
-          // Route polyline (straight line) if both points available
-          final routePolylines = <Polyline>[];
+          // Kick off route fetch when we have both ends (from sender to receiver)
           if (_receiverLatLng != null) {
-            routePolylines.add(
-              Polyline(
-                points: [_receiverLatLng!, latest],
-                color: Colors.redAccent,
-                strokeWidth: 4,
-              ),
-            );
-          }
-
-          // Kick off route fetch when we have both ends
-          if (_receiverLatLng != null) {
-            _fetchRoute(_receiverLatLng!, latest);
+            _fetchRoute(latest, _receiverLatLng!);
           }
 
           return Stack(
