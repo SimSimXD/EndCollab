@@ -50,4 +50,6 @@ flutter {
 
 dependencies {
     coreLibraryDesugaring("com.android.tools:desugar_jdk_libs:2.0.4")
+    implementation("androidx.core:core:1.6.0") // Required for notifications
+    implementation("androidx.work:work-runtime:2.7.1") // Required for scheduling
 }

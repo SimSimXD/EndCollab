@@ -213,9 +213,6 @@ class SOSService {
       // Store SOS alert in database
       String sosId = _firestore.collection('sosAlerts').doc().id;
       _activeSOSId = sosId;
-      
-      // Add location history array
-      sosData['locationHistory'] = [location];
       sosData['sosId'] = sosId;
       
       await _firestore.collection('sosAlerts').doc(sosId).set(sosData);
@@ -308,6 +305,14 @@ class SOSService {
       }
 
       if (fcmTokens.isNotEmpty) {
+        // Get the actual SOS ID from sosData
+        final sosId = sosData['sosId'] as String? ?? '';
+        
+        print("📱 [SOS] Preparing to send push notifications:");
+        print("   - SOS ID: $sosId");
+        print("   - Sender: $senderName");
+        print("   - FCM tokens found: ${fcmTokens.length}");
+        
         // Send push notification via Cloud Function
         await _sendPushNotificationViaCloudFunction(
           tokens: fcmTokens,
@@ -315,18 +320,20 @@ class SOSService {
           body: '$senderName has activated an emergency SOS! Tap to view location.',
           data: {
             'type': 'sos_alert',
-            'sosId': _firestore.collection('temp').doc().id, // Temporary ID
+            'sosId': sosId, // Use actual SOS ID
             'senderName': senderName,
-            'senderUserId': sosData['userId'],
-            'latitude': sosData['location']['latitude'].toString(),
-            'longitude': sosData['location']['longitude'].toString(),
+            'senderUserId': sosData['userId'] as String? ?? '',
+            'latitude': (sosData['location'] as Map<String, dynamic>?)?['latitude']?.toString() ?? '0',
+            'longitude': (sosData['location'] as Map<String, dynamic>?)?['longitude']?.toString() ?? '0',
             'timestamp': DateTime.now().toIso8601String(),
           },
         );
 
-        print("Push notifications sent to ${fcmTokens.length} devices");
+        print("✅ [SOS] Push notification request completed for ${fcmTokens.length} devices");
       } else {
-        print("No FCM tokens found for connections");
+        print("⚠️ [SOS] No FCM tokens found for connections");
+        print("   - Connection IDs: $connectionIds");
+        print("   - Make sure receivers have logged in and initialized FCM");
       }
 
     } catch (e) {
@@ -344,11 +351,19 @@ class SOSService {
 
       if (userDoc.exists) {
         Map<String, dynamic> data = userDoc.data() as Map<String, dynamic>;
-        return data['fcmToken'];
+        final token = data['fcmToken'] as String?;
+        if (token != null && token.isNotEmpty) {
+          print("✅ [SOS] Found FCM token for user $userId");
+          return token;
+        } else {
+          print("⚠️ [SOS] No FCM token found for user $userId");
+        }
+      } else {
+        print("⚠️ [SOS] User document not found: $userId");
       }
       return null;
     } catch (e) {
-      print("Error getting FCM token for $userId: $e");
+      print("❌ [SOS] Error getting FCM token for $userId: $e");
       return null;
     }
   }
@@ -392,8 +407,14 @@ class SOSService {
     required Map<String, String> data,
   }) async {
     try {
+      print("📤 [SOS] Queuing push notification:");
+      print("   - Tokens count: ${tokens.length}");
+      print("   - Title: $title");
+      print("   - Body: $body");
+      print("   - Data: $data");
+      
       // Call Cloud Function to send notifications
-      await _firestore.collection('pushNotificationsQueue').add({
+      final docRef = await _firestore.collection('pushNotificationsQueue').add({
         'tokens': tokens,
         'title': title,
         'body': body,
@@ -402,9 +423,12 @@ class SOSService {
         'status': 'pending',
       });
 
-      print("Push notification queued for ${tokens.length} devices");
+      print("✅ [SOS] Push notification queued successfully!");
+      print("   - Queue document ID: ${docRef.id}");
+      print("   - Tokens: ${tokens.join(', ')}");
     } catch (e) {
-      print("Error queuing push notification: $e");
+      print("❌ [SOS] Error queuing push notification: $e");
+      print("   - Stack trace: ${StackTrace.current}");
     }
   }
 
@@ -501,30 +525,12 @@ class SOSService {
     Map<String, dynamic> location,
   ) async {
     try {
-      // Update SOS alert with latest location
+      // Update SOS alert with latest (current) location only
       await _firestore.collection('sosAlerts').doc(sosId).update({
         'location': location,
         'lastLocationUpdate': FieldValue.serverTimestamp(),
         'locationUpdatedAt': DateTime.now().toIso8601String(),
       });
-      
-      // Add to location history (keep last 50 updates)
-      await _firestore.collection('sosAlerts').doc(sosId).update({
-        'locationHistory': FieldValue.arrayUnion([location]),
-      });
-      
-      // Limit history to last 50 entries
-      final sosDoc = await _firestore.collection('sosAlerts').doc(sosId).get();
-      if (sosDoc.exists) {
-        final data = sosDoc.data();
-        final history = data?['locationHistory'] as List?;
-        if (history != null && history.length > 50) {
-          final recentHistory = history.sublist(history.length - 50);
-          await _firestore.collection('sosAlerts').doc(sosId).update({
-            'locationHistory': recentHistory,
-          });
-        }
-      }
       
       // Update user's last known location
       await _firestore.collection('users').doc(userId).update({
