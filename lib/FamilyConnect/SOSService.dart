@@ -758,4 +758,50 @@ class SOSService {
 
     return snapshot.docs.isNotEmpty;
   }
+
+  // Resume location tracking for active SOS (called when app reopens)
+  Future<void> resumeLocationTrackingIfActive() async {
+    try {
+      User? user = _auth.currentUser;
+      if (user == null) return;
+
+      // Don't resume if tracking is already active
+      if (_activeSOSId != null && _locationSubscription != null) {
+        print("Location tracking already active, skipping resume");
+        return;
+      }
+
+      // Check if there's an active SOS
+      final snapshot = await _firestore
+          .collection('sosAlerts')
+          .where('userId', isEqualTo: user.uid)
+          .where('status', isEqualTo: 'active')
+          .orderBy('timestamp', descending: true)
+          .limit(1)
+          .get();
+
+      if (snapshot.docs.isNotEmpty) {
+        final sosDoc = snapshot.docs.first;
+        final sosId = sosDoc.id;
+        
+        // Get user data
+        DocumentSnapshot userDoc = await _firestore
+            .collection('users')
+            .doc(user.uid)
+            .get();
+        
+        if (userDoc.exists) {
+          Map<String, dynamic> userData = userDoc.data() as Map<String, dynamic>;
+          String userName = userData['UserName'] ?? 'User';
+          
+          // Resume location tracking
+          print("Resuming location tracking for active SOS: $sosId");
+          _activeSOSId = sosId;
+          _startLocationTracking(sosId, user.uid, userName);
+        }
+      }
+    } catch (e) {
+      print("Error resuming location tracking: $e");
+    }
+  }
 }
