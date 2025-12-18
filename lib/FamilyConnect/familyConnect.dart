@@ -23,7 +23,7 @@ class FamilyConnectScreen extends StatefulWidget {
   State<FamilyConnectScreen> createState() => _FamilyConnectScreenState();
 }
 
-class _FamilyConnectScreenState extends State<FamilyConnectScreen> {
+class _FamilyConnectScreenState extends State<FamilyConnectScreen> with SingleTickerProviderStateMixin {
   String userName = "User";
   final Color primaryColor = const Color(0xFF2E96B2);
   final Color sosColor = const Color(0xFFC60505);
@@ -40,13 +40,48 @@ class _FamilyConnectScreenState extends State<FamilyConnectScreen> {
   bool _isLoading = true;
 
   final GlobalKey<ScaffoldState> _scaffoldKey = GlobalKey<ScaffoldState>();
+  
+  // Animation for bell shake
+  late AnimationController _shakeController;
+  late Animation<double> _shakeAnimation;
+  late Animation<double> _scaleAnimation;
 
   @override
   void initState() {
     super.initState();
+    _shakeController = AnimationController(
+      duration: const Duration(milliseconds: 300),
+      vsync: this,
+    )..repeat(reverse: true);
+    // Rotation animation: -0.15 to 0.15 radians (approximately -8.6 to 8.6 degrees)
+    _shakeAnimation = Tween<double>(begin: -0.15, end: 0.15).animate(
+      CurvedAnimation(parent: _shakeController, curve: Curves.easeInOut),
+    );
+    // Scale animation: 1.0 to 1.15 (grows 15% bigger)
+    _scaleAnimation = Tween<double>(begin: 1.0, end: 1.15).animate(
+      CurvedAnimation(parent: _shakeController, curve: Curves.easeInOut),
+    );
     _fetchUserData();
     _checkActiveSOS(); // Check for active SOS
     _initializeSOSService();
+    _resumeLocationTrackingIfNeeded(); // Resume location tracking if SOS is active
+  }
+
+  @override
+  void dispose() {
+    _shakeController.dispose();
+    super.dispose();
+  }
+
+  // Resume location tracking when app reopens if there's an active SOS
+  void _resumeLocationTrackingIfNeeded() async {
+    try {
+      // Wait a bit for auth to be ready
+      await Future.delayed(const Duration(milliseconds: 500));
+      await _sosService.resumeLocationTrackingIfActive();
+    } catch (e) {
+      print("Error resuming location tracking: $e");
+    }
   }
 
   void _fetchUserData() async {
@@ -699,50 +734,76 @@ class _FamilyConnectScreenState extends State<FamilyConnectScreen> {
           }).length;
         }
         
-        return Stack(
-          clipBehavior: Clip.none,
-          children: [
-            IconButton(
-              icon: Icon(
-                Icons.notifications_none_outlined,
-                color: Color(0xFF2E96B2),
-                size: 35,
-              ),
-              onPressed: () {
-                Navigator.of(context).push(
-                  MaterialPageRoute(builder: (_) => NotificationsScreen()),
-                );
-              },
-            ),
-            if (activeSOSCount > 0)
-              Positioned(
-                right: 8,
-                top: 8,
-                child: Container(
-                  padding: EdgeInsets.all(4),
-                  decoration: BoxDecoration(
-                    color: Colors.red,
-                    shape: BoxShape.circle,
-                    border: Border.all(color: Colors.white, width: 2),
-                  ),
-                  constraints: BoxConstraints(
-                    minWidth: 18,
-                    minHeight: 18,
-                  ),
-                  child: Center(
-                    child: Text(
-                      activeSOSCount > 99 ? '99+' : '$activeSOSCount',
-                      style: TextStyle(
-                        color: Colors.white,
-                        fontSize: 10,
-                        fontWeight: FontWeight.bold,
+        // Control animation based on notification count
+        if (activeSOSCount > 0 && !_shakeController.isAnimating) {
+          _shakeController.repeat(reverse: true);
+        } else if (activeSOSCount == 0 && _shakeController.isAnimating) {
+          _shakeController.stop();
+          _shakeController.reset();
+        }
+        
+        return AnimatedBuilder(
+          animation: _shakeController,
+          builder: (context, child) {
+            return Transform.scale(
+              scale: activeSOSCount > 0 ? _scaleAnimation.value : 1.0,
+              child: Transform.rotate(
+                angle: activeSOSCount > 0 ? _shakeAnimation.value : 0.0,
+                child: Stack(
+                  clipBehavior: Clip.none,
+                  children: [
+                    IconButton(
+                      icon: Icon(
+                        Icons.notifications_none_outlined,
+                        color: Color(0xFF2E96B2),
+                        size: 42,
                       ),
-                      textAlign: TextAlign.center,
+                      onPressed: () {
+                        Navigator.of(context).push(
+                          MaterialPageRoute(builder: (_) => NotificationsScreen()),
+                        );
+                      },
                     ),
-                  ),
+                    if (activeSOSCount > 0)
+                      Positioned(
+                        right: 4,
+                        top: 4,
+                        child: Container(
+                          padding: EdgeInsets.symmetric(horizontal: 6, vertical: 4),
+                          decoration: BoxDecoration(
+                            color: Colors.red,
+                            shape: BoxShape.circle,
+                            border: Border.all(color: Colors.white, width: 2.5),
+                            boxShadow: [
+                              BoxShadow(
+                                color: Colors.red.withOpacity(0.5),
+                                blurRadius: 8,
+                                spreadRadius: 1,
+                              ),
+                            ],
+                          ),
+                          constraints: BoxConstraints(
+                            minWidth: 24,
+                            minHeight: 24,
+                          ),
+                          child: Center(
+                            child: Text(
+                              activeSOSCount > 99 ? '99+' : '$activeSOSCount',
+                              style: TextStyle(
+                                color: Colors.white,
+                                fontSize: 14,
+                                fontWeight: FontWeight.bold,
+                              ),
+                              textAlign: TextAlign.center,
+                            ),
+                          ),
+                        ),
+                      ),
+                  ],
                 ),
               ),
-          ],
+            );
+          },
         );
       },
     );
