@@ -1,19 +1,21 @@
 import 'dart:async';
 import 'package:care_companion/NutritionTracking/NutritionTrackingAndMealLogging.dart';
-import 'package:care_companion/NutritionTracking/NutritionTrackingAndMealLogging.dart';
 import 'package:flutter/material.dart';
 import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:firebase_auth/firebase_auth.dart';
 import 'package:intl/intl.dart';
+import 'package:provider/provider.dart';
+import 'services/text_size_provider.dart';
 import 'FamilyConnect/familyConnect.dart';
 import 'FamilyConnect/NotificationsScreen.dart';
 import 'package:care_companion/NutritionTracking/HydrationTracker.dart';
 import 'Medication/medicationHome.dart';
 import '../ReminderModule/notificationEntry.dart';
-import 'AccountManagement/profile.dart'; // Added
-import 'AccountManagement/StartPage.dart'; // Added
-import 'FamilyConnect/ManageConnections.dart'; // Added
-import 'FamilyConnect/ElderlyMedicationDashboard.dart'; // Added
+import 'AccountManagement/profile.dart'; 
+import 'AccountManagement/StartPage.dart'; 
+import 'AccountManagement/settings.dart';
+import 'FamilyConnect/ManageConnections.dart'; 
+import 'FamilyConnect/ElderlyMedicationDashboard.dart'; 
 
 
 
@@ -147,28 +149,31 @@ class _HomePageState extends State<HomePage> {
     return Row(
       mainAxisAlignment: MainAxisAlignment.spaceBetween,
       children: [
-        GestureDetector(
-          onTap: () => _scaffoldKey.currentState?.openDrawer(), // Added open drawer
-          child: Container(
-            decoration: BoxDecoration(
-              shape: BoxShape.circle,
-              gradient: LinearGradient(
-                colors: [Color(0xFF2E96B2), Color(0xFF3AA8C6)],
-                begin: Alignment.topLeft,
-                end: Alignment.bottomRight,
-              ),
-              boxShadow: [
-                BoxShadow(
-                  color: Color(0xFF2E96B2).withOpacity(0.3),
-                  blurRadius: 8,
-                  offset: Offset(0, 4),
+        Flexible(
+          flex: 0,
+          child: GestureDetector(
+            onTap: () => _scaffoldKey.currentState?.openDrawer(), // Added open drawer
+            child: Container(
+              decoration: BoxDecoration(
+                shape: BoxShape.circle,
+                gradient: LinearGradient(
+                  colors: [Color(0xFF2E96B2), Color(0xFF3AA8C6)],
+                  begin: Alignment.topLeft,
+                  end: Alignment.bottomRight,
                 ),
-              ],
-            ),
-            child: CircleAvatar(
-              radius: 24,
-              backgroundColor: Colors.transparent,
-              child: Icon(Icons.person, color: Colors.white, size: 28),
+                boxShadow: [
+                  BoxShadow(
+                    color: Color(0xFF2E96B2).withOpacity(0.3),
+                    blurRadius: 8,
+                    offset: Offset(0, 4),
+                  ),
+                ],
+              ),
+              child: CircleAvatar(
+                radius: 24,
+                backgroundColor: Colors.transparent,
+                child: Icon(Icons.person, color: Colors.white, size: 28),
+              ),
             ),
           ),
         ),
@@ -181,8 +186,10 @@ class _HomePageState extends State<HomePage> {
             children: [
               Text(
                 userName,
+                overflow: TextOverflow.ellipsis,
+                maxLines: 2,
                 style: TextStyle(
-                  fontSize: 24,
+                  fontSize: 28,
                   fontWeight: FontWeight.bold,
                   color: Color(0xFF1A1A1A),
                 ),
@@ -190,9 +197,12 @@ class _HomePageState extends State<HomePage> {
             ],
           ),
         ),
-
+        const SizedBox(width: 8),
         // Bell icon with SOS alert badge on the RIGHT
-        _buildNotificationBell(),
+        Flexible(
+          flex: 0,
+          child: _buildNotificationBell(),
+        ),
       ],
     );
   }
@@ -316,48 +326,58 @@ class _HomePageState extends State<HomePage> {
           ],
         ),
         child: Row(
+          crossAxisAlignment: CrossAxisAlignment.center,
           children: [
             Expanded(
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
+                mainAxisSize: MainAxisSize.min,
                 children: [
                   Text(
                     "Click here to view your medication",
                     style: TextStyle(
-                      fontSize: 20,
+                      fontSize: 22,
                       color: Colors.white,
                       fontWeight: FontWeight.bold,
                     ),
                   ),
                   const SizedBox(height: 12),
-                  Container(
-                    padding: EdgeInsets.symmetric(horizontal: 16, vertical: 8),
-                    decoration: BoxDecoration(
-                      color: Colors.white.withOpacity(0.2),
-                      borderRadius: BorderRadius.circular(12),
-                    ),
-                    child: Text(
-                      "Your Medication Records",
-                      style: TextStyle(
-                        color: Colors.white,
-                        fontSize: 12,
-                        fontWeight: FontWeight.w500,
+                  FittedBox(
+                    fit: BoxFit.scaleDown,
+                    alignment: Alignment.centerLeft,
+                    child: Container(
+                      padding: EdgeInsets.symmetric(horizontal: 16, vertical: 8),
+                      decoration: BoxDecoration(
+                        color: Colors.white.withOpacity(0.2),
+                        borderRadius: BorderRadius.circular(12),
+                      ),
+                      child: Text(
+                        "Your Medication Records",
+                        style: TextStyle(
+                          color: Colors.white,
+                          fontSize: 16,
+                          fontWeight: FontWeight.w500,
+                        ),
                       ),
                     ),
                   ),
                 ],
               ),
             ),
-            Container(
-              padding: EdgeInsets.all(12),
-              decoration: BoxDecoration(
-                color: Colors.white.withOpacity(0.2),
-                shape: BoxShape.circle,
-              ),
-              child: Icon(
-                Icons.medication_rounded,
-                color: Colors.white,
-                size: 32,
+            const SizedBox(width: 12),
+            Flexible(
+              flex: 0,
+              child: Container(
+                padding: EdgeInsets.all(12),
+                decoration: BoxDecoration(
+                  color: Colors.white.withOpacity(0.2),
+                  shape: BoxShape.circle,
+                ),
+                child: Icon(
+                  Icons.medication_rounded,
+                  color: Colors.white,
+                  size: 32,
+                ),
               ),
             ),
           ],
@@ -376,14 +396,17 @@ class _HomePageState extends State<HomePage> {
           child: Text(
             "Schedule",
             style: TextStyle(
-              fontSize: 20,
+              fontSize: 26,
               fontWeight: FontWeight.bold,
               color: Color(0xFF1A1A1A),
             ),
           ),
         ),
-        Container(
-          height: 170,
+        ConstrainedBox(
+          constraints: BoxConstraints(
+            minHeight: 150,
+            maxHeight: 180,
+          ),
           child: PageView.builder(
             controller: _weekController,
             scrollDirection: Axis.horizontal,
@@ -400,7 +423,7 @@ class _HomePageState extends State<HomePage> {
 
               return Container(
                 margin: const EdgeInsets.symmetric(horizontal: 4),
-                padding: const EdgeInsets.fromLTRB(10, 25, 10, 0),
+                padding: const EdgeInsets.fromLTRB(10, 16, 10, 0),
                 decoration: BoxDecoration(
                   color: Colors.white,
                   borderRadius: BorderRadius.circular(20),
@@ -430,14 +453,17 @@ class _HomePageState extends State<HomePage> {
                             onTap: () => setState(() => _selectedDate = date),
                             child: Column(
                               children: [
-                                Text(
-                                  DateFormat("E").format(date),
-                                  style: TextStyle(
-                                    fontSize: 12,
-                                    fontWeight: FontWeight.w600,
-                                    color: isSelected
-                                        ? Color(0xFF2E96B2)
-                                        : Colors.grey[600],
+                                FittedBox(
+                                  fit: BoxFit.scaleDown,
+                                  child: Text(
+                                    DateFormat("E").format(date),
+                                    style: TextStyle(
+                                      fontSize: 16,
+                                      fontWeight: FontWeight.w600,
+                                      color: isSelected
+                                          ? Color(0xFF2E96B2)
+                                          : Colors.grey[600],
+                                    ),
                                   ),
                                 ),
                                 const SizedBox(height: 8),
@@ -483,7 +509,7 @@ class _HomePageState extends State<HomePage> {
                                           : isSelected
                                           ? Color(0xFF2E96B2)
                                           : Colors.grey[700],
-                                      fontSize: 14,
+                                      fontSize: 18,
                                       fontWeight: FontWeight.bold,
                                     ),
                                   ),
@@ -503,12 +529,15 @@ class _HomePageState extends State<HomePage> {
                         borderRadius: BorderRadius.circular(12),
                       ),
                       child: Center(
-                        child: Text(
-                          DateFormat("EEEE, MMMM d").format(_selectedDate),
-                          style: TextStyle(
-                            fontSize: 14,
-                            fontWeight: FontWeight.w600,
-                            color: Color(0xFF2E96B2),
+                        child: FittedBox(
+                          fit: BoxFit.scaleDown,
+                          child: Text(
+                            DateFormat("EEEE, MMMM d").format(_selectedDate),
+                            style: TextStyle(
+                              fontSize: 18,
+                              fontWeight: FontWeight.w600,
+                              color: Color(0xFF2E96B2),
+                            ),
                           ),
                         ),
                       ),
@@ -533,26 +562,32 @@ class _HomePageState extends State<HomePage> {
           child: Row(
             mainAxisAlignment: MainAxisAlignment.spaceBetween,
             children: [
-              Text(
-                "Today's Medications",
-                style: TextStyle(
-                  fontSize: 20,
-                  fontWeight: FontWeight.bold,
-                  color: Color(0xFF1A1A1A),
+              Expanded(
+                child: Text(
+                  "Today's Medications",
+                  style: TextStyle(
+                    fontSize: 20,
+                    fontWeight: FontWeight.bold,
+                    color: Color(0xFF1A1A1A),
+                  ),
                 ),
               ),
-              Container(
-                padding: EdgeInsets.symmetric(horizontal: 12, vertical: 6),
-                decoration: BoxDecoration(
-                  color: Color(0xFF2E96B2).withOpacity(0.1),
-                  borderRadius: BorderRadius.circular(12),
-                ),
-                child: Text(
-                  "2 Remaining",
-                  style: TextStyle(
-                    color: Color(0xFF2E96B2),
-                    fontSize: 12,
-                    fontWeight: FontWeight.w600,
+              const SizedBox(width: 8),
+              Flexible(
+                flex: 0,
+                child: Container(
+                  padding: EdgeInsets.symmetric(horizontal: 12, vertical: 6),
+                  decoration: BoxDecoration(
+                    color: Color(0xFF2E96B2).withOpacity(0.1),
+                    borderRadius: BorderRadius.circular(12),
+                  ),
+                  child: Text(
+                    "2 Remaining",
+                    style: TextStyle(
+                      color: Color(0xFF2E96B2),
+                      fontSize: 16,
+                      fontWeight: FontWeight.w600,
+                    ),
                   ),
                 ),
               ),
@@ -639,12 +674,15 @@ class _HomePageState extends State<HomePage> {
                     color: Color(0xFF2E96B2).withOpacity(0.1),
                     borderRadius: BorderRadius.circular(8),
                   ),
-                  child: Text(
-                    time,
-                    style: TextStyle(
-                      fontSize: 14,
-                      fontWeight: FontWeight.w600,
-                      color: Color(0xFF2E96B2),
+                  child: FittedBox(
+                    fit: BoxFit.scaleDown,
+                    child: Text(
+                      time,
+                      style: TextStyle(
+                        fontSize: 18,
+                        fontWeight: FontWeight.w600,
+                        color: Color(0xFF2E96B2),
+                      ),
                     ),
                   ),
                 ),
@@ -676,23 +714,29 @@ class _HomePageState extends State<HomePage> {
       ),
       child: Row(
         children: [
-          Container(
-            padding: EdgeInsets.all(10),
-            decoration: BoxDecoration(
-              color: color.withOpacity(0.1),
-              borderRadius: BorderRadius.circular(12),
+          Flexible(
+            flex: 0,
+            child: Container(
+              padding: EdgeInsets.all(10),
+              decoration: BoxDecoration(
+                color: color.withOpacity(0.1),
+                borderRadius: BorderRadius.circular(12),
+              ),
+              child: Icon(icon, color: color, size: 20),
             ),
-            child: Icon(icon, color: color, size: 20),
           ),
           const SizedBox(width: 12),
           Expanded(
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
+              mainAxisSize: MainAxisSize.min,
               children: [
                 Text(
                   title,
+                  overflow: TextOverflow.ellipsis,
+                  maxLines: 2,
                   style: TextStyle(
-                    fontSize: 16,
+                    fontSize: 18,
                     fontWeight: FontWeight.w600,
                     color: Color(0xFF1A1A1A),
                   ),
@@ -700,26 +744,32 @@ class _HomePageState extends State<HomePage> {
                 const SizedBox(height: 2),
                 Text(
                   dosage,
+                  overflow: TextOverflow.ellipsis,
+                  maxLines: 1,
                   style: TextStyle(
                     color: Colors.grey[600],
-                    fontSize: 13,
+                    fontSize: 16,
                   ),
                 ),
               ],
             ),
           ),
-          Container(
-            padding: EdgeInsets.symmetric(horizontal: 12, vertical: 6),
-            decoration: BoxDecoration(
-              color: Color(0xFF10B981).withOpacity(0.1),
-              borderRadius: BorderRadius.circular(8),
-            ),
-            child: Text(
-              "Take",
-              style: TextStyle(
-                color: Color(0xFF10B981),
-                fontSize: 12,
-                fontWeight: FontWeight.w600,
+          const SizedBox(width: 8),
+          Flexible(
+            flex: 0,
+            child: Container(
+              padding: EdgeInsets.symmetric(horizontal: 12, vertical: 6),
+              decoration: BoxDecoration(
+                color: Color(0xFF10B981).withOpacity(0.1),
+                borderRadius: BorderRadius.circular(8),
+              ),
+              child: Text(
+                "Take",
+                style: TextStyle(
+                  color: Color(0xFF10B981),
+                  fontSize: 16,
+                  fontWeight: FontWeight.w600,
+                ),
               ),
             ),
           ),
@@ -765,35 +815,40 @@ class _HomePageState extends State<HomePage> {
   Widget _navItem(IconData icon, String label, int index) {
     final isSelected = _selectedIndex == index;
 
-    return GestureDetector(
-      onTap: () => setState(() => _selectedIndex = index),
-      child: AnimatedContainer(
-        duration: Duration(milliseconds: 300),
-        padding: EdgeInsets.symmetric(horizontal: 16, vertical: 8),
-        decoration: BoxDecoration(
-          color: isSelected
-              ? Color(0xFF2E96B2).withOpacity(0.1)
-              : Colors.transparent,
-          borderRadius: BorderRadius.circular(16),
-        ),
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            Icon(
-              icon,
-              size: isSelected ? 26 : 22,
-              color: isSelected ? Color(0xFF2E96B2) : Colors.grey[500],
-            ),
-            const SizedBox(height: 4),
-            Text(
-              label,
-              style: TextStyle(
-                fontSize: 11,
-                fontWeight: isSelected ? FontWeight.w600 : FontWeight.w500,
+    return Expanded(
+      child: GestureDetector(
+        onTap: () => setState(() => _selectedIndex = index),
+        child: AnimatedContainer(
+          duration: Duration(milliseconds: 300),
+          padding: EdgeInsets.symmetric(horizontal: 8, vertical: 8),
+          decoration: BoxDecoration(
+            color: isSelected
+                ? Color(0xFF2E96B2).withOpacity(0.1)
+                : Colors.transparent,
+            borderRadius: BorderRadius.circular(16),
+          ),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Icon(
+                icon,
+                size: isSelected ? 26 : 22,
                 color: isSelected ? Color(0xFF2E96B2) : Colors.grey[500],
               ),
-            ),
-          ],
+              const SizedBox(height: 4),
+              FittedBox(
+                fit: BoxFit.scaleDown,
+                child: Text(
+                  label,
+                  style: TextStyle(
+                    fontSize: 11,
+                    fontWeight: isSelected ? FontWeight.w600 : FontWeight.w500,
+                    color: isSelected ? Color(0xFF2E96B2) : Colors.grey[500],
+                  ),
+                ),
+              ),
+            ],
+          ),
         ),
       ),
     );
@@ -969,6 +1024,39 @@ class _HomePageState extends State<HomePage> {
                           .map((caregiver) => caregiver['caregiverName']?.toString() ?? 'Unknown')
                           .toList(),
                     ),
+                  const SizedBox(height: 20),
+                  // Settings Option
+                  Padding(
+                    padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
+                    child: Container(
+                      decoration: BoxDecoration(
+                        color: Colors.white,
+                        borderRadius: BorderRadius.circular(8),
+                        boxShadow: [
+                          BoxShadow(
+                            color: Colors.black.withOpacity(0.1),
+                            blurRadius: 6,
+                            offset: const Offset(0, 2),
+                          ),
+                        ],
+                      ),
+                      child: ListTile(
+                        leading: const Icon(Icons.settings, color: Color(0xFF2E96B2)),
+                        title: const Text(
+                          "Settings",
+                          style: TextStyle(fontSize: 16, fontWeight: FontWeight.w600),
+                        ),
+                        trailing: const Icon(Icons.chevron_right, color: Colors.grey),
+                        onTap: () {
+                          Navigator.pop(context);
+                          Navigator.push(
+                            context,
+                            MaterialPageRoute(builder: (context) => const SettingsPage()),
+                          );
+                        },
+                      ),
+                    ),
+                  ),
                   const SizedBox(height: 20),
                 ],
               ),
@@ -1156,6 +1244,8 @@ class _HomePageState extends State<HomePage> {
       ),
     );
   }
+
+
 
   void _logout(BuildContext context) {
     showDialog(

@@ -474,6 +474,60 @@ class _MedDosagePageState extends State<MedDosagePage> {
       initialDate: initialDate,
       firstDate: DateTime(2000),
       lastDate: DateTime(2100),
+      builder: (context, child) {
+        return Theme(
+          data: Theme.of(context).copyWith(
+            colorScheme: const ColorScheme.light(
+              primary: Color(0xFF2E96B2),
+              onPrimary: Colors.white,
+              onSurface: Colors.black,
+            ),
+            textButtonTheme: TextButtonThemeData(
+              style: TextButton.styleFrom(
+                textStyle: const TextStyle(
+                  fontSize: 22, // Larger "OK" and "CANCEL"
+                  fontWeight: FontWeight.bold,
+                ),
+                padding: const EdgeInsets.symmetric(horizontal: 25, vertical: 12),
+                backgroundColor: Colors.grey.shade200,
+                shape: RoundedRectangleBorder(
+                  borderRadius: BorderRadius.circular(20),
+                ),
+                foregroundColor: const Color(0xFF2E96B2), // Text color
+              ),
+            ),
+            datePickerTheme: const DatePickerThemeData(
+              shape: RoundedRectangleBorder(
+                borderRadius: BorderRadius.all(Radius.circular(20)),
+              ),
+              // We style buttons individually below, but this theme helps overall shape
+              headerHelpStyle: TextStyle(fontSize: 24, fontWeight: FontWeight.bold), // "Select date" larger
+              cancelButtonStyle: ButtonStyle(
+                foregroundColor: MaterialStatePropertyAll(Colors.red),
+                textStyle: MaterialStatePropertyAll(
+                   TextStyle(fontSize: 20, fontWeight: FontWeight.bold)
+                )
+              ),
+              confirmButtonStyle: ButtonStyle(
+                backgroundColor: MaterialStatePropertyAll(Color(0xFF2E96B2)),
+                foregroundColor: MaterialStatePropertyAll(Colors.white),
+                 textStyle: MaterialStatePropertyAll(
+                   TextStyle(fontSize: 20, fontWeight: FontWeight.bold)
+                ),
+                padding: MaterialStatePropertyAll(EdgeInsets.symmetric(horizontal: 20, vertical: 10)),
+                shape: MaterialStatePropertyAll(RoundedRectangleBorder(borderRadius: BorderRadius.all(Radius.circular(10))))
+              )
+            ),
+            textTheme: const TextTheme(
+              labelSmall: TextStyle(fontSize: 24, fontWeight: FontWeight.bold), // "Select date" larger
+              headlineMedium: TextStyle(fontSize: 26, fontWeight: FontWeight.bold), // Selected date header
+              headlineSmall: TextStyle(fontSize: 22), 
+              bodyLarge: TextStyle(fontSize: 20), // Calendar days
+            ),
+          ),
+          child: child!,
+        );
+      },
     );
 
     if (picked != null) {
@@ -549,90 +603,108 @@ class _MedDosagePageState extends State<MedDosagePage> {
 
     return Scaffold(
       backgroundColor: const Color(0xFF2E96B2),
-      body: Stack(
+      body: Column(
         children: [
-          Container(
-            height: 250,
-            width: double.infinity,
-            color: const Color(0xFF2E96B2),
-          ),
-          Column(
-            children: [
-              SafeArea(
-                bottom: false,
-                child: Padding(
-                  padding: const EdgeInsets.symmetric(
-                    horizontal: 20,
-                    vertical: 20,
-                  ),
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
+          SafeArea(
+            bottom: false,
+            child: Padding(
+              padding: const EdgeInsets.symmetric(
+                horizontal: 20,
+                vertical: 20,
+              ),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  Row(
+                    mainAxisAlignment: MainAxisAlignment.spaceBetween,
                     children: [
-                      Row(
-                        children: [
-                          Container(
-                            padding: const EdgeInsets.all(5),
-                            decoration: BoxDecoration(
-                              color: Colors.white,
-                              borderRadius: BorderRadius.circular(12),
-                              boxShadow: [
-                                BoxShadow(
-                                  color: Colors.black.withOpacity(0.1),
-                                  blurRadius: 4,
-                                  offset: const Offset(0, 2),
-                                ),
-                              ],
-                            ),
-                            child: IconButton(
-                              onPressed: () => Navigator.pop(context),
-                              icon: const Icon(
-                                Icons.arrow_back_ios_new,
-                                color: Color(0xFF2E96B2),
-                                size: 28,
-                              ),
-                            ),
-                          ),
-                          const Spacer(),
-                          Text(
-                            widget.medication.name,
-                            style: TextStyle(
-                              color: Colors.white,
-                              fontSize: 26,
-                              fontWeight: FontWeight.bold,
-                            ),
-                          ),
-                          const Spacer(flex: 2),
-                        ],
-                      ),
-                      const SizedBox(height: 35),
-                      const Text(
-                        "Medication Dosage Details",
-                        style: TextStyle(
+                      Container(
+                        padding: const EdgeInsets.all(5),
+                        decoration: BoxDecoration(
                           color: Colors.white,
-                          fontSize: 22,
-                          fontWeight: FontWeight.w600,
+                          borderRadius: BorderRadius.circular(15),
+                          boxShadow: [
+                            BoxShadow(
+                              color: Colors.black.withOpacity(0.1),
+                              blurRadius: 4,
+                              offset: const Offset(0, 2),
+                            ),
+                          ],
+                        ),
+                        child: IconButton(
+                          onPressed: () => Navigator.pop(context),
+                          icon: const Icon(
+                            Icons.arrow_back_ios_new,
+                            color: Color(0xFF2E96B2),
+                            size: 28,
+                          ),
                         ),
                       ),
-                      const SizedBox(height: 8),
-                      Text(
-                        "Please fill in the Medication Dosage Details",
-                        style: TextStyle(
-                          color: Colors.white.withOpacity(0.8),
-                          fontSize: 14,
+                      Expanded(
+                        child: Text(
+                          widget.medication.name,
+                          style: const TextStyle(
+                            color: Colors.white,
+                            fontSize: 26,
+                            fontWeight: FontWeight.bold,
+                          ),
+                          textAlign: TextAlign.center,
+                          maxLines: 2,
+                          overflow: TextOverflow.visible,
+                        ),
+                      ),
+                      // Invisible container to balance the row
+                      Opacity(
+                        opacity: 0,
+                        child: Container(
+                          padding: const EdgeInsets.all(5),
+                          decoration: BoxDecoration(
+                            color: Colors.white,
+                            borderRadius: BorderRadius.circular(15),
+                          ),
+                          child: IconButton(
+                            onPressed: null,
+                            icon: const Icon(
+                              Icons.arrow_back_ios_new,
+                              size: 28,
+                            ),
+                          ),
                         ),
                       ),
                     ],
                   ),
+                  const SizedBox(height: 15),
+                  const Text(
+                    "Dosage Details",
+                    style: TextStyle(
+                      color: Colors.white,
+                      fontSize: 22,
+                      fontWeight: FontWeight.w600,
+                    ),
+                  ),
+                  const SizedBox(height: 5),
+                  Text(
+                    "Please fill in the Medication Dosage Details",
+                    style: TextStyle(
+                      color: Colors.white.withOpacity(0.8),
+                      fontSize: 14,
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          ),
+          Expanded(
+            child: Container(
+              width: double.infinity,
+              decoration: const BoxDecoration(
+                color: Colors.white,
+                borderRadius: BorderRadius.only(
+                  topLeft: Radius.circular(30),
+                  topRight: Radius.circular(30),
                 ),
               ),
-              Expanded(
-                child: ClipRRect(
-                  borderRadius: const BorderRadius.only(
-                    topLeft: Radius.circular(30),
-                    topRight: Radius.circular(30),
-                  ),
-                  child: Container(
-                    color: Colors.white,
                     child: Column(
                       children: [
                         Expanded(
@@ -648,7 +720,7 @@ class _MedDosagePageState extends State<MedDosagePage> {
                                 const Text(
                                   "Medication Form",
                                   style: TextStyle(
-                                    fontSize: 16,
+                                    fontSize: 18,
                                     fontWeight: FontWeight.w600,
                                     color: Colors.black87,
                                   ),
@@ -672,7 +744,7 @@ class _MedDosagePageState extends State<MedDosagePage> {
                                       Text(
                                         widget.medication.dosageForm,
                                         style: TextStyle(
-                                          fontSize: 16,
+                                          fontSize: 18,
                                           fontWeight: FontWeight.w500,
                                           color: Color(0xFF2E96B2),
                                         ),
@@ -731,7 +803,7 @@ class _MedDosagePageState extends State<MedDosagePage> {
                                     child: Text(
                                       mealTimingRecommendation,
                                       style: TextStyle(
-                                        fontSize: 13,
+                                        fontSize: 16,
                                         color: Color(0xFF2E96B2),
                                         fontStyle: FontStyle.italic,
                                       ),
@@ -1034,19 +1106,17 @@ class _MedDosagePageState extends State<MedDosagePage> {
                     ),
                   ),
                 ),
-              ),
-            ],
-          ),
-        ],
-      ),
-    );
+              ],
+            ),
+
+  );
   }
 
   Widget _buildSectionTitle(String title) {
     return Text(
       title,
       style: const TextStyle(
-        fontSize: 16,
+        fontSize: 18,
         fontWeight: FontWeight.w600,
         color: Colors.black87,
       ),
@@ -1060,19 +1130,24 @@ class _MedDosagePageState extends State<MedDosagePage> {
     bool isIntegerInput = false,
   }) {
     return Container(
+      height: 60,
       padding: const EdgeInsets.symmetric(horizontal: 12),
       decoration: BoxDecoration(
         color: Colors.grey.shade100,
         borderRadius: BorderRadius.circular(12),
         border: Border.all(color: Colors.grey.shade300),
       ),
+      alignment: Alignment.centerLeft,
       child: TextField(
         controller: controller,
         keyboardType: keyboardType,
+        style: const TextStyle(fontSize: 18),
         decoration: InputDecoration(
           hintText: hint,
           border: InputBorder.none,
-          contentPadding: const EdgeInsets.symmetric(vertical: 12),
+          // Remove vertical padding or keep it small since we use Center/Alignment
+          contentPadding: EdgeInsets.zero, 
+          isDense: true,
         ),
         inputFormatters: isIntegerInput
             ? [FilteringTextInputFormatter.digitsOnly]
@@ -1089,7 +1164,9 @@ class _MedDosagePageState extends State<MedDosagePage> {
     final safeValue = items.contains(value) ? value : items.first;
 
     return Container(
+      height: 60,
       padding: const EdgeInsets.symmetric(horizontal: 12),
+      alignment: Alignment.centerLeft,
       decoration: BoxDecoration(
         color: Colors.grey.shade100,
         borderRadius: BorderRadius.circular(12),
@@ -1099,12 +1176,18 @@ class _MedDosagePageState extends State<MedDosagePage> {
         child: DropdownButton<String>(
           value: safeValue,
           isExpanded: true,
+          dropdownColor: Colors.white,
+          borderRadius: BorderRadius.circular(15),
           items: items
               .map((item) => DropdownMenuItem(
             value: item,
             child: Text(
               item,
-              style: const TextStyle(fontSize: 16),
+              style: const TextStyle(
+                fontSize: 18,
+                fontWeight: FontWeight.w500,
+                color: Colors.black87,
+              ),
             ),
           ))
               .toList(),
@@ -1113,12 +1196,16 @@ class _MedDosagePageState extends State<MedDosagePage> {
               onChanged(newValue);
             }
           },
-          icon: const Icon(Icons.arrow_drop_down),
-          iconSize: 24,
-          elevation: 16,
-          style: const TextStyle(color: Colors.black87),
-          underline: Container(height: 0),
-          borderRadius: BorderRadius.circular(10),
+          icon: const Icon(
+            Icons.keyboard_arrow_down_rounded,
+            color: Color(0xFF2E96B2),
+          ),
+          iconSize: 32,
+          elevation: 4,
+          style: const TextStyle(
+            color: Colors.black87,
+            fontSize: 18,
+          ),
         ),
       ),
     );
@@ -1133,7 +1220,9 @@ class _MedDosagePageState extends State<MedDosagePage> {
     return GestureDetector(
       onTap: onTap,
       child: Container(
-        padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 14),
+        height: 60,
+        alignment: Alignment.centerLeft,
+        padding: const EdgeInsets.symmetric(horizontal: 12),
         decoration: BoxDecoration(
           color: Colors.grey.shade100,
           borderRadius: BorderRadius.circular(12),
@@ -1151,7 +1240,7 @@ class _MedDosagePageState extends State<MedDosagePage> {
               child: Text(
                 date != null ? _formatDate(date) : label,
                 style: TextStyle(
-                  fontSize: 16,
+                  fontSize: 18,
                   color: date != null ? Colors.black87 : Colors.grey,
                 ),
               ),

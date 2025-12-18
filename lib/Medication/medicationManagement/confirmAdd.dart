@@ -16,6 +16,22 @@ class MedReviewPage extends StatefulWidget {
 
 class _MedReviewPageState extends State<MedReviewPage> {
   bool _isSaving = false;
+  
+  final List<String> frequencyOptions = [
+    'Once daily', 'Twice a day', '3 times a day', '4 times a day',
+    'Every 4 hours', 'Every 6 hours', 'Every 8 hours', 'Every 12 hours',
+    'Weekly', 'As needed',
+  ];
+
+  final List<String> mealTimingOptions = [
+    'Before meal', 'After meal', 'With meal', 'On empty stomach', 'Before bedtime', 'Anytime',
+  ];
+
+  final List<String> unitOptions = [
+    'tablet(s)', 'capsule(s)', 'ml', 'mg', 'drops', 'puff(s)', 'spray(s)',
+    'g', 'tsp', 'tbsp', 'units', 'inhalation(s)', 'application(s)',
+    'suppository', 'piece(s)', 'patch', 'sachet(s)',
+  ];
 
   Future<void> _saveAndNavigate() async {
     setState(() => _isSaving = true);
@@ -92,7 +108,7 @@ class _MedReviewPageState extends State<MedReviewPage> {
           SafeArea(
             child: Column(
               children: [
-                // Header Content
+                  // Header Content
                 Padding(
                   padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 20),
                   child: Column(
@@ -104,7 +120,7 @@ class _MedReviewPageState extends State<MedReviewPage> {
                             padding: const EdgeInsets.all(5),
                             decoration: BoxDecoration(
                               color: Colors.white,
-                              borderRadius: BorderRadius.circular(12),
+                              borderRadius: BorderRadius.circular(15),
                               boxShadow: [
                                 BoxShadow(
                                   color: Colors.black.withOpacity(0.1),
@@ -122,28 +138,48 @@ class _MedReviewPageState extends State<MedReviewPage> {
                               ),
                             ),
                           ),
-                          const Spacer(),
-                          Text(
-                            widget.medication.name,
-                            style: const TextStyle(
-                              color: Colors.white,
-                              fontSize: 26,
-                              fontWeight: FontWeight.bold,
+                          Expanded(
+                            child: Text(
+                              widget.medication.name,
+                              style: const TextStyle(
+                                color: Colors.white,
+                                fontSize: 26,
+                                fontWeight: FontWeight.bold,
+                              ),
+                              textAlign: TextAlign.center,
+                              overflow: TextOverflow.visible,
                             ),
                           ),
-                          const Spacer(flex: 2),
+                          // Invisible container to balance the row
+                          Opacity(
+                            opacity: 0,
+                            child: Container(
+                              padding: const EdgeInsets.all(5),
+                              decoration: BoxDecoration(
+                                color: Colors.white,
+                                borderRadius: BorderRadius.circular(15),
+                              ),
+                              child: IconButton(
+                                onPressed: null,
+                                icon: const Icon(
+                                  Icons.arrow_back_ios_new,
+                                  size: 28,
+                                ),
+                              ),
+                            ),
+                          ),
                         ],
                       ),
-                      const SizedBox(height: 45),
+                      const SizedBox(height: 15),
                       const Text(
-                        "Confirm New Medication",
+                        "Confirm Details",
                         style: TextStyle(
                           color: Colors.white,
                           fontSize: 22,
                           fontWeight: FontWeight.w600,
                         ),
                       ),
-                      const SizedBox(height: 8),
+                      const SizedBox(height: 5),
                       Text(
                         "Please review the details below",
                         style: TextStyle(
@@ -176,10 +212,30 @@ class _MedReviewPageState extends State<MedReviewPage> {
                           const SizedBox(height: 30),
                           _buildSectionTitle("Schedule & Dosage", themeColor),
                           const SizedBox(height: 16),
-                          _buildInfoRow(Icons.access_time_rounded, "Frequency", widget.medication.frequency),
-                          _buildInfoRow(Icons.restaurant_rounded, "Timing", widget.medication.mealTiming),
-                          _buildInfoRow(Icons.medication_rounded, "Dosage", "${_formatDosageQuantity(widget.medication.dosageQuantity)} ${widget.medication.dosageUnit}"),
-                          _buildInfoRow(Icons.calendar_today_rounded, "Duration", _formatDuration(widget.medication.duration)),
+                          _buildInfoRow(
+                            Icons.access_time_rounded, 
+                            "Frequency", 
+                            widget.medication.frequency,
+                            onTap: () => _showEditFrequencyDialog(),
+                          ),
+                          _buildInfoRow(
+                            Icons.restaurant_rounded, 
+                            "Timing", 
+                            widget.medication.mealTiming,
+                            onTap: () => _showEditTimingDialog(),
+                          ),
+                          _buildInfoRow(
+                            Icons.medication_rounded, 
+                            "Dosage", 
+                            "${_formatDosageQuantity(widget.medication.dosageQuantity)} ${widget.medication.dosageUnit}",
+                            onTap: () => _showEditDosageDialog(),
+                          ),
+                          _buildInfoRow(
+                            Icons.calendar_today_rounded, 
+                            "Duration", 
+                            _formatDuration(widget.medication.duration),
+                            onTap: () => _showEditDurationDialog(),
+                          ),
                           
                           const SizedBox(height: 30),
                           _buildSectionTitle("Inventory", themeColor),
@@ -201,14 +257,27 @@ class _MedReviewPageState extends State<MedReviewPage> {
                           if (widget.medication.categories.isNotEmpty) ...[
                             _buildSectionTitle("Categories", themeColor),
                             const SizedBox(height: 12),
-                            Wrap(
-                              spacing: 8,
-                              runSpacing: 8,
-                              children: widget.medication.categories.map((cat) => Chip(
-                                label: Text(cat),
-                                backgroundColor: themeColor.withOpacity(0.1),
-                                labelStyle: TextStyle(color: themeColor, fontWeight: FontWeight.bold),
-                              )).toList(),
+                            GestureDetector(
+                              onTap: () => _showEditCategoriesDialog(),
+                              child: Wrap(
+                                spacing: 8,
+                                runSpacing: 8,
+                                children: [
+                                  ...widget.medication.categories.map((cat) => Chip(
+                                    label: Text(cat),
+                                    backgroundColor: themeColor.withOpacity(0.1),
+                                    labelStyle: TextStyle(color: themeColor, fontWeight: FontWeight.bold),
+                                  )).toList(),
+                                  Container(
+                                    padding: EdgeInsets.all(12),
+                                    decoration: BoxDecoration(
+                                      color: Colors.grey.withOpacity(0.1),
+                                      shape: BoxShape.circle,
+                                    ),
+                                    child: Icon(Icons.add, size: 24, color: themeColor),
+                                  ),
+                                ],
+                              ),
                             ),
                             const SizedBox(height: 30),
                           ],
@@ -242,28 +311,15 @@ class _MedReviewPageState extends State<MedReviewPage> {
                 child: Row(
                   children: [
                     Expanded(
-                      child: OutlinedButton(
-                        onPressed: () => Navigator.pop(context),
-                        style: OutlinedButton.styleFrom(
-                          padding: const EdgeInsets.symmetric(vertical: 16),
-                          side: BorderSide(color: Colors.grey.shade300),
-                          shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
-                        ),
-                        child: Text("Edit", style: TextStyle(color: Colors.grey.shade700, fontSize: 16, fontWeight: FontWeight.bold)),
-                      ),
-                    ),
-                    const SizedBox(width: 16),
-                    Expanded(
-                      flex: 2,
                       child: ElevatedButton(
                         onPressed: _saveAndNavigate,
                         style: ElevatedButton.styleFrom(
                           backgroundColor: themeColor,
-                          padding: const EdgeInsets.symmetric(vertical: 16),
+                          padding: const EdgeInsets.symmetric(vertical: 14),
                           elevation: 0,
-                          shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
+                          shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
                         ),
-                        child: const Text("Confirm & Add", style: TextStyle(color: Colors.white, fontSize: 16, fontWeight: FontWeight.bold)),
+                        child: const Text("Confirm & Add", style: TextStyle(color: Colors.white, fontSize: 18, fontWeight: FontWeight.bold)),
                       ),
                     ),
                   ],
@@ -310,19 +366,30 @@ class _MedReviewPageState extends State<MedReviewPage> {
         ),
         const SizedBox(width: 20),
         Expanded(
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Text(
-                widget.medication.name,
-                style: const TextStyle(fontSize: 24, fontWeight: FontWeight.bold, color: Colors.black87),
-              ),
-              const SizedBox(height: 4),
-              Text(
-                widget.medication.dosageForm,
-                style: TextStyle(fontSize: 16, color: Colors.grey.shade600, fontWeight: FontWeight.w500),
-              ),
-            ],
+          child: InkWell(
+            onTap: () => _showEditNameDialog(),
+            borderRadius: BorderRadius.circular(8),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Row(
+                  children: [
+                    Expanded(
+                      child: Text(
+                        widget.medication.name,
+                        style: const TextStyle(fontSize: 24, fontWeight: FontWeight.bold, color: Colors.black87),
+                      ),
+                    ),
+                    Icon(Icons.edit_rounded, size: 24, color: Colors.grey[600]),
+                  ],
+                ),
+                const SizedBox(height: 4),
+                Text(
+                  widget.medication.dosageForm,
+                  style: TextStyle(fontSize: 16, color: Colors.grey.shade600, fontWeight: FontWeight.w500),
+                ),
+              ],
+            ),
           ),
         ),
       ],
@@ -334,7 +401,7 @@ class _MedReviewPageState extends State<MedReviewPage> {
       children: [
         Container(width: 4, height: 24, color: color),
         const SizedBox(width: 12),
-        Text(title, style: const TextStyle(fontSize: 18, fontWeight: FontWeight.w700, color: Colors.black87)),
+        Text(title, style: const TextStyle(fontSize: 20, fontWeight: FontWeight.w600, color: Colors.black87)),
       ],
     );
   }
@@ -361,13 +428,13 @@ class _MedReviewPageState extends State<MedReviewPage> {
               Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
-                  Text(label, style: TextStyle(fontSize: 13, color: Colors.grey.shade500, fontWeight: FontWeight.w500)),
-                  Text(value, style: const TextStyle(fontSize: 16, color: Colors.black87, fontWeight: FontWeight.w600)),
+                  Text(label, style: TextStyle(fontSize: 14, color: Colors.grey.shade500, fontWeight: FontWeight.w500)),
+                  Text(value, style: const TextStyle(fontSize: 18, color: Colors.black87, fontWeight: FontWeight.w600)),
                 ],
               ),
               if (onTap != null) ...[
                 const Spacer(),
-                Icon(Icons.edit_rounded, size: 16, color: Colors.grey[400]),
+                Icon(Icons.edit_rounded, size: 24, color: Colors.grey[600]),
               ],
             ],
           ),
@@ -428,6 +495,257 @@ class _MedReviewPageState extends State<MedReviewPage> {
             child: const Text("Update"),
           ),
         ],
+      ),
+    );
+  }
+
+  void _showEditFrequencyDialog() {
+    String currentFrequency = widget.medication.frequency;
+    if (!frequencyOptions.contains(currentFrequency)) {
+      currentFrequency = frequencyOptions.first;
+    }
+
+    showDialog(
+      context: context,
+      builder: (context) => StatefulBuilder(
+        builder: (context, setDialogState) => AlertDialog(
+          title: const Text("Edit Frequency"),
+          content: DropdownButtonFormField<String>(
+            value: currentFrequency,
+            items: frequencyOptions
+                .map((f) => DropdownMenuItem(value: f, child: Text(f)))
+                .toList(),
+            onChanged: (val) {
+              if (val != null) setDialogState(() => currentFrequency = val);
+            },
+          ),
+          actions: [
+            TextButton(onPressed: () => Navigator.pop(context), child: const Text("Cancel")),
+            TextButton(
+              onPressed: () {
+                setState(() => widget.medication.frequency = currentFrequency);
+                Navigator.pop(context);
+              },
+              child: const Text("Save"),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+
+  void _showEditTimingDialog() {
+    String currentTiming = widget.medication.mealTiming;
+    if (!mealTimingOptions.contains(currentTiming)) {
+      currentTiming = mealTimingOptions.first;
+    }
+
+    showDialog(
+      context: context,
+      builder: (context) => StatefulBuilder(
+        builder: (context, setDialogState) => AlertDialog(
+          title: const Text("Edit Timing"),
+          content: DropdownButtonFormField<String>(
+            value: currentTiming,
+            items: mealTimingOptions
+                .map((t) => DropdownMenuItem(value: t, child: Text(t)))
+                .toList(),
+            onChanged: (val) {
+              if (val != null) setDialogState(() => currentTiming = val);
+            },
+          ),
+          actions: [
+            TextButton(onPressed: () => Navigator.pop(context), child: const Text("Cancel")),
+            TextButton(
+              onPressed: () {
+                setState(() => widget.medication.mealTiming = currentTiming);
+                Navigator.pop(context);
+              },
+              child: const Text("Save"),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+
+  void _showEditDosageDialog() {
+    final qtyController = TextEditingController(text: widget.medication.dosageQuantity.toString());
+    String currentUnit = widget.medication.dosageUnit;
+    if (!unitOptions.contains(currentUnit)) {
+      currentUnit = unitOptions.first;
+    }
+
+    showDialog(
+      context: context,
+      builder: (context) => StatefulBuilder(
+        builder: (context, setDialogState) => AlertDialog(
+          title: const Text("Edit Dosage"),
+          content: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              TextField(
+                controller: qtyController,
+                keyboardType: const TextInputType.numberWithOptions(decimal: true),
+                decoration: const InputDecoration(labelText: "Quantity"),
+              ),
+              const SizedBox(height: 16),
+              DropdownButtonFormField<String>(
+                value: currentUnit,
+                items: unitOptions
+                    .map((u) => DropdownMenuItem(value: u, child: Text(u)))
+                    .toList(),
+                onChanged: (val) {
+                  if (val != null) setDialogState(() => currentUnit = val);
+                },
+              ),
+            ],
+          ),
+          actions: [
+            TextButton(onPressed: () => Navigator.pop(context), child: const Text("Cancel")),
+            TextButton(
+              onPressed: () {
+                setState(() {
+                  widget.medication.dosageQuantity = double.tryParse(qtyController.text) ?? widget.medication.dosageQuantity;
+                  widget.medication.dosageUnit = currentUnit;
+                });
+                Navigator.pop(context);
+              },
+              child: const Text("Save"),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+
+  void _showEditDurationDialog() {
+    final Map<String, dynamic> duration = Map<String, dynamic>.from(widget.medication.duration);
+    final valueController = TextEditingController(text: duration['value']?.toString() ?? '0');
+    String type = duration['type'] ?? 'Ongoing';
+
+    showDialog(
+      context: context,
+      builder: (context) => StatefulBuilder(
+        builder: (context, setDialogState) => AlertDialog(
+          title: const Text("Edit Duration"),
+          content: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              DropdownButtonFormField<String>(
+                value: type,
+                items: ['Ongoing', 'days', 'weeks', 'months']
+                    .map((t) => DropdownMenuItem(value: t, child: Text(t)))
+                    .toList(),
+                onChanged: (val) {
+                  if (val != null) setDialogState(() => type = val);
+                },
+              ),
+              if (type != 'Ongoing') ...[
+                const SizedBox(height: 16),
+                TextField(
+                  controller: valueController,
+                  keyboardType: TextInputType.number,
+                  decoration: const InputDecoration(labelText: "Value"),
+                ),
+              ],
+            ],
+          ),
+          actions: [
+            TextButton(onPressed: () => Navigator.pop(context), child: const Text("Cancel")),
+            TextButton(
+              onPressed: () {
+                setState(() {
+                  widget.medication.duration = {
+                    'type': type,
+                    'value': type == 'Ongoing' ? 0 : (int.tryParse(valueController.text) ?? 0),
+                  };
+                });
+                Navigator.pop(context);
+              },
+              child: const Text("Save"),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+
+  void _showEditNameDialog() {
+    final nameController = TextEditingController(text: widget.medication.name);
+    final formController = TextEditingController(text: widget.medication.dosageForm);
+
+    showDialog(
+      context: context,
+      builder: (context) => AlertDialog(
+        title: const Text("Edit Medication Name"),
+        content: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            TextField(controller: nameController, decoration: const InputDecoration(labelText: "Name")),
+            TextField(controller: formController, decoration: const InputDecoration(labelText: "Form (e.g. Tablet)")),
+          ],
+        ),
+        actions: [
+          TextButton(onPressed: () => Navigator.pop(context), child: const Text("Cancel")),
+          TextButton(
+            onPressed: () {
+              setState(() {
+                widget.medication.name = nameController.text;
+                widget.medication.dosageForm = formController.text;
+              });
+              Navigator.pop(context);
+            },
+            child: const Text("Save"),
+          ),
+        ],
+      ),
+    );
+  }
+
+  void _showEditCategoriesDialog() {
+    final catController = TextEditingController();
+    showDialog(
+      context: context,
+      builder: (context) => StatefulBuilder(
+        builder: (context, setDialogState) => AlertDialog(
+          title: const Text("Edit Categories"),
+          content: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Wrap(
+                spacing: 8,
+                children: widget.medication.categories.map((cat) => Chip(
+                  label: Text(cat),
+                  onDeleted: () {
+                    setState(() => widget.medication.categories.remove(cat));
+                    setDialogState(() {});
+                  },
+                )).toList(),
+              ),
+              const SizedBox(height: 16),
+              TextField(
+                controller: catController,
+                decoration: InputDecoration(
+                  labelText: "Add Category",
+                  suffixIcon: IconButton(
+                    icon: const Icon(Icons.add),
+                    onPressed: () {
+                      if (catController.text.isNotEmpty) {
+                        setState(() => widget.medication.categories.add(catController.text));
+                        catController.clear();
+                        setDialogState(() {});
+                      }
+                    },
+                  ),
+                ),
+              ),
+            ],
+          ),
+          actions: [
+            TextButton(onPressed: () => Navigator.pop(context), child: const Text("Done")),
+          ],
+        ),
       ),
     );
   }

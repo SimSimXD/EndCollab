@@ -143,6 +143,7 @@ class _MedFormPageState extends State<MedFormPage> {
         return Column(
           children: [
             ListTile(
+              contentPadding: const EdgeInsets.symmetric(vertical: 8),
               leading: Icon(
                 icon,
                 color: isAutoSelected ? Color(0xFF2E96B2) : Colors.grey,
@@ -153,6 +154,7 @@ class _MedFormPageState extends State<MedFormPage> {
                   Text(
                     form,
                     style: TextStyle(
+                      fontSize: 18,
                       fontWeight: isAutoSelected ? FontWeight.bold : FontWeight.normal,
                       color: isAutoSelected ? Color(0xFF2E96B2) : Colors.black,
                     ),
@@ -185,7 +187,7 @@ class _MedFormPageState extends State<MedFormPage> {
             Divider(
               color: Colors.grey.shade300,
               thickness: 1,
-              height: 2.5,
+              height: 20,
             ),
           ],
         );
