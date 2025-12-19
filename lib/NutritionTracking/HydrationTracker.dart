@@ -1502,7 +1502,7 @@ class _HydrationTrackerPageState extends State<HydrationTrackerPage> {
             },
             child: Text(
               "Reset",
-              style: TextStyle(fontSize: 13),
+              style: TextStyle(fontSize: 14),
             ),
           ),
         ],

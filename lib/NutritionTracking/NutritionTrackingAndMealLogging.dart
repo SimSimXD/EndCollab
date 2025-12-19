@@ -3408,7 +3408,7 @@ class _AddCustomFoodPageState extends State<AddCustomFoodPage> {
                         child: const Text(
                           "Save Food",
                           style: TextStyle(
-                            fontSize: 16, // Larger font
+                            fontSize: 15, // Larger font
                             fontWeight: FontWeight.bold,
                           ),
                         ),
