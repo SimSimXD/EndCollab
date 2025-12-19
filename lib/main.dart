@@ -80,6 +80,7 @@ class MyApp extends StatelessWidget {
       builder: (context, textSizeProvider, languageProvider, accessibilityProvider, child) {
         return MaterialApp(
           navigatorKey: navigatorKey,
+          debugShowCheckedModeBanner: false,
           title: 'CareCompanion',
           theme: ThemeData(
             colorScheme: ColorScheme.fromSeed(seedColor: Colors.deepPurple),
