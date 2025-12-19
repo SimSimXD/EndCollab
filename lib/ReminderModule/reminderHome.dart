@@ -1,8 +1,11 @@
 import 'package:flutter/material.dart';
 import 'package:intl/intl.dart';
+import 'package:cloud_firestore/cloud_firestore.dart';
 import 'notificationService.dart';
 import 'reminderRepository.dart';
 import 'reminderModel.dart';
+import '../services/firebase_service.dart';
+import '../Medication/medicationModel.dart';
 
 /// Reminder module UI that mirrors the current system styling.
 class ReminderModulePage extends StatefulWidget {
@@ -63,6 +66,178 @@ class _ReminderModulePageState extends State<ReminderModulePage> {
     } catch (e) {
       print('Error loading history: $e');
     }
+  }
+
+  Future<void> _openFilterSheet(BuildContext context) async {
+    await showModalBottomSheet(
+      context: context,
+      shape: const RoundedRectangleBorder(
+        borderRadius: BorderRadius.vertical(top: Radius.circular(24)),
+      ),
+      builder: (_) {
+        DateTimeRange? tempRange = _dateRange;
+        String? selectedQuickRange;
+
+        // Logic to highlight quick chips based on current range
+        if (tempRange != null) {
+          final now = DateTime.now();
+          final daysDiff = now.difference(tempRange!.start).inDays;
+          final endDiff = now.difference(tempRange!.end).inDays;
+
+          if (daysDiff >= 6 && daysDiff <= 7 && endDiff == 0) selectedQuickRange = "7days";
+          else if (daysDiff >= 29 && daysDiff <= 30 && endDiff == 0) selectedQuickRange = "30days";
+        }
+
+        return StatefulBuilder(
+          builder: (context, setSheetState) {
+            return Padding(
+              padding: const EdgeInsets.all(24),
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Row(
+                    mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                    children: [
+                      const Text(
+                        "Filter History",
+                        style: TextStyle(fontWeight: FontWeight.bold, fontSize: 20),
+                      ),
+                      IconButton(
+                        icon: const Icon(Icons.close),
+                        onPressed: () => Navigator.pop(context),
+                      ),
+                    ],
+                  ),
+                  const SizedBox(height: 20),
+
+                  // Quick Ranges
+                  const Text("Quick Select", style: TextStyle(fontWeight: FontWeight.bold, fontSize: 14, color: Colors.grey)),
+                  const SizedBox(height: 10),
+                  Wrap(
+                    spacing: 10,
+                    runSpacing: 10,
+                    children: [
+                      _buildQuickRangeChip("Last 7 Days", selectedQuickRange == "7days", () {
+                        final now = DateTime.now();
+                        setSheetState(() {
+                          tempRange = DateTimeRange(start: now.subtract(const Duration(days: 7)), end: now);
+                          selectedQuickRange = "7days";
+                        });
+                      }),
+                      _buildQuickRangeChip("Last 30 Days", selectedQuickRange == "30days", () {
+                        final now = DateTime.now();
+                        setSheetState(() {
+                          tempRange = DateTimeRange(start: now.subtract(const Duration(days: 30)), end: now);
+                          selectedQuickRange = "30days";
+                        });
+                      }),
+                      _buildQuickRangeChip("This Month", selectedQuickRange == "thismonth", () {
+                        final now = DateTime.now();
+                        setSheetState(() {
+                          tempRange = DateTimeRange(start: DateTime(now.year, now.month, 1), end: now);
+                          selectedQuickRange = "thismonth";
+                        });
+                      }),
+                    ],
+                  ),
+
+                  const SizedBox(height: 20),
+
+                  // Custom Range Inputs
+                  const Text("Custom Range", style: TextStyle(fontWeight: FontWeight.bold, fontSize: 14, color: Colors.grey)),
+                  const SizedBox(height: 10),
+                  Row(
+                    children: [
+                      Expanded(
+                        child: _dateField(
+                            label: "Start",
+                            value: tempRange?.start ?? DateTime.now(),
+                            onTap: () async {
+                              final picked = await showDatePicker(
+                                  context: context,
+                                  initialDate: tempRange?.start ?? DateTime.now(),
+                                  firstDate: DateTime(2020),
+                                  lastDate: DateTime.now()
+                              );
+                              if(picked != null) {
+                                setSheetState(() {
+                                  tempRange = DateTimeRange(start: picked, end: tempRange?.end ?? picked);
+                                  selectedQuickRange = null;
+                                });
+                              }
+                            }
+                        ),
+                      ),
+                      const SizedBox(width: 12),
+                      Expanded(
+                        child: _dateField(
+                            label: "End",
+                            value: tempRange?.end ?? DateTime.now(),
+                            onTap: () async {
+                              final picked = await showDatePicker(
+                                  context: context,
+                                  initialDate: tempRange?.end ?? DateTime.now(),
+                                  firstDate: tempRange?.start ?? DateTime(2020),
+                                  lastDate: DateTime.now()
+                              );
+                              if(picked != null) {
+                                setSheetState(() {
+                                  tempRange = DateTimeRange(start: tempRange?.start ?? picked, end: picked);
+                                  selectedQuickRange = null;
+                                });
+                              }
+                            }
+                        ),
+                      ),
+                    ],
+                  ),
+
+                  const SizedBox(height: 30),
+
+                  // Actions
+                  Row(
+                    children: [
+                      Expanded(
+                        child: OutlinedButton(
+                          onPressed: () {
+                            setState(() => _dateRange = null);
+                            Navigator.pop(context);
+                          },
+                          style: OutlinedButton.styleFrom(
+                            padding: const EdgeInsets.symmetric(vertical: 16),
+                            foregroundColor: Colors.grey.shade700,
+                            side: BorderSide(color: Colors.grey.shade300),
+                            shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
+                          ),
+                          child: const Text("Clear Filter"),
+                        ),
+                      ),
+                      const SizedBox(width: 12),
+                      Expanded(
+                        child: ElevatedButton(
+                          onPressed: () {
+                            setState(() => _dateRange = tempRange);
+                            Navigator.pop(context);
+                          },
+                          style: ElevatedButton.styleFrom(
+                            backgroundColor: _primary,
+                            foregroundColor: Colors.white,
+                            padding: const EdgeInsets.symmetric(vertical: 16),
+                            shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
+                          ),
+                          child: const Text("Apply"),
+                        ),
+                      ),
+                    ],
+                  ),
+                ],
+              ),
+            );
+          },
+        );
+      },
+    );
   }
 
   @override
@@ -641,217 +816,6 @@ class _ReminderModulePageState extends State<ReminderModulePage> {
           date.isBefore(endOfDay.add(const Duration(seconds: 1)));
     })
         .toList();
-  }
-
-  Future<void> _openFilterSheet(BuildContext context) async {
-    await showModalBottomSheet(
-      context: context,
-      shape: const RoundedRectangleBorder(
-        borderRadius: BorderRadius.vertical(top: Radius.circular(20)),
-      ),
-      builder: (_) {
-        DateTimeRange? tempRange = _dateRange;
-        String? selectedQuickRange;
-
-        // Determine which quick range is currently selected
-        if (tempRange != null) {
-          final now = DateTime.now();
-          final daysDiff = now.difference(tempRange.start).inDays;
-          final endDiff = now.difference(tempRange.end).inDays;
-
-          if (daysDiff == 7 && endDiff == 0) {
-            selectedQuickRange = "7days";
-          } else if (daysDiff == 30 && endDiff == 0) {
-            selectedQuickRange = "30days";
-          } else if (tempRange.start.day == 1 &&
-              tempRange.start.month == now.month &&
-              tempRange.start.year == now.year &&
-              endDiff == 0) {
-            selectedQuickRange = "thismonth";
-          } else {
-            final lastMonth = DateTime(now.year, now.month - 1, 1);
-            if (tempRange.start.year == lastMonth.year &&
-                tempRange.start.month == lastMonth.month &&
-                tempRange.start.day == 1) {
-              selectedQuickRange = "lastmonth";
-            }
-          }
-        }
-
-        return StatefulBuilder(
-          builder: (context, setSheetState) {
-            return Padding(
-              padding: const EdgeInsets.all(20),
-              child: Column(
-                mainAxisSize: MainAxisSize.min,
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Row(
-                    mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                    children: [
-                      const Text(
-                        "Filter by Date Range",
-                        style: TextStyle(fontWeight: FontWeight.bold, fontSize: 18),
-                      ),
-                      IconButton(
-                        icon: const Icon(Icons.close),
-                        onPressed: () => Navigator.pop(context),
-                      ),
-                    ],
-                  ),
-                  const SizedBox(height: 10),
-                  _dateField(
-                    label: "Start Date",
-                    value: tempRange?.start ?? DateTime.now().subtract(const Duration(days: 30)),
-                    onTap: () async {
-                      final picked = await showDatePicker(
-                        context: context,
-                        initialDate: tempRange?.start ?? DateTime.now().subtract(const Duration(days: 30)),
-                        firstDate: DateTime(2020),
-                        lastDate: DateTime.now(),
-                      );
-                      if (picked != null) {
-                        setSheetState(() {
-                          selectedQuickRange = null; // Clear quick selection when manually picking
-                          if (tempRange == null) {
-                            tempRange = DateTimeRange(start: picked, end: picked);
-                          } else {
-                            tempRange = DateTimeRange(start: picked, end: tempRange!.end);
-                          }
-                        });
-                      }
-                    },
-                  ),
-                  const SizedBox(height: 12),
-                  _dateField(
-                    label: "End Date",
-                    value: tempRange?.end ?? DateTime.now(),
-                    onTap: () async {
-                      final picked = await showDatePicker(
-                        context: context,
-                        initialDate: tempRange?.end ?? DateTime.now(),
-                        firstDate: tempRange?.start ?? DateTime(2020),
-                        lastDate: DateTime.now(),
-                      );
-                      if (picked != null) {
-                        setSheetState(() {
-                          selectedQuickRange = null; // Clear quick selection when manually picking
-                          if (tempRange == null) {
-                            tempRange = DateTimeRange(start: picked, end: picked);
-                          } else {
-                            tempRange = DateTimeRange(start: tempRange!.start, end: picked);
-                          }
-                        });
-                      }
-                    },
-                  ),
-                  const SizedBox(height: 16),
-                  Wrap(
-                    spacing: 10,
-                    runSpacing: 10,
-                    children: [
-                      _buildQuickRangeChip(
-                        "Last 7 Days",
-                        selectedQuickRange == "7days",
-                            () {
-                          final now = DateTime.now();
-                          setSheetState(() {
-                            tempRange = DateTimeRange(
-                              start: now.subtract(const Duration(days: 7)),
-                              end: now,
-                            );
-                            selectedQuickRange = "7days";
-                          });
-                        },
-                      ),
-                      _buildQuickRangeChip(
-                        "Last 30 Days",
-                        selectedQuickRange == "30days",
-                            () {
-                          final now = DateTime.now();
-                          setSheetState(() {
-                            tempRange = DateTimeRange(
-                              start: now.subtract(const Duration(days: 30)),
-                              end: now,
-                            );
-                            selectedQuickRange = "30days";
-                          });
-                        },
-                      ),
-                      _buildQuickRangeChip(
-                        "This Month",
-                        selectedQuickRange == "thismonth",
-                            () {
-                          final now = DateTime.now();
-                          setSheetState(() {
-                            tempRange = DateTimeRange(
-                              start: DateTime(now.year, now.month, 1),
-                              end: now,
-                            );
-                            selectedQuickRange = "thismonth";
-                          });
-                        },
-                      ),
-                      _buildQuickRangeChip(
-                        "Last Month",
-                        selectedQuickRange == "lastmonth",
-                            () {
-                          final now = DateTime.now();
-                          final lastMonth = DateTime(now.year, now.month - 1, 1);
-                          setSheetState(() {
-                            tempRange = DateTimeRange(
-                              start: lastMonth,
-                              end: DateTime(now.year, now.month, 0),
-                            );
-                            selectedQuickRange = "lastmonth";
-                          });
-                        },
-                      ),
-                    ],
-                  ),
-                  const SizedBox(height: 20),
-                  Row(
-                    children: [
-                      Expanded(
-                        child: OutlinedButton(
-                          onPressed: () {
-                            setState(() => _dateRange = null);
-                            Navigator.pop(context);
-                          },
-                          style: OutlinedButton.styleFrom(
-                            foregroundColor: Colors.grey.shade700,
-                            side: BorderSide(color: Colors.grey.shade300),
-                          ),
-                          child: const Text("Clear"),
-                        ),
-                      ),
-                      const SizedBox(width: 12),
-                      Expanded(
-                        child: ElevatedButton(
-                          onPressed: () {
-                            setState(() => _dateRange = tempRange);
-                            Navigator.pop(context);
-                          },
-                          style: ElevatedButton.styleFrom(
-                            backgroundColor: _primary,
-                            foregroundColor: Colors.white,
-                            padding: const EdgeInsets.symmetric(vertical: 14),
-                            shape: RoundedRectangleBorder(
-                              borderRadius: BorderRadius.circular(12),
-                            ),
-                          ),
-                          child: const Text("Apply Filter"),
-                        ),
-                      ),
-                    ],
-                  ),
-                ],
-              ),
-            );
-          },
-        );
-      },
-    );
   }
 
   Widget _buildQuickRangeChip(String label, bool isSelected, VoidCallback onTap) {
@@ -1768,403 +1732,484 @@ class _ReminderModulePageState extends State<ReminderModulePage> {
   }
 
   Future<void> _openCreateReminder(BuildContext context) async {
+    // 1. Create the Future OUTSIDE the builder so it doesn't restart on every rebuild
+    final Future<List<Medication>> medicationsFuture = FirebaseService.getMedicationsFromFirebase();
+
     await showModalBottomSheet(
       context: context,
       isScrollControlled: true,
-      shape: const RoundedRectangleBorder(
-        borderRadius: BorderRadius.vertical(top: Radius.circular(24)),
-      ),
+      isDismissible: true,
+      enableDrag: true,
+      backgroundColor: Colors.transparent,
       builder: (_) {
-        // Form state variables
+        // Form Controllers
         final nameController = TextEditingController();
         final dosageController = TextEditingController();
         final isCritical = ValueNotifier<bool>(false);
+
+        // State Variables
         String selectedSchedule = "Daily";
         DateTime startDate = DateTime.now();
         List<String> times = ["08:00 AM"];
-        List<int> selectedDays = []; // For specific days (0=Sunday, 1=Monday, etc.)
+        List<int> selectedDays = [];
         bool showSpecificDays = false;
+
+        // Selected Data
+        Medication? selectedMedication;
+        String? medicationId;
+
+        // Validation
         String? nameError;
-        String? timesError;
-        String? daysError;
+        String? dosageError;
+
+        // --- Helper Methods ---
+        List<String> _calculateTimesFromFrequency(String freq) {
+          final f = freq.toLowerCase();
+          if (f.contains("twice") || f.contains("2 times") || f.contains("every 12 hours")) {
+            return ["08:00 AM", "08:00 PM"];
+          } else if (f.contains("3 times") || f.contains("every 8 hours")) {
+            return ["08:00 AM", "02:00 PM", "08:00 PM"];
+          } else if (f.contains("4 times") || f.contains("every 6 hours")) {
+            return ["08:00 AM", "12:00 PM", "04:00 PM", "08:00 PM"];
+          } else if (f.contains("every 4 hours")) {
+            return ["08:00 AM", "12:00 PM", "04:00 PM", "08:00 PM", "12:00 AM", "04:00 AM"];
+          }
+          return ["08:00 AM"];
+        }
+
+        String _mapFrequencyType(String medFreq) {
+          if (medFreq.toLowerCase().contains("weekly")) return "Every Week";
+          if (medFreq.toLowerCase().contains("monthly")) return "Every Month";
+          return "Daily";
+        }
+
+        DateTime _getStartDateFromMedication(Map<String, dynamic> duration) {
+          try {
+            if (duration.containsKey('start')) {
+              final val = duration['start'];
+              if (val is Timestamp) return val.toDate();
+              if (val is String) return DateTime.parse(val);
+            }
+          } catch (e) {
+            print("Error parsing date: $e");
+          }
+          return DateTime.now();
+        }
 
         return StatefulBuilder(
           builder: (context, setFormState) {
-            return Padding(
-              padding: EdgeInsets.only(
-                left: 20,
-                right: 20,
-                top: 20,
-                bottom: MediaQuery.of(context).viewInsets.bottom + 20,
+            final bool isLinked = selectedMedication != null;
+
+            return Container(
+              height: MediaQuery.of(context).size.height * 0.85,
+              decoration: const BoxDecoration(
+                color: Color(0xFFF8F9FA),
+                borderRadius: BorderRadius.vertical(top: Radius.circular(24)),
               ),
-              child: SingleChildScrollView(
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Row(
+              child: Column(
+                children: [
+                  // --- Header ---
+                  Container(
+                    padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 16),
+                    decoration: BoxDecoration(
+                      color: Colors.white,
+                      borderRadius: const BorderRadius.vertical(top: Radius.circular(24)),
+                      boxShadow: [
+                        BoxShadow(color: Colors.black.withOpacity(0.05), blurRadius: 10, offset: const Offset(0, 4)),
+                      ],
+                    ),
+                    child: Row(
                       mainAxisAlignment: MainAxisAlignment.spaceBetween,
                       children: [
-                        const Text(
-                          "Create Reminder",
-                          style: TextStyle(fontWeight: FontWeight.bold, fontSize: 20),
-                        ),
+                        const Text("Create Reminder", style: TextStyle(fontWeight: FontWeight.bold, fontSize: 20)),
                         IconButton(
                           icon: const Icon(Icons.close),
                           onPressed: () => Navigator.pop(context),
+                          style: IconButton.styleFrom(backgroundColor: Colors.grey.shade100),
                         ),
                       ],
                     ),
-                    const SizedBox(height: 10),
-                    _labeledFieldWithController(
-                      "Reminder Name",
-                      "e.g., Aspirin, Metformin",
-                      nameController,
-                      errorText: nameError,
-                      onChanged: () {
-                        if (nameError != null) {
-                          setFormState(() => nameError = null);
-                        }
-                      },
-                    ),
-                    if (nameError != null) ...[
-                      const SizedBox(height: 4),
-                      Padding(
-                        padding: const EdgeInsets.only(left: 4),
-                        child: Text(
-                          nameError!,
-                          style: TextStyle(color: Colors.redAccent, fontSize: 12),
-                        ),
-                      ),
-                    ],
-                    const SizedBox(height: 12),
-                    _labeledFieldWithController(
-                      "Dosage",
-                      "e.g., 100mg, 2 tablets, 5ml",
-                      dosageController,
-                    ),
-                    const SizedBox(height: 16),
-                    const Text(
-                      "Schedule",
-                      style: TextStyle(fontWeight: FontWeight.bold, fontSize: 15),
-                    ),
-                    const SizedBox(height: 10),
-                    Wrap(
-                      spacing: 10,
-                      runSpacing: 10,
-                      children: [
-                        _scheduleChip(
-                          "Daily",
-                          selectedSchedule == "Daily",
-                              () => setFormState(() {
-                            selectedSchedule = "Daily";
-                            showSpecificDays = false;
-                            selectedDays.clear();
-                          }),
-                        ),
-                        _scheduleChip(
-                          "Every Week",
-                          selectedSchedule == "Every Week",
-                              () => setFormState(() {
-                            selectedSchedule = "Every Week";
-                            showSpecificDays = false;
-                            selectedDays.clear();
-                          }),
-                        ),
-                        _scheduleChip(
-                          "Every Month",
-                          selectedSchedule == "Every Month",
-                              () => setFormState(() {
-                            selectedSchedule = "Every Month";
-                            showSpecificDays = false;
-                            selectedDays.clear();
-                          }),
-                        ),
-                        _scheduleChip(
-                          "Specific Days",
-                          selectedSchedule == "Specific Days",
-                              () => setFormState(() {
-                            selectedSchedule = "Specific Days";
-                            showSpecificDays = true;
-                          }),
-                        ),
-                      ],
-                    ),
-                    if (showSpecificDays) ...[
-                      const SizedBox(height: 16),
-                      const Text(
-                        "Select Days",
-                        style: TextStyle(fontWeight: FontWeight.bold, fontSize: 14),
-                      ),
-                      const SizedBox(height: 10),
-                      _buildDaySelector(selectedDays, (days) {
-                        setFormState(() {
-                          selectedDays = days;
-                          if (daysError != null) {
-                            daysError = null;
-                          }
-                        });
-                      }),
-                      if (daysError != null) ...[
-                        const SizedBox(height: 4),
-                        Padding(
-                          padding: const EdgeInsets.only(left: 4),
-                          child: Text(
-                            daysError!,
-                            style: TextStyle(color: Colors.redAccent, fontSize: 12),
-                          ),
-                        ),
-                      ],
-                    ],
-                    const SizedBox(height: 16),
-                    _dateField(
-                      label: "Start Date",
-                      value: startDate,
-                      onTap: () async {
-                        final picked = await showDatePicker(
-                          context: context,
-                          initialDate: startDate,
-                          firstDate: DateTime.now(),
-                          lastDate: DateTime.now().add(const Duration(days: 365 * 2)),
-                        );
-                        if (picked != null) {
-                          setFormState(() => startDate = picked);
-                        }
-                      },
-                    ),
-                    const SizedBox(height: 16),
-                    Row(
-                      mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                      children: [
-                        const Text(
-                          "Reminder Time(s)",
-                          style: TextStyle(fontWeight: FontWeight.bold, fontSize: 15),
-                        ),
-                        if (times.length > 1)
-                          TextButton.icon(
-                            onPressed: () {
-                              setFormState(() {
-                                if (times.length > 1) times.removeLast();
-                              });
-                            },
-                            icon: const Icon(Icons.remove_circle_outline, size: 18),
-                            label: const Text("Remove", style: TextStyle(fontSize: 12)),
-                            style: TextButton.styleFrom(
-                              foregroundColor: Colors.redAccent,
-                            ),
-                          ),
-                      ],
-                    ),
-                    const SizedBox(height: 10),
-                    ...times.asMap().entries.map((entry) {
-                      final index = entry.key;
-                      final time = entry.value;
-                      return Padding(
-                        padding: const EdgeInsets.only(bottom: 10),
-                        child: _timeField(
-                          "Time ${index + 1}",
-                          time,
-                          onTap: () async {
-                            final picked = await showTimePicker(
-                              context: context,
-                              initialTime: _parseTime(time),
-                            );
-                            if (picked != null) {
-                              setFormState(() {
-                                times[index] = _formatTime(picked);
-                                if (timesError != null) {
-                                  timesError = null;
-                                }
-                              });
-                            }
-                          },
-                        ),
-                      );
-                    }),
-                    if (timesError != null) ...[
-                      const SizedBox(height: 4),
-                      Padding(
-                        padding: const EdgeInsets.only(left: 4),
-                        child: Text(
-                          timesError!,
-                          style: TextStyle(color: Colors.redAccent, fontSize: 12),
-                        ),
-                      ),
-                    ],
-                    Align(
-                      alignment: Alignment.centerLeft,
-                      child: TextButton.icon(
-                        onPressed: () {
-                          setFormState(() => times.add("08:00 AM"));
-                        },
-                        icon: const Icon(Icons.add_circle_outline),
-                        label: const Text("Add Time"),
-                        style: TextButton.styleFrom(
-                          foregroundColor: _primary,
-                        ),
-                      ),
-                    ),
-                    const SizedBox(height: 16),
-                    Container(
-                      padding: const EdgeInsets.all(16),
-                      decoration: BoxDecoration(
-                        color: Colors.red.withOpacity(0.05),
-                        borderRadius: BorderRadius.circular(12),
-                        border: Border.all(color: Colors.red.withOpacity(0.2)),
-                      ),
-                      child: Row(
-                        mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                  ),
+
+                  // --- Scrollable Content ---
+                  Expanded(
+                    child: SingleChildScrollView(
+                      padding: const EdgeInsets.all(20),
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
                         children: [
-                          Expanded(
+
+                          // --- SECTION 1: AUTO-FILL CARD (With FutureBuilder) ---
+                          Container(
+                            padding: const EdgeInsets.all(16),
+                            decoration: BoxDecoration(
+                              color: Colors.white,
+                              borderRadius: BorderRadius.circular(16),
+                              boxShadow: [
+                                BoxShadow(color: _primary.withOpacity(0.08), blurRadius: 15, offset: const Offset(0, 5)),
+                              ],
+                              border: Border.all(color: _primary.withOpacity(0.1)),
+                            ),
                             child: Column(
                               crossAxisAlignment: CrossAxisAlignment.start,
                               children: [
                                 Row(
                                   children: [
-                                    Icon(Icons.priority_high, color: Colors.red.shade700, size: 20),
-                                    const SizedBox(width: 8),
-                                    const Text(
-                                      "Critical Alert",
-                                      style: TextStyle(
-                                        fontWeight: FontWeight.bold,
-                                        fontSize: 15,
+                                    Container(
+                                      padding: const EdgeInsets.all(8),
+                                      decoration: BoxDecoration(
+                                        color: _primary.withOpacity(0.1),
+                                        shape: BoxShape.circle,
                                       ),
+                                      child: Icon(Icons.auto_awesome, size: 18, color: _primary),
+                                    ),
+                                    const SizedBox(width: 12),
+                                    Column(
+                                      crossAxisAlignment: CrossAxisAlignment.start,
+                                      children: [
+                                        const Text(
+                                          "Auto-fill Details",
+                                          style: TextStyle(fontWeight: FontWeight.bold, fontSize: 14),
+                                        ),
+                                        Text(
+                                          "Select a medication to sync data",
+                                          style: TextStyle(color: Colors.grey.shade600, fontSize: 12),
+                                        ),
+                                      ],
                                     ),
                                   ],
                                 ),
-                                const SizedBox(height: 4),
-                                Text(
-                                  "Enable for medications that cannot be missed",
-                                  style: TextStyle(
-                                    color: Colors.grey.shade600,
-                                    fontSize: 12,
-                                  ),
+                                const SizedBox(height: 16),
+
+                                // --- FUTURE BUILDER HERE ---
+                                FutureBuilder<List<Medication>>(
+                                  future: medicationsFuture,
+                                  builder: (context, snapshot) {
+                                    if (snapshot.connectionState == ConnectionState.waiting) {
+                                      // Show Loading State
+                                      return Center(
+                                        child: Padding(
+                                          padding: const EdgeInsets.all(12.0),
+                                          child: SizedBox(
+                                            height: 20,
+                                            width: 20,
+                                            child: CircularProgressIndicator(strokeWidth: 2, color: _primary),
+                                          ),
+                                        ),
+                                      );
+                                    }
+
+                                    if (snapshot.hasError) {
+                                      return Text("Error loading medications", style: TextStyle(color: Colors.red.shade300));
+                                    }
+
+                                    final medications = snapshot.data ?? [];
+
+                                    return Container(
+                                      padding: const EdgeInsets.symmetric(horizontal: 16),
+                                      decoration: BoxDecoration(
+                                        color: Colors.grey.shade50,
+                                        borderRadius: BorderRadius.circular(12),
+                                        border: Border.all(color: Colors.grey.shade300),
+                                      ),
+                                      child: DropdownButtonHideUnderline(
+                                        child: DropdownButton<Medication>(
+                                          isExpanded: true,
+                                          value: selectedMedication,
+                                          hint: Text("Select Medication...", style: TextStyle(color: Colors.grey.shade500)),
+                                          items: [
+                                            const DropdownMenuItem<Medication>(
+                                              value: null,
+                                              child: Text("None (Manual Entry)"),
+                                            ),
+                                            ...medications.map((med) => DropdownMenuItem(
+                                              value: med,
+                                              child: Text(med.name, overflow: TextOverflow.ellipsis),
+                                            )),
+                                          ],
+                                          onChanged: (Medication? med) {
+                                            setFormState(() {
+                                              selectedMedication = med;
+                                              if (med != null) {
+                                                // Auto-fill logic
+                                                medicationId = med.id;
+                                                nameController.text = med.name;
+                                                final qty = med.dosageQuantity == med.dosageQuantity.toInt()
+                                                    ? med.dosageQuantity.toInt().toString()
+                                                    : med.dosageQuantity.toString();
+                                                dosageController.text = "$qty ${med.dosageUnit}";
+                                                selectedSchedule = _mapFrequencyType(med.frequency);
+                                                times = _calculateTimesFromFrequency(med.frequency);
+                                                startDate = _getStartDateFromMedication(med.duration);
+                                                showSpecificDays = false;
+                                                selectedDays.clear();
+                                                nameError = null;
+                                                dosageError = null;
+                                              } else {
+                                                // Reset logic
+                                                medicationId = null;
+                                                nameController.clear();
+                                                dosageController.clear();
+                                                times = ["08:00 AM"];
+                                                selectedSchedule = "Daily";
+                                                startDate = DateTime.now();
+                                              }
+                                            });
+                                          },
+                                        ),
+                                      ),
+                                    );
+                                  },
                                 ),
                               ],
                             ),
                           ),
-                          ValueListenableBuilder<bool>(
-                            valueListenable: isCritical,
-                            builder: (context, value, child) {
-                              return Switch(
-                                value: value,
-                                onChanged: (newValue) {
-                                  isCritical.value = newValue;
+                          const SizedBox(height: 20),
+
+                          // --- SECTION 2: INPUTS ---
+                          _labeledFieldWithController(
+                            "Reminder Name",
+                            "e.g., Aspirin",
+                            nameController,
+                            errorText: nameError,
+                            enabled: !isLinked,
+                            fillColor: isLinked ? Colors.grey.shade100 : Colors.white,
+                            icon: Icons.edit_note,
+                          ),
+                          const SizedBox(height: 16),
+                          _labeledFieldWithController(
+                            "Dosage",
+                            "e.g., 100mg",
+                            dosageController,
+                            errorText: dosageError,
+                            enabled: !isLinked,
+                            fillColor: isLinked ? Colors.grey.shade100 : Colors.white,
+                            icon: Icons.water_drop_outlined,
+                          ),
+
+                          const SizedBox(height: 24),
+
+                          // --- SECTION 3: SCHEDULE ---
+                          const Text("Schedule & Time", style: TextStyle(fontWeight: FontWeight.bold, fontSize: 16)),
+                          const SizedBox(height: 12),
+
+                          // Date Picker
+                          _dateField(
+                            label: "Start Date",
+                            value: startDate,
+                            onTap: () async {
+                              final picked = await showDatePicker(
+                                context: context,
+                                initialDate: startDate,
+                                firstDate: DateTime(2000),
+                                lastDate: DateTime(2100),
+                                builder: (context, child) {
+                                  return Theme(
+                                    data: Theme.of(context).copyWith(
+                                      colorScheme: ColorScheme.light(primary: _primary),
+                                    ),
+                                    child: child!,
+                                  );
                                 },
-                                activeColor: Colors.red,
                               );
+                              if (picked != null) setFormState(() => startDate = picked);
                             },
                           ),
+                          const SizedBox(height: 16),
+
+                          // Schedule Chips
+                          Wrap(
+                            spacing: 10,
+                            runSpacing: 10,
+                            children: [
+                              _scheduleChip("Daily", selectedSchedule == "Daily", () => setFormState(() { selectedSchedule = "Daily"; showSpecificDays = false; })),
+                              _scheduleChip("Every Week", selectedSchedule == "Every Week", () => setFormState(() { selectedSchedule = "Every Week"; showSpecificDays = false; })),
+                              _scheduleChip("Every Month", selectedSchedule == "Every Month", () => setFormState(() { selectedSchedule = "Every Month"; showSpecificDays = false; })),
+                              _scheduleChip("Specific Days", selectedSchedule == "Specific Days", () => setFormState(() { selectedSchedule = "Specific Days"; showSpecificDays = true; })),
+                            ],
+                          ),
+
+                          if (showSpecificDays) ...[
+                            const SizedBox(height: 16),
+                            _buildDaySelector(selectedDays, (days) => setFormState(() => selectedDays = days)),
+                          ],
+
+                          const SizedBox(height: 24),
+
+                          // Time List
+                          Row(
+                            mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                            children: [
+                              const Text("Time(s)", style: TextStyle(fontWeight: FontWeight.bold, fontSize: 14)),
+                              if (times.length > 1)
+                                InkWell(
+                                  onTap: () => setFormState(() => times.removeLast()),
+                                  child: const Text("Remove Last", style: TextStyle(color: Colors.redAccent, fontSize: 13, fontWeight: FontWeight.bold)),
+                                ),
+                            ],
+                          ),
+                          const SizedBox(height: 8),
+                          ...times.asMap().entries.map((entry) => Padding(
+                            padding: const EdgeInsets.only(bottom: 10),
+                            child: _timeField("Time ${entry.key + 1}", entry.value, onTap: () async {
+                              final picked = await showTimePicker(
+                                context: context,
+                                initialTime: _parseTime(entry.value),
+                                builder: (context, child) {
+                                  return Theme(
+                                    data: Theme.of(context).copyWith(
+                                      colorScheme: ColorScheme.light(primary: _primary),
+                                    ),
+                                    child: child!,
+                                  );
+                                },
+                              );
+                              if (picked != null) setFormState(() => times[entry.key] = _formatTime(picked));
+                            }),
+                          )),
+
+                          OutlinedButton.icon(
+                            onPressed: () => setFormState(() => times.add("08:00 AM")),
+                            icon: const Icon(Icons.add_circle_outline, size: 18),
+                            label: const Text("Add Another Time"),
+                            style: OutlinedButton.styleFrom(
+                              foregroundColor: _primary,
+                              side: BorderSide(color: _primary.withOpacity(0.5)),
+                              minimumSize: const Size(double.infinity, 45),
+                              shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
+                            ),
+                          ),
+
+                          const SizedBox(height: 24),
+
+                          // Critical Alert
+                          Container(
+                            padding: const EdgeInsets.all(12),
+                            decoration: BoxDecoration(
+                              color: Colors.red.withOpacity(0.05),
+                              borderRadius: BorderRadius.circular(12),
+                              border: Border.all(color: Colors.red.withOpacity(0.15)),
+                            ),
+                            child: Row(
+                              children: [
+                                Icon(Icons.priority_high, color: Colors.red.shade700, size: 22),
+                                const SizedBox(width: 12),
+                                Expanded(
+                                  child: Column(
+                                    crossAxisAlignment: CrossAxisAlignment.start,
+                                    children: [
+                                      Text("Critical Alert", style: TextStyle(fontWeight: FontWeight.bold, fontSize: 14, color: Colors.red.shade900)),
+                                      Text("Enable override for silent mode", style: TextStyle(fontSize: 12, color: Colors.red.shade700)),
+                                    ],
+                                  ),
+                                ),
+                                Switch(
+                                  value: isCritical.value,
+                                  onChanged: (v) => setFormState(() => isCritical.value = v),
+                                  activeColor: Colors.red,
+                                )
+                              ],
+                            ),
+                          ),
+                          const SizedBox(height: 30),
                         ],
                       ),
                     ),
-                    const SizedBox(height: 20),
-                    Row(
+                  ),
+
+                  // --- Bottom Buttons (Sticky) ---
+                  Container(
+                    padding: const EdgeInsets.all(20),
+                    decoration: BoxDecoration(
+                      color: Colors.white,
+                      border: Border(top: BorderSide(color: Colors.grey.shade200)),
+                    ),
+                    child: Row(
                       children: [
                         Expanded(
                           child: OutlinedButton(
-                            onPressed: () {
-                              nameController.clear();
-                              dosageController.clear();
-                              isCritical.value = false;
-                              setFormState(() {
-                                selectedSchedule = "Daily";
-                                startDate = DateTime.now();
-                                times = ["08:00 AM"];
-                                selectedDays.clear();
-                                showSpecificDays = false;
-                              });
-                            },
+                            onPressed: () => Navigator.pop(context),
                             style: OutlinedButton.styleFrom(
-                              foregroundColor: Colors.grey.shade700,
+                              padding: const EdgeInsets.symmetric(vertical: 16),
                               side: BorderSide(color: Colors.grey.shade300),
-                              padding: const EdgeInsets.symmetric(vertical: 14),
+                              foregroundColor: Colors.grey.shade700,
+                              shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
                             ),
-                            child: const Text("Clear"),
+                            child: const Text("Cancel"),
                           ),
                         ),
-                        const SizedBox(width: 12),
+                        const SizedBox(width: 16),
                         Expanded(
                           child: ElevatedButton(
+                            style: ElevatedButton.styleFrom(
+                              backgroundColor: _primary,
+                              foregroundColor: Colors.white,
+                              padding: const EdgeInsets.symmetric(vertical: 16),
+                              elevation: 2,
+                              shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
+                            ),
                             onPressed: () async {
-                              // Validation
+                              // Validation Logic
                               bool isValid = true;
-                              setFormState(() {
-                                nameError = null;
-                                timesError = null;
-                                daysError = null;
+                              String? localNameError;
+                              String? localDosageError;
 
-                                if (nameController.text.trim().isEmpty) {
-                                  nameError = "Please enter a reminder name";
-                                  isValid = false;
-                                }
+                              if (nameController.text.trim().isEmpty) {
+                                localNameError = "Required";
+                                isValid = false;
+                              }
+                              if (dosageController.text.trim().isEmpty) {
+                                localDosageError = "Required";
+                                isValid = false;
+                              }
 
-                                if (times.isEmpty || times.any((t) => t.isEmpty)) {
-                                  timesError = "Please set all reminder times";
-                                  isValid = false;
-                                }
+                              if (!isValid) {
+                                setFormState(() {
+                                  nameError = localNameError;
+                                  dosageError = localDosageError;
+                                });
+                                return;
+                              }
 
-                                if (showSpecificDays && selectedDays.isEmpty) {
-                                  daysError = "Please select at least one day";
-                                  isValid = false;
-                                }
-                              });
-
-                              if (!isValid) return;
-
-                              // Create reminder and save to Firebase
-                              final now = DateTime.now();
                               final newReminder = Reminder(
-                                id: '', // Will be set by Firebase
+                                id: '',
                                 name: nameController.text.trim(),
-                                dosage: dosageController.text.trim().isEmpty
-                                    ? "1 tablet"
-                                    : dosageController.text.trim(),
-                                type: dosageController.text.trim().isEmpty
-                                    ? "Pill"
-                                    : dosageController.text.trim(),
+                                dosage: dosageController.text.trim(),
+                                type: selectedMedication?.dosageForm ?? "Pill",
                                 times: times,
                                 frequency: selectedSchedule,
                                 specificDays: showSpecificDays ? selectedDays : null,
                                 startDate: startDate,
-                                endDate: null,
                                 isCritical: isCritical.value,
                                 isActive: true,
-                                notes: null,
-                                createdAt: now,
-                                updatedAt: now,
+                                medicationId: medicationId,
+                                createdAt: DateTime.now(),
+                                updatedAt: DateTime.now(),
                               );
 
                               try {
                                 await _reminderRepository.createReminder(newReminder);
                                 await _loadReminders();
-
                                 if (context.mounted) {
                                   Navigator.pop(context);
                                   _showInlineMessage(
-                                    context,
-                                    title: "Reminder Created",
-                                    message: "${nameController.text.trim()} has been added successfully!",
-                                    color: _primary,
+                                      context,
+                                      title: "Success",
+                                      message: "Reminder created successfully",
+                                      color: _primary
                                   );
                                 }
                               } catch (e) {
-                                print('Error creating reminder: $e');
-                                if (context.mounted) {
-                                  ScaffoldMessenger.of(context).showSnackBar(
-                                    SnackBar(
-                                      content: Text('Error: $e'),
-                                      backgroundColor: Colors.red,
-                                    ),
-                                  );
-                                }
+                                print("Error: $e");
                               }
-                            }, child: null,
+                            },
+                            child: const Text("Create Reminder", style: TextStyle(fontWeight: FontWeight.bold)),
                           ),
                         ),
                       ],
                     ),
-                  ],
-                ),
+                  ),
+                ],
               ),
             );
           },
@@ -2191,8 +2236,21 @@ class _ReminderModulePageState extends State<ReminderModulePage> {
         List<int> selectedDays = reminder.specificDays ?? [];
         bool showSpecificDays = selectedSchedule == "Specific Days";
         String? nameError;
+        String? dosageError;
         String? timesError;
         String? daysError;
+        Medication? selectedMedication;
+        String? medicationId = reminder.medicationId;
+
+        // Load current medication if medicationId exists
+        if (medicationId != null) {
+          FirebaseService.getMedicationsFromFirebase().then((meds) {
+            selectedMedication = meds.firstWhere(
+                  (med) => med.id == medicationId,
+              orElse: () => meds.isNotEmpty ? meds.first : null as Medication,
+            );
+          });
+        }
 
         return StatefulBuilder(
           builder: (context, setFormState) {
@@ -2221,11 +2279,124 @@ class _ReminderModulePageState extends State<ReminderModulePage> {
                       ],
                     ),
                     const SizedBox(height: 10),
+                    // Medication Dropdown
+                    const Text(
+                      "Select Medication (Optional)",
+                      style: TextStyle(
+                        color: Colors.grey,
+                        fontWeight: FontWeight.w600,
+                        fontSize: 14,
+                      ),
+                    ),
+                    const SizedBox(height: 8),
+                    FutureBuilder<List<Medication>>(
+                      future: FirebaseService.getMedicationsFromFirebase(),
+                      builder: (context, snapshot) {
+                        if (snapshot.connectionState == ConnectionState.waiting) {
+                          return Container(
+                            padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 14),
+                            decoration: BoxDecoration(
+                              borderRadius: BorderRadius.circular(12),
+                              border: Border.all(color: Colors.grey.shade300),
+                            ),
+                            child: const Row(
+                              children: [
+                                SizedBox(
+                                  width: 16,
+                                  height: 16,
+                                  child: CircularProgressIndicator(strokeWidth: 2),
+                                ),
+                                SizedBox(width: 10),
+                                Text("Loading medications..."),
+                              ],
+                            ),
+                          );
+                        }
+
+                        final meds = snapshot.data ?? [];
+
+                        // Find current medication if medicationId exists
+                        if (medicationId != null && selectedMedication == null) {
+                          try {
+                            selectedMedication = meds.firstWhere(
+                                  (med) => med.id == medicationId,
+                            );
+                          } catch (e) {
+                            selectedMedication = null;
+                          }
+                        }
+
+                        return Container(
+                          padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 4),
+                          decoration: BoxDecoration(
+                            borderRadius: BorderRadius.circular(12),
+                            border: Border.all(color: Colors.grey.shade300),
+                          ),
+                          child: DropdownButton<Medication>(
+                            isExpanded: true,
+                            value: selectedMedication,
+                            hint: const Text("Select a medication (optional)"),
+                            underline: const SizedBox(),
+                            items: [
+                              const DropdownMenuItem<Medication>(
+                                value: null,
+                                child: Text("None (Manual reminder)"),
+                              ),
+                              ...meds.map((med) => DropdownMenuItem<Medication>(
+                                value: med,
+                                child: Text(med.name),
+                              )),
+                            ],
+                            onChanged: (med) {
+                              setFormState(() {
+                                selectedMedication = med;
+                                medicationId = med?.id;
+
+                                if (med != null) {
+                                  // Auto-fill fields from medication
+                                  nameController.text = med.name;
+                                  dosageController.text = "${med.dosageQuantity} ${med.dosageUnit}";
+
+                                  // Convert medication frequency to reminder frequency
+                                  if (med.frequency.contains("Weekly") || med.frequency == "Weekly") {
+                                    selectedSchedule = "Every Week";
+                                  } else if (med.frequency.contains("Monthly") || med.frequency == "Monthly") {
+                                    selectedSchedule = "Every Month";
+                                  } else {
+                                    selectedSchedule = "Daily";
+                                  }
+
+                                  // Convert medication frequency to times
+                                  if (med.frequency.contains("Twice") || med.frequency == "Twice a day") {
+                                    times = ["08:00 AM", "08:00 PM"];
+                                  } else if (med.frequency.contains("3 times") || med.frequency == "3 times a day") {
+                                    times = ["08:00 AM", "02:00 PM", "08:00 PM"];
+                                  } else if (med.frequency.contains("4 times") || med.frequency == "4 times a day") {
+                                    times = ["08:00 AM", "12:00 PM", "04:00 PM", "08:00 PM"];
+                                  } else {
+                                    times = ["08:00 AM"];
+                                  }
+
+                                  showSpecificDays = false;
+                                  selectedDays.clear();
+
+                                  // Clear errors when medication is selected
+                                  nameError = null;
+                                  dosageError = null;
+                                }
+                              });
+                            },
+                          ),
+                        );
+                      },
+                    ),
+                    const SizedBox(height: 16),
                     _labeledFieldWithController(
                       "Reminder Name",
                       "e.g., Aspirin, Metformin",
                       nameController,
                       errorText: nameError,
+                      enabled: selectedMedication == null,
                       onChanged: () {
                         if (nameError != null) {
                           setFormState(() => nameError = null);
@@ -2247,7 +2418,24 @@ class _ReminderModulePageState extends State<ReminderModulePage> {
                       "Dosage",
                       "e.g., 100mg, 2 tablets, 5ml",
                       dosageController,
+                      errorText: dosageError,
+                      enabled: selectedMedication == null,
+                      onChanged: () {
+                        if (dosageError != null) {
+                          setFormState(() => dosageError = null);
+                        }
+                      },
                     ),
+                    if (dosageError != null) ...[
+                      const SizedBox(height: 4),
+                      Padding(
+                        padding: const EdgeInsets.only(left: 4),
+                        child: Text(
+                          dosageError!,
+                          style: TextStyle(color: Colors.redAccent, fontSize: 12),
+                        ),
+                      ),
+                    ],
                     const SizedBox(height: 16),
                     const Text(
                       "Schedule",
@@ -2485,11 +2673,17 @@ class _ReminderModulePageState extends State<ReminderModulePage> {
                               bool isValid = true;
                               setFormState(() {
                                 nameError = null;
+                                dosageError = null;
                                 timesError = null;
                                 daysError = null;
 
                                 if (nameController.text.trim().isEmpty) {
                                   nameError = "Please enter a reminder name";
+                                  isValid = false;
+                                }
+
+                                if (dosageController.text.trim().isEmpty) {
+                                  dosageError = "Please enter a dosage";
                                   isValid = false;
                                 }
 
@@ -2509,18 +2703,15 @@ class _ReminderModulePageState extends State<ReminderModulePage> {
                               // Update reminder in Firebase
                               final updatedReminder = reminder.copyWith(
                                 name: nameController.text.trim(),
-                                dosage: dosageController.text.trim().isEmpty
-                                    ? reminder.dosage
-                                    : dosageController.text.trim(),
-                                type: dosageController.text.trim().isEmpty
-                                    ? reminder.type
-                                    : dosageController.text.trim(),
+                                dosage: dosageController.text.trim(),
+                                type: selectedMedication?.dosageForm ?? reminder.type,
                                 times: times,
                                 frequency: selectedSchedule,
                                 isCritical: isCritical.value,
                                 isActive: active,
                                 startDate: startDate,
                                 specificDays: showSpecificDays ? selectedDays : null,
+                                medicationId: medicationId,
                                 updatedAt: DateTime.now(),
                               );
 
@@ -2701,41 +2892,54 @@ class _ReminderModulePageState extends State<ReminderModulePage> {
     return "$hour:$minute $amPm";
   }
 
-  Widget _labeledFieldWithController(String label, String hint, TextEditingController controller, {IconData? icon, String? errorText, VoidCallback? onChanged}) {
+  Widget _labeledFieldWithController(
+      String label,
+      String hint,
+      TextEditingController controller,
+      {String? errorText, bool enabled = true, VoidCallback? onChanged, Color? fillColor, Color? textColor, IconData? icon}) {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        Text(
-          label,
-          style: TextStyle(
-            color: Colors.grey.shade800,
-            fontWeight: FontWeight.w600,
-          ),
-        ),
+        Text(label, style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 14)),
         const SizedBox(height: 8),
         Container(
-          padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 4),
           decoration: BoxDecoration(
+            color: fillColor ?? Colors.white,
             borderRadius: BorderRadius.circular(12),
-            border: Border.all(color: Colors.grey.shade300),
+            boxShadow: enabled ? [
+              BoxShadow(color: Colors.black.withOpacity(0.03), blurRadius: 6, offset: const Offset(0, 2))
+            ] : null,
           ),
-          child: Row(
-            children: [
-              if (icon != null) ...[
-                Icon(icon, color: Colors.grey.shade600),
-                const SizedBox(width: 8),
-              ],
-              Expanded(
-                child: TextField(
-                  controller: controller,
-                  decoration: InputDecoration(
-                    hintText: hint,
-                    border: InputBorder.none,
-                  ),
-                  onChanged: (_) => onChanged?.call(),
-                ),
+          child: TextField(
+            controller: controller,
+            enabled: enabled,
+            onChanged: (_) => onChanged?.call(),
+            style: TextStyle(color: textColor ?? Colors.black87, fontWeight: FontWeight.w500),
+            decoration: InputDecoration(
+              hintText: hint,
+              hintStyle: TextStyle(color: Colors.grey.shade400),
+              prefixIcon: icon != null ? Icon(icon, size: 20, color: enabled ? _primary : Colors.grey) : null,
+              errorText: errorText,
+              contentPadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 14),
+              border: OutlineInputBorder(
+                borderRadius: BorderRadius.circular(12),
+                borderSide: BorderSide(color: Colors.grey.shade300),
               ),
-            ],
+              enabledBorder: OutlineInputBorder(
+                borderRadius: BorderRadius.circular(12),
+                borderSide: BorderSide(color: Colors.grey.shade300),
+              ),
+              focusedBorder: OutlineInputBorder(
+                borderRadius: BorderRadius.circular(12),
+                borderSide: BorderSide(color: _primary, width: 1.5),
+              ),
+              disabledBorder: OutlineInputBorder(
+                borderRadius: BorderRadius.circular(12),
+                borderSide: BorderSide(color: Colors.grey.shade200),
+              ),
+              filled: true,
+              fillColor: fillColor ?? Colors.white,
+            ),
           ),
         ),
       ],

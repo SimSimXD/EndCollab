@@ -4,7 +4,11 @@ import 'package:flutter/material.dart';
 import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:firebase_auth/firebase_auth.dart';
 import 'package:image_picker/image_picker.dart';
+import 'package:intl/intl.dart';
 import 'medicationModel.dart';
+import '../ReminderModule/reminderModel.dart';
+import '../ReminderModule/reminderRepository.dart';
+import '../ReminderModule/reminderHome.dart';
 
 class MedicationDetailPage extends StatefulWidget {
   final Medication medication;
@@ -24,6 +28,9 @@ class _MedicationDetailPageState extends State<MedicationDetailPage> {
   bool _isEditing = false;
   final ImagePicker _picker = ImagePicker();
   String? _tempImagePath; // For storing temporary image path before upload
+  final ReminderRepository _reminderRepository = ReminderRepository();
+  List<Reminder> _medicationReminders = [];
+  bool _isLoadingReminders = false;
 
   // Add these lists for dropdowns
   final List<String> frequencyOptions = [
@@ -236,6 +243,21 @@ class _MedicationDetailPageState extends State<MedicationDetailPage> {
       _medication.categories = [];
     }
     print("Medication image path on init: ${_medication.imagePath}");
+    _loadReminders();
+  }
+
+  Future<void> _loadReminders() async {
+    setState(() => _isLoadingReminders = true);
+    try {
+      final reminders = await _reminderRepository.getReminders(medicationId: _medication.id);
+      setState(() {
+        _medicationReminders = reminders;
+        _isLoadingReminders = false;
+      });
+    } catch (e) {
+      print('Error loading reminders: $e');
+      setState(() => _isLoadingReminders = false);
+    }
   }
 
   Future<void> _updateMedicationInFirebase() async {
@@ -1211,6 +1233,43 @@ class _MedicationDetailPageState extends State<MedicationDetailPage> {
                           ),
                         ),
                       ],
+                      const SizedBox(height: 40),
+
+                      // Reminder Schedule section
+                      Row(
+                        mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                        children: [
+                          Row(
+                            children: [
+                              Container(
+                                width: 4,
+                                height: 24,
+                                decoration: BoxDecoration(
+                                  color: isSuspended ? Colors.grey[600]! : const Color(0xFF2E96B2),
+                                  borderRadius: BorderRadius.circular(2),
+                                ),
+                              ),
+                              const SizedBox(width: 12),
+                              Text(
+                                "Reminder Schedule",
+                                style: TextStyle(
+                                  fontSize: 22,
+                                  fontWeight: FontWeight.w700,
+                                  color: isSuspended ? Colors.grey[600]! : const Color(0xFF1A1A1A),
+                                ),
+                              ),
+                            ],
+                          ),
+                          if (!isSuspended)
+                            IconButton(
+                              icon: const Icon(Icons.add_circle_outline, color: Color(0xFF2E96B2)),
+                              onPressed: () => _createReminderFromMedication(context),
+                              tooltip: 'Create Reminder',
+                            ),
+                        ],
+                      ),
+                      const SizedBox(height: 20),
+                      _buildReminderSection(isSuspended),
                       const SizedBox(height: 40),
 
                       // Intake History section
@@ -3447,6 +3506,248 @@ class _MedicationDetailPageState extends State<MedicationDetailPage> {
         ],
       ),
     );
+  }
+
+  Widget _buildReminderSection(bool isSuspended) {
+    if (_isLoadingReminders) {
+      return const Center(child: Padding(
+        padding: EdgeInsets.all(20.0),
+        child: CircularProgressIndicator(),
+      ));
+    }
+
+    if (_medicationReminders.isEmpty) {
+      return Container(
+        padding: const EdgeInsets.all(24),
+        decoration: BoxDecoration(
+          color: isSuspended ? Colors.grey[50]! : Colors.white,
+          borderRadius: BorderRadius.circular(16),
+          border: Border.all(color: Colors.grey.withOpacity(0.1)),
+        ),
+        child: Column(
+          children: [
+            Icon(Icons.notifications_off, size: 48, color: Colors.grey[400]),
+            const SizedBox(height: 12),
+            Text(
+              "No reminders set",
+              style: TextStyle(
+                fontSize: 16,
+                fontWeight: FontWeight.w500,
+                color: Colors.grey[600],
+              ),
+            ),
+            const SizedBox(height: 6),
+            Text(
+              "Create a reminder to get notified when to take this medication",
+              style: TextStyle(fontSize: 13, color: Colors.grey[500]),
+              textAlign: TextAlign.center,
+            ),
+          ],
+        ),
+      );
+    }
+
+    return Column(
+      children: _medicationReminders.map((reminder) {
+        return Container(
+          margin: const EdgeInsets.only(bottom: 12),
+          padding: const EdgeInsets.all(16),
+          decoration: BoxDecoration(
+            color: isSuspended ? Colors.grey[50]! : Colors.white,
+            borderRadius: BorderRadius.circular(16),
+            border: Border.all(
+              color: reminder.isCritical ? Colors.red.withOpacity(0.3) : Colors.grey.withOpacity(0.1),
+              width: reminder.isCritical ? 2 : 1,
+            ),
+            boxShadow: isSuspended ? [] : [
+              BoxShadow(
+                color: Colors.black.withOpacity(0.03),
+                blurRadius: 10,
+                offset: const Offset(0, 2),
+              ),
+            ],
+          ),
+          child: Row(
+            children: [
+              Container(
+                padding: const EdgeInsets.all(10),
+                decoration: BoxDecoration(
+                  color: (reminder.isActive
+                      ? (isSuspended ? Colors.grey[400]! : const Color(0xFF2E96B2))
+                      : Colors.grey[300]!).withOpacity(0.1),
+                  borderRadius: BorderRadius.circular(10),
+                ),
+                child: Icon(
+                  Icons.alarm,
+                  size: 20,
+                  color: reminder.isActive
+                      ? (isSuspended ? Colors.grey[600]! : const Color(0xFF2E96B2))
+                      : Colors.grey[400]!,
+                ),
+              ),
+              const SizedBox(width: 14),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Row(
+                      children: [
+                        Expanded(
+                          child: Text(
+                            reminder.name,
+                            style: TextStyle(
+                              fontSize: 16,
+                              fontWeight: FontWeight.w600,
+                              color: isSuspended ? Colors.grey[600]! : const Color(0xFF1A1A1A),
+                            ),
+                          ),
+                        ),
+                        if (reminder.isCritical)
+                          Container(
+                            padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
+                            decoration: BoxDecoration(
+                              color: Colors.red.withOpacity(0.1),
+                              borderRadius: BorderRadius.circular(8),
+                            ),
+                            child: const Text(
+                              "Critical",
+                              style: TextStyle(
+                                fontSize: 11,
+                                fontWeight: FontWeight.bold,
+                                color: Colors.red,
+                              ),
+                            ),
+                          ),
+                      ],
+                    ),
+                    const SizedBox(height: 6),
+                    Row(
+                      children: [
+                        Icon(Icons.access_time, size: 14, color: Colors.grey[600]),
+                        const SizedBox(width: 4),
+                        Text(
+                          reminder.times.join(", "),
+                          style: TextStyle(
+                            fontSize: 13,
+                            color: Colors.grey[600],
+                          ),
+                        ),
+                        const SizedBox(width: 12),
+                        Icon(Icons.calendar_today, size: 14, color: Colors.grey[600]),
+                        const SizedBox(width: 4),
+                        Text(
+                          reminder.frequency,
+                          style: TextStyle(
+                            fontSize: 13,
+                            color: Colors.grey[600],
+                          ),
+                        ),
+                      ],
+                    ),
+                    if (reminder.dosage.isNotEmpty) ...[
+                      const SizedBox(height: 4),
+                      Text(
+                        "Dosage: ${reminder.dosage}",
+                        style: TextStyle(
+                          fontSize: 12,
+                          color: Colors.grey[500],
+                        ),
+                      ),
+                    ],
+                  ],
+                ),
+              ),
+              if (!isSuspended)
+                PopupMenuButton<String>(
+                  icon: Icon(Icons.more_vert, color: Colors.grey[600]),
+                  onSelected: (value) async {
+                    if (value == 'edit') {
+                      // Navigate to reminder edit
+                      Navigator.push(
+                        context,
+                        MaterialPageRoute(
+                          builder: (context) => ReminderModulePage(),
+                        ),
+                      ).then((_) => _loadReminders());
+                    } else if (value == 'delete') {
+                      await _reminderRepository.deleteReminder(reminder.id, confirmed: true);
+                      _loadReminders();
+                    }
+                  },
+                  itemBuilder: (context) => [
+                    const PopupMenuItem(value: 'edit', child: Text('Edit')),
+                    const PopupMenuItem(value: 'delete', child: Text('Delete')),
+                  ],
+                ),
+            ],
+          ),
+        );
+      }).toList(),
+    );
+  }
+
+  Future<void> _createReminderFromMedication(BuildContext context) async {
+    // Convert medication frequency to reminder frequency
+    String reminderFrequency = "Daily";
+    if (_medication.frequency.contains("Weekly") || _medication.frequency == "Weekly") {
+      reminderFrequency = "Every Week";
+    } else if (_medication.frequency.contains("Monthly") || _medication.frequency == "Monthly") {
+      reminderFrequency = "Every Month";
+    }
+
+    // Convert medication frequency to times
+    List<String> defaultTimes = ["08:00 AM"];
+    if (_medication.frequency.contains("Twice") || _medication.frequency == "Twice a day") {
+      defaultTimes = ["08:00 AM", "08:00 PM"];
+    } else if (_medication.frequency.contains("3 times") || _medication.frequency == "3 times a day") {
+      defaultTimes = ["08:00 AM", "02:00 PM", "08:00 PM"];
+    } else if (_medication.frequency.contains("4 times") || _medication.frequency == "4 times a day") {
+      defaultTimes = ["08:00 AM", "12:00 PM", "04:00 PM", "08:00 PM"];
+    }
+
+    // Create reminder with medication data
+    final now = DateTime.now();
+    final newReminder = Reminder(
+      id: '',
+      name: _medication.name,
+      dosage: "${_medication.dosageQuantity} ${_medication.dosageUnit}",
+      type: _medication.dosageForm,
+      times: defaultTimes,
+      frequency: reminderFrequency,
+      specificDays: null,
+      startDate: DateTime.now(),
+      endDate: null,
+      isCritical: false,
+      isActive: true,
+      notes: null,
+      medicationId: _medication.id,
+      createdAt: now,
+      updatedAt: now,
+    );
+
+    try {
+      await _reminderRepository.createReminder(newReminder);
+      await _loadReminders();
+
+      if (context.mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(
+            content: Text("Reminder created successfully!"),
+            backgroundColor: Colors.green,
+          ),
+        );
+      }
+    } catch (e) {
+      print('Error creating reminder: $e');
+      if (context.mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(
+            content: Text('Error creating reminder: $e'),
+            backgroundColor: Colors.red,
+          ),
+        );
+      }
+    }
   }
 }
 

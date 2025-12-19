@@ -36,7 +36,7 @@ class ReminderRepository {
   }
 
   /// Read all reminders for current user
-  Future<List<Reminder>> getReminders({bool? activeOnly}) async {
+  Future<List<Reminder>> getReminders({bool? activeOnly, String? medicationId}) async {
     if (_userId == null) throw Exception('User not logged in');
 
     try {
@@ -44,6 +44,10 @@ class ReminderRepository {
           .collection('users')
           .doc(_userId)
           .collection('reminders');
+
+      if (medicationId != null) {
+        query = query.where('medicationId', isEqualTo: medicationId);
+      }
 
       if (activeOnly == true) {
         query = query.where('isActive', isEqualTo: true);
