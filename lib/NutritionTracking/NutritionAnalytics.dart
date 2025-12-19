@@ -737,7 +737,7 @@ class _NutritionAnalyticsPageState extends State<NutritionAnalyticsPage> {
                 Text(
                   "Personalized Analysis${_userName != null ? ' for: $_userName' : ''}",
                   style: TextStyle(
-                    fontSize: 15,
+                    fontSize: 16,
                     fontWeight: FontWeight.bold,
                     color: Colors.grey[800],
                   ),
