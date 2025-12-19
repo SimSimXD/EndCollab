@@ -1,306 +1,165 @@
-import 'dart:typed_data';
+import 'dart:async';
+import 'dart:convert';
 import 'package:flutter/material.dart';
 import 'package:flutter_local_notifications/flutter_local_notifications.dart';
 import 'package:timezone/data/latest.dart' as tz;
 import 'package:timezone/timezone.dart' as tz;
 
-/// Handles local notification initialization and scheduling.
 class NotificationService {
-  NotificationService._internal();
+  // Singleton pattern
   static final NotificationService _instance = NotificationService._internal();
   factory NotificationService() => _instance;
+  NotificationService._internal();
 
   final FlutterLocalNotificationsPlugin _plugin = FlutterLocalNotificationsPlugin();
-  bool _initialized = false;
 
-  // Callback to show notification dialog when notification is tapped
-  Function(BuildContext, Map<String, dynamic>)? onNotificationTapped;
+  // Stream to handle navigation/dialogs when notification is triggered
+  final StreamController<Map<String, dynamic>> _onNotificationStream = StreamController.broadcast();
+  Stream<Map<String, dynamic>> get onNotificationStream => _onNotificationStream.stream;
 
   Future<void> init() async {
-    if (_initialized) return;
     tz.initializeTimeZones();
 
-    // Initialize Android settings with icon
     const androidSettings = AndroidInitializationSettings('@mipmap/ic_launcher');
-
-    // Initialize iOS settings
     const iosSettings = DarwinInitializationSettings(
       requestAlertPermission: true,
       requestBadgePermission: true,
       requestSoundPermission: true,
     );
 
-    const initSettings = InitializationSettings(
-      android: androidSettings,
-      iOS: iosSettings,
-    );
+    const initSettings = InitializationSettings(android: androidSettings, iOS: iosSettings);
 
-    // Handle notification tap
     await _plugin.initialize(
       initSettings,
-      onDidReceiveNotificationResponse: _onNotificationTapped,
+      // Handle foreground notification taps
+      onDidReceiveNotificationResponse: (NotificationResponse response) {
+        if (response.payload != null) {
+          try {
+            final data = jsonDecode(response.payload!);
+            _onNotificationStream.add(data);
+          } catch (e) {
+            print("Error parsing payload: $e");
+          }
+        }
+      },
     );
 
-    _initialized = true;
-  }
+    // --- NEW: Explicitly Request Permissions for Android 13+ ---
+    final AndroidFlutterLocalNotificationsPlugin? androidImplementation =
+    _plugin.resolvePlatformSpecificImplementation<
+        AndroidFlutterLocalNotificationsPlugin>();
 
-  void _onNotificationTapped(NotificationResponse response) {
-    // Parse payload if available
-    final payload = response.payload;
-    if (payload != null && onNotificationTapped != null) {
-      // In a real app, you'd parse JSON payload here
-      // For now, we'll use a simple structure
-      final data = {
-        'id': response.id,
-        'title': 'Time for Medication!',
-        'time': '08:00 AM',
-        'medication': 'AliBaba',
-        'dosage': 'Biomega',
-      };
-
-      // Get the current context - in production, use a navigator key
-      final context = _getCurrentContext();
-      if (context != null) {
-        onNotificationTapped!(context, data);
-      }
+    if (androidImplementation != null) {
+      await androidImplementation.requestNotificationsPermission();
+      // Optional: Request exact alarm permission if needed specifically
+      // await androidImplementation.requestExactAlarmsPermission();
     }
   }
 
-  BuildContext? _getCurrentContext() {
-    // Use a navigator key in production
-    // For now, return null - the dialog will be shown via the callback
-    return null;
-  }
-
-  bool _criticalAlertsEnabled = true; // Toggle for critical alerts
-
-  /// Enable/disable critical alerts
-  void setCriticalAlertsEnabled(bool enabled) {
-    _criticalAlertsEnabled = enabled;
-  }
-
-  bool get criticalAlertsEnabled => _criticalAlertsEnabled;
-
-  /// Schedule immediate notification (for persistent notifications)
-  Future<void> scheduleImmediate({
+  // --- THE KEY FUNCTION: Schedule a specific reminder ---
+  Future<void> scheduleReminder({
     required int id,
     required String title,
     required String body,
-    bool isCritical = false,
-    String? medicationName,
-    String? dosage,
+    required DateTime scheduledTime,
+    required Map<String, dynamic> payload,
   }) async {
-    if (!_initialized) await init();
 
-    final now = tz.TZDateTime.now(tz.local);
-    final scheduled = now.add(const Duration(seconds: 2)); // Schedule 2 seconds from now
+    // Convert payload Map to String for storage
+    final String payloadString = jsonEncode(payload);
 
-    await _scheduleNotification(
-      id: id,
-      scheduled: scheduled,
-      title: title,
-      body: body,
-      isCritical: isCritical,
-      medicationName: medicationName,
-      dosage: dosage,
+    await _plugin.zonedSchedule(
+      id,
+      title,
+      body,
+      tz.TZDateTime.from(scheduledTime, tz.local),
+      const NotificationDetails(
+        android: AndroidNotificationDetails(
+          'medication_channel', // id
+          'Medication Reminders', // name
+          channelDescription: 'Reminders to take medication',
+          importance: Importance.max, // MAX makes it pop up (Heads up)
+          priority: Priority.high,    // HIGH ensures sound/vibration
+          fullScreenIntent: true,     // Attempts to show as full screen if allowed
+          playSound: true,
+          // Add icon if you have a specific notification icon, otherwise uses default
+          // icon: 'notification_icon',
+        ),
+        iOS: DarwinNotificationDetails(
+          presentAlert: true,
+          presentBadge: true,
+          presentSound: true,
+          interruptionLevel: InterruptionLevel.timeSensitive, // iOS 15+ focus break
+        ),
+      ),
+      uiLocalNotificationDateInterpretation: UILocalNotificationDateInterpretation.absoluteTime,
+      androidScheduleMode: AndroidScheduleMode.exactAllowWhileIdle, // Rings even in battery save mode
+      matchDateTimeComponents: DateTimeComponents.time, // Repeats daily at this time
+      payload: payloadString,
     );
+
+    print("🔔 Scheduled ID: $id for ${scheduledTime.toString()}");
   }
 
-  /// Schedule daily notification
+  // --- BACKWARD COMPATIBILITY HELPER ---
+  // This prevents "scheduleDaily is not defined" errors if you missed updating a file
   Future<void> scheduleDaily({
     required int id,
     required DateTime time,
     required String title,
     required String body,
-    String? medicationName,
-    String? dosage,
+    required String medicationName,
+    required String dosage,
     bool isCritical = false,
   }) async {
-    if (!_initialized) await init();
+    final payload = {
+      'id': id,
+      'medication': medicationName,
+      'dosage': dosage,
+      'time': '${time.hour}:${time.minute}',
+      'type': 'reminder'
+    };
 
-    final now = tz.TZDateTime.now(tz.local);
-    final scheduled = tz.TZDateTime(
-      tz.local,
-      now.year,
-      now.month,
-      now.day,
-      time.hour,
-      time.minute,
-    ).add(scheduledIsPast(now, time) ? const Duration(days: 1) : Duration.zero);
-
-    await _scheduleNotification(
+    await scheduleReminder(
       id: id,
-      scheduled: scheduled,
       title: title,
       body: body,
-      isCritical: isCritical,
-      medicationName: medicationName,
-      dosage: dosage,
-      matchDateTimeComponents: DateTimeComponents.time,
-    );
-  }
-
-  /// Internal method to schedule notification with all options
-  Future<void> _scheduleNotification({
-    required int id,
-    required tz.TZDateTime scheduled,
-    required String title,
-    required String body,
-    bool isCritical = false,
-    String? medicationName,
-    String? dosage,
-    DateTimeComponents? matchDateTimeComponents,
-  }) async {
-    // Determine importance and priority based on criticality
-    final importance = (isCritical && _criticalAlertsEnabled)
-        ? Importance.max
-        : Importance.high;
-    final priority = (isCritical && _criticalAlertsEnabled)
-        ? Priority.max
-        : Priority.high;
-
-    // Create rich notification with actions
-    final androidDetails = AndroidNotificationDetails(
-      isCritical ? 'critical_reminder_channel' : 'reminder_channel',
-      isCritical ? 'Critical Medication Reminders' : 'Medication Reminders',
-      channelDescription: isCritical
-          ? 'Critical medication reminders that bypass Do Not Disturb'
-          : 'Notifications for medication reminders',
-      importance: importance,
-      priority: priority,
-      icon: '@mipmap/ic_launcher',
-      color: isCritical ? const Color(0xFFC60505) : const Color(0xFF2E96B2),
-      largeIcon: const DrawableResourceAndroidBitmap('@mipmap/ic_launcher'),
-      styleInformation: BigTextStyleInformation(body),
-      actions: <AndroidNotificationAction>[
-        const AndroidNotificationAction(
-          'taken',
-          '✓ Taken',
-          showsUserInterface: true,
-        ),
-        const AndroidNotificationAction(
-          'snooze',
-          '◷ Snooze',
-          showsUserInterface: true,
-        ),
-        const AndroidNotificationAction(
-          'skip',
-          '✕ Skip',
-          showsUserInterface: true,
-        ),
-      ],
-      ticker: 'Medication reminder',
-      enableVibration: true,
-      vibrationPattern: Int64List.fromList([0, 250, 250, 250]),
-      playSound: true,
-      // Critical alerts bypass DND
-      channelShowBadge: true,
-      ongoing: isCritical && _criticalAlertsEnabled, // Ongoing for critical
-    );
-
-    final iosDetails = DarwinNotificationDetails(
-      presentAlert: true,
-      presentBadge: true,
-      presentSound: true,
-      sound: 'default',
-    );
-
-    // Create payload for notification tap handling
-    final payload = {
-      'id': id.toString(),
-      'medication': medicationName ?? '',
-      'dosage': dosage ?? '',
-      'isCritical': isCritical.toString(),
-    }.toString();
-
-    await _plugin.zonedSchedule(
-      id,
-      title,
-      body,
-      scheduled,
-      NotificationDetails(
-        android: androidDetails,
-        iOS: iosDetails,
-      ),
+      scheduledTime: time,
       payload: payload,
-      androidScheduleMode: AndroidScheduleMode.exactAllowWhileIdle,
-      uiLocalNotificationDateInterpretation: UILocalNotificationDateInterpretation.absoluteTime,
-      matchDateTimeComponents: matchDateTimeComponents,
     );
   }
 
-  /// Send notification to caregiver
-  Future<void> sendToCaregiver({
-    required String caregiverId,
+  // --- Helper for immediate notifications (Safety Net) ---
+  Future<void> scheduleImmediate({
+    required int id,
     required String title,
     required String body,
-    required String alertType,
+    required String medicationName,
+    required String dosage,
+    bool isCritical = false,
   }) async {
-    if (!_initialized) await init();
+    final payload = {
+      'id': id,
+      'medication': medicationName,
+      'dosage': dosage,
+      'time': 'Immediate',
+      'type': 'reminder'
+    };
 
-    // This would typically use Firebase Cloud Messaging
-    // For now, we'll use local notifications as a placeholder
-    final id = DateTime.now().millisecondsSinceEpoch % 100000;
-
-    final androidDetails = AndroidNotificationDetails(
-      'caregiver_alerts',
-      'Caregiver Alerts',
-      channelDescription: 'Urgent alerts from elderly users',
-      importance: Importance.max,
-      priority: Priority.max,
-      icon: '@mipmap/ic_launcher',
-      color: const Color(0xFFC60505),
-      styleInformation: BigTextStyleInformation(body),
-      ticker: 'Urgent caregiver alert',
-      enableVibration: true,
-      vibrationPattern: Int64List.fromList([0, 500, 250, 500]),
-      playSound: true,
+    await scheduleReminder(
+      id: id,
+      title: title,
+      body: body,
+      scheduledTime: DateTime.now().add(const Duration(seconds: 1)),
+      payload: payload,
     );
-
-    final iosDetails = const DarwinNotificationDetails(
-      presentAlert: true,
-      presentBadge: true,
-      presentSound: true,
-      sound: 'default',
-    );
-
-    final now = tz.TZDateTime.now(tz.local);
-    await _plugin.zonedSchedule(
-      id,
-      title,
-      body,
-      now.add(const Duration(seconds: 1)),
-      NotificationDetails(
-        android: androidDetails,
-        iOS: iosDetails,
-      ),
-      payload: alertType,
-      androidScheduleMode: AndroidScheduleMode.exactAllowWhileIdle,
-      uiLocalNotificationDateInterpretation:
-      UILocalNotificationDateInterpretation.absoluteTime,
-    );
-  }
-
-  Future<void> cancel(int id) async {
-    if (!_initialized) await init();
-    await _plugin.cancel(id);
   }
 
   Future<void> cancelAll() async {
-    if (!_initialized) await init();
     await _plugin.cancelAll();
   }
 
-  bool scheduledIsPast(tz.TZDateTime now, DateTime time) {
-    final todayTarget = tz.TZDateTime(
-      tz.local,
-      now.year,
-      now.month,
-      now.day,
-      time.hour,
-      time.minute,
-    );
-    return todayTarget.isBefore(now);
+  Future<void> cancel(int id) async {
+    await _plugin.cancel(id);
   }
 }
-

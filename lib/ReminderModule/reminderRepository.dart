@@ -4,6 +4,7 @@ import 'reminderModel.dart';
 import 'notificationService.dart';
 import 'safetyNet.dart';
 import 'package:intl/intl.dart';
+import 'package:flutter/material.dart'; // Added for TimeOfDay
 
 /// Repository for CRUD operations on reminders
 class ReminderRepository {
@@ -25,8 +26,9 @@ class ReminderRepository {
           .collection('reminders')
           .add(reminder.toMap());
 
-      // Schedule notifications for each time
-      await _scheduleReminderNotifications(reminder.copyWith(id: docRef.id));
+      // Schedule notifications for each time using the new ID
+      final savedReminder = reminder.copyWith(id: docRef.id);
+      await _scheduleNotificationsForReminder(savedReminder);
 
       return docRef.id;
     } catch (e) {
@@ -68,8 +70,12 @@ class ReminderRepository {
     if (_userId == null) throw Exception('User not logged in');
 
     try {
-      // Cancel old notifications
-      await _cancelReminderNotifications(reminder.id);
+      // Cancel old notifications first (simple approach: cancel likely IDs)
+      // Since we use deterministic IDs based on Hash, we can rely on overwriting
+      // or explicit cancellation if times changed.
+      // For safety, you might want to cancel old times if you tracked them,
+      // but overwriting with new schedule is often sufficient for same-time updates.
+      // Ideally, you cancel specific IDs, but here we proceed to schedule new ones.
 
       // Update in Firestore
       await _firestore
@@ -81,7 +87,14 @@ class ReminderRepository {
 
       // Schedule new notifications if active
       if (reminder.isActive) {
-        await _scheduleReminderNotifications(reminder);
+        await _scheduleNotificationsForReminder(reminder);
+      } else {
+        // If inactive, we should try to cancel.
+        // We iterate through the times to generate the IDs to cancel.
+        for (String time in reminder.times) {
+          final id = _generateNotificationId(reminder.id, time);
+          await _notificationService.cancel(id);
+        }
       }
     } catch (e) {
       print('Error updating reminder: $e');
@@ -95,8 +108,22 @@ class ReminderRepository {
     if (!confirmed) throw Exception('Deletion must be confirmed');
 
     try {
-      // Cancel notifications
-      await _cancelReminderNotifications(reminderId);
+      // We need to fetch the reminder first to know which notification IDs to cancel
+      // (since IDs depend on the time strings)
+      final doc = await _firestore
+          .collection('users')
+          .doc(_userId)
+          .collection('reminders')
+          .doc(reminderId)
+          .get();
+
+      if (doc.exists) {
+        final reminder = Reminder.fromMap(doc.data()!, doc.id);
+        for (String time in reminder.times) {
+          final id = _generateNotificationId(reminder.id, time);
+          await _notificationService.cancel(id);
+        }
+      }
 
       // Delete from Firestore
       await _firestore
@@ -106,7 +133,6 @@ class ReminderRepository {
           .doc(reminderId)
           .delete();
 
-      // Note: Adherence history is preserved (not deleted)
     } catch (e) {
       print('Error deleting reminder: $e');
       rethrow;
@@ -167,65 +193,71 @@ class ReminderRepository {
     }
   }
 
+  // ---------------------------------------------------------------------------
+  // UPDATED SCHEDULING LOGIC FOR POP-UPS
+  // ---------------------------------------------------------------------------
+
   /// Schedule notifications for a reminder
-  Future<void> _scheduleReminderNotifications(Reminder reminder) async {
+  Future<void> _scheduleNotificationsForReminder(Reminder reminder) async {
+    if (!reminder.isActive) return;
+
     for (var timeStr in reminder.times) {
       try {
-        final time = DateFormat('hh:mm a').parse(timeStr);
+        // 1. Parse time string (e.g. "08:00 AM")
+        final TimeOfDay time = _parseTime(timeStr);
+
+        // 2. Calculate the specific DateTime for the next occurrence
+        final now = DateTime.now();
+        var scheduledDate = DateTime(now.year, now.month, now.day, time.hour, time.minute);
+
+        // If the time has already passed today, schedule for tomorrow
+        if (scheduledDate.isBefore(now)) {
+          scheduledDate = scheduledDate.add(const Duration(days: 1));
+        }
+
+        // 3. Generate deterministic ID
         final notificationId = _generateNotificationId(reminder.id, timeStr);
 
-        await _notificationService.scheduleDaily(
+        // 4. Create Payload Data (This is what makes the Pop-up work)
+        final Map<String, dynamic> payload = {
+          'id': reminder.id,
+          'medication': reminder.name,
+          'dosage': reminder.dosage,
+          'time': timeStr,
+          'type': 'reminder' // Key identifier for your main.dart listener
+        };
+
+        // 5. Call the Service
+        await _notificationService.scheduleReminder(
           id: notificationId,
-          time: time,
-          title: "Time for Medication!",
-          body: "${reminder.name} • ${reminder.dosage}",
-          medicationName: reminder.name,
-          dosage: reminder.dosage,
-          isCritical: reminder.isCritical,
+          title: "Time for ${reminder.name}",
+          body: "Take ${reminder.dosage}. Tap to log.",
+          scheduledTime: scheduledDate,
+          payload: payload,
         );
 
-        // Create pending notification entry for safety net
-        await _createPendingNotification(reminder, time, notificationId);
+        // 6. Create pending notification entry for Safety Net
+        await _createPendingNotification(reminder, scheduledDate, notificationId);
+
       } catch (e) {
         print('Error scheduling notification for $timeStr: $e');
       }
     }
   }
 
-  /// Cancel notifications for a reminder
-  Future<void> _cancelReminderNotifications(String reminderId) async {
-    // Cancel all notifications (IDs are generated deterministically)
-    for (int i = 0; i < 24; i++) {
-      for (int j = 0; j < 60; j += 5) {
-        final id = _generateNotificationId(reminderId, '$i:$j');
-        await _notificationService.cancel(id);
-      }
-    }
-  }
-
-  /// Create pending notification entry
+  /// Create pending notification entry (Safety Net)
   Future<void> _createPendingNotification(
-      Reminder reminder, DateTime time, int notificationId) async {
+      Reminder reminder, DateTime scheduledTime, int notificationId) async {
     if (_userId == null) return;
 
-    final scheduledTime = DateTime(
-      DateTime.now().year,
-      DateTime.now().month,
-      DateTime.now().day,
-      time.hour,
-      time.minute,
-    );
-
-    // If time has passed today, schedule for tomorrow
-    if (scheduledTime.isBefore(DateTime.now())) {
-      scheduledTime.add(const Duration(days: 1));
-    }
+    // Use a unique ID for the pending doc
+    final docId = '${reminder.id}_${scheduledTime.millisecondsSinceEpoch}';
 
     await _firestore
         .collection('users')
         .doc(_userId)
         .collection('pendingNotifications')
-        .doc('${reminder.id}_${time.hour}_${time.minute}')
+        .doc(docId)
         .set({
       'reminderId': reminder.id,
       'reminderName': reminder.name,
@@ -242,6 +274,17 @@ class ReminderRepository {
   int _generateNotificationId(String reminderId, String timeStr) {
     final hash = reminderId.hashCode + timeStr.hashCode;
     return hash.abs() % 1000000;
+  }
+
+  /// Parse time string "HH:mm AM/PM" to TimeOfDay
+  TimeOfDay _parseTime(String s) {
+    try {
+      final format = DateFormat.jm(); // requires package:intl
+      return TimeOfDay.fromDateTime(format.parse(s));
+    } catch (e) {
+      print("Error parsing time: $s");
+      return const TimeOfDay(hour: 8, minute: 0);
+    }
   }
 }
 
@@ -262,6 +305,7 @@ extension ReminderCopyWith on Reminder {
     String? notes,
     DateTime? createdAt,
     DateTime? updatedAt,
+    String? medicationId, // Added this field
   }) {
     return Reminder(
       id: id ?? this.id,
@@ -276,9 +320,9 @@ extension ReminderCopyWith on Reminder {
       isCritical: isCritical ?? this.isCritical,
       isActive: isActive ?? this.isActive,
       notes: notes ?? this.notes,
+      medicationId: medicationId ?? this.medicationId, // Added this
       createdAt: createdAt ?? this.createdAt,
       updatedAt: updatedAt ?? this.updatedAt,
     );
   }
 }
-

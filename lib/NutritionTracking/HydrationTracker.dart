@@ -5,6 +5,7 @@ import 'package:firebase_auth/firebase_auth.dart';
 import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:intl/intl.dart';
 import 'package:care_companion/services/app_localizations.dart';
+import '../ReminderModule/hydrationReminderService.dart';
 
 class HydrationTrackerPage extends StatefulWidget {
   const HydrationTrackerPage({super.key});
@@ -23,6 +24,7 @@ class _HydrationTrackerPageState extends State<HydrationTrackerPage> {
 
   final FirebaseAuth _auth = FirebaseAuth.instance;
   final FirebaseFirestore _firestore = FirebaseFirestore.instance;
+  final HydrationReminderService _hydrationService = HydrationReminderService();
 
   @override
   void initState() {
@@ -115,6 +117,8 @@ class _HydrationTrackerPageState extends State<HydrationTrackerPage> {
         }
       }
 
+      await _hydrationService.updateReminder(currentIntake, dailyGoal);
+
     } catch (e) {
       print('Error loading hydration data: $e');
     }
@@ -156,6 +160,8 @@ class _HydrationTrackerPageState extends State<HydrationTrackerPage> {
           .set(hydrationData, SetOptions(merge: true));
 
       print("Hydration saved to Firebase: $currentIntake ml");
+
+      await _hydrationService.updateReminder(currentIntake, dailyGoal);
 
       // Check for permanent badges
       await _checkForPermanentBadgeUnlocks(user.uid);
