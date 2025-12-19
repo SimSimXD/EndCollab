@@ -3,6 +3,7 @@ import 'package:firebase_auth/firebase_auth.dart';
 import 'package:flutter/material.dart';
 import 'package:url_launcher/url_launcher.dart';
 import 'SOSLiveMapScreen.dart';
+import '../services/app_localizations.dart';
 
 class NotificationsScreen extends StatefulWidget {
   const NotificationsScreen({super.key});
@@ -33,7 +34,7 @@ class _NotificationsScreenState extends State<NotificationsScreen> {
     return Scaffold(
       backgroundColor: Colors.white,
       appBar: AppBar(
-        title: const Text('Notifications'),
+        title: Text(AppLocalizations.of(context)!.translate('notifications_title')),
         backgroundColor: primaryColor,
         foregroundColor: Colors.white,
       ),
@@ -59,7 +60,7 @@ class _NotificationsScreenState extends State<NotificationsScreen> {
                       size: 80, color: Colors.grey[400]),
                   const SizedBox(height: 16),
                   Text(
-                    'No notifications yet',
+                    AppLocalizations.of(context)!.translate('no_notifications'),
                     style: TextStyle(
                       fontSize: 18,
                       fontWeight: FontWeight.bold,
@@ -68,7 +69,7 @@ class _NotificationsScreenState extends State<NotificationsScreen> {
                   ),
                   const SizedBox(height: 8),
                   Text(
-                    'New alerts will appear here',
+                    AppLocalizations.of(context)!.translate('new_alerts_msg'),
                     style: TextStyle(color: Colors.grey[500]),
                   ),
                 ],
@@ -98,7 +99,9 @@ class _NotificationsScreenState extends State<NotificationsScreen> {
               final isSOSInactive = type == 'sos_alert' && sosStatus == 'inactive';
               
               // Update title for inactive SOS alerts
-              final displayTitle = isSOSInactive ? '$title (Resolved)' : title;
+              final displayTitle = isSOSInactive 
+                  ? '$title (${AppLocalizations.of(context)!.translate('resolved')})' 
+                  : title;
 
               return InkWell(
                 onTap: () => _markAsRead(doc.id),
@@ -145,7 +148,7 @@ class _NotificationsScreenState extends State<NotificationsScreen> {
                             padding: const EdgeInsets.only(top: 4, bottom: 6),
                             child: Text(
                               isSOSInactive 
-                                  ? 'This emergency has been resolved. The SOS alert is no longer active.'
+                                  ? AppLocalizations.of(context)!.translate('sos_resolved_msg')
                                   : body,
                               style: TextStyle(
                                 color: isSOSInactive ? Colors.grey[600] : null,
@@ -174,7 +177,7 @@ class _NotificationsScreenState extends State<NotificationsScreen> {
                                 ),
                                 const SizedBox(width: 4),
                                 Text(
-                                  'Status: ${_getSOSStatusText(data['sosData'])}',
+                                  '${AppLocalizations.of(context)!.translate('status_format').replaceAll('{status}', '')}${_getSOSStatusText(data['sosData'], context)}',
                                   style: TextStyle(
                                     fontSize: 12,
                                     fontWeight: FontWeight.w500,
@@ -215,7 +218,8 @@ class _NotificationsScreenState extends State<NotificationsScreen> {
                                               ),
                                               const SizedBox(width: 4),
                                               Text(
-                                                'Location updated: ${_formatTimeAgo(locationUpdatedAt)}',
+                                                AppLocalizations.of(context)!.translate('location_updated_ago')
+                                                    .replaceAll('{timeAgo}', _formatTimeAgo(locationUpdatedAt, context)),
                                                 style: TextStyle(
                                                   fontSize: 11,
                                                   color: Colors.green[700],
@@ -236,7 +240,7 @@ class _NotificationsScreenState extends State<NotificationsScreen> {
                                               if (location is Map<String, dynamic>) {
                                                 _openLocation(location);
                                               } else {
-                                                _showError('Invalid location format');
+                                                _showError(AppLocalizations.of(context)!.translate('error_invalid_coordinates'));
                                               }
                                             },
                                             icon: Icon(
@@ -250,8 +254,8 @@ class _NotificationsScreenState extends State<NotificationsScreen> {
                                             ),
                                             label: Text(
                                               isInactive 
-                                                  ? 'Open last known in Maps' 
-                                                  : 'Open in Maps',
+                                                  ? AppLocalizations.of(context)!.translate('open_last_known_maps')
+                                                  : AppLocalizations.of(context)!.translate('open_in_maps'),
                                             ),
                                           ),
                                           if (sosData?['sosId'] != null)
@@ -279,8 +283,8 @@ class _NotificationsScreenState extends State<NotificationsScreen> {
                                               ),
                                               label: Text(
                                                 isInactive 
-                                                    ? 'Live map (last known)' 
-                                                    : 'Live map',
+                                                    ? AppLocalizations.of(context)!.translate('live_map_last_known')
+                                                    : AppLocalizations.of(context)!.translate('live_map'),
                                               ),
                                             ),
                                         ],
@@ -357,7 +361,9 @@ class _NotificationsScreenState extends State<NotificationsScreen> {
           ),
           const SizedBox(width: 4),
           Text(
-            isActive ? 'ACTIVE' : 'INACTIVE',
+            isActive 
+                ? AppLocalizations.of(context)!.translate('sos_status_active')
+                : AppLocalizations.of(context)!.translate('sos_status_inactive'),
             style: TextStyle(
               fontSize: 10,
               fontWeight: FontWeight.bold,
@@ -370,15 +376,15 @@ class _NotificationsScreenState extends State<NotificationsScreen> {
     );
   }
 
-  String _getSOSStatusText(Map<String, dynamic> sosData) {
+  String _getSOSStatusText(Map<String, dynamic> sosData, BuildContext context) {
     final status = sosData['status'] as String? ?? 'unknown';
     switch (status) {
       case 'active':
-        return 'Active Emergency';
+        return AppLocalizations.of(context)!.translate('active_emergency');
       case 'inactive':
-        return 'Resolved';
+        return AppLocalizations.of(context)!.translate('resolved');
       default:
-        return 'Unknown';
+        return AppLocalizations.of(context)!.translate('unknown');
     }
   }
 
@@ -400,7 +406,7 @@ class _NotificationsScreenState extends State<NotificationsScreen> {
         '${dateTime.minute.toString().padLeft(2, '0')}';
   }
 
-  String _formatTimeAgo(dynamic timestamp) {
+  String _formatTimeAgo(dynamic timestamp, BuildContext context) {
     try {
       DateTime updateTime;
       if (timestamp is Timestamp) {
@@ -408,23 +414,24 @@ class _NotificationsScreenState extends State<NotificationsScreen> {
       } else if (timestamp is String) {
         updateTime = DateTime.parse(timestamp);
       } else {
-        return 'recently';
+        return AppLocalizations.of(context)!.translate('recently');
       }
       
       final now = DateTime.now();
       final difference = now.difference(updateTime);
+      final suffix = AppLocalizations.of(context)!.translate('ago_suffix');
       
       if (difference.inSeconds < 60) {
-        return '${difference.inSeconds}s ago';
+        return '${difference.inSeconds}${AppLocalizations.of(context)!.translate('seconds_short')} $suffix';
       } else if (difference.inMinutes < 60) {
-        return '${difference.inMinutes}m ago';
+        return '${difference.inMinutes}${AppLocalizations.of(context)!.translate('minutes_short')} $suffix';
       } else if (difference.inHours < 24) {
-        return '${difference.inHours}h ago';
+        return '${difference.inHours}${AppLocalizations.of(context)!.translate('hours_short')} $suffix';
       } else {
-        return '${difference.inDays}d ago';
+        return '${difference.inDays}${AppLocalizations.of(context)!.translate('days_short')} $suffix';
       }
     } catch (e) {
-      return 'recently';
+      return AppLocalizations.of(context)!.translate('recently');
     }
   }
 
@@ -466,7 +473,7 @@ class _NotificationsScreenState extends State<NotificationsScreen> {
       
       if (lat == null || lng == null) {
         print('Location data is missing');
-        _showError('Location data is missing');
+        _showError(AppLocalizations.of(context)!.translate('error_location_missing'));
         return;
       }
       
@@ -478,7 +485,7 @@ class _NotificationsScreenState extends State<NotificationsScreen> {
       
       if (latitude == null || longitude == null) {
         print('Invalid location coordinates');
-        _showError('Invalid location coordinates');
+        _showError(AppLocalizations.of(context)!.translate('error_invalid_coordinates'));
         return;
       }
       
@@ -536,7 +543,7 @@ class _NotificationsScreenState extends State<NotificationsScreen> {
       
       if (!launched) {
         print('All URL formats failed');
-        _showError('Unable to open maps. Please install Google Maps or another maps app.');
+        _showError(AppLocalizations.of(context)!.translate('error_open_maps'));
       }
     } catch (e, stackTrace) {
       print('Error opening location: $e');

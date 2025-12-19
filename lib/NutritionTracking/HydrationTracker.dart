@@ -4,6 +4,7 @@ import 'package:flutter/material.dart';
 import 'package:firebase_auth/firebase_auth.dart';
 import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:intl/intl.dart';
+import 'package:care_companion/services/app_localizations.dart';
 
 class HydrationTrackerPage extends StatefulWidget {
   const HydrationTrackerPage({super.key});
@@ -46,9 +47,11 @@ class _HydrationTrackerPageState extends State<HydrationTrackerPage> {
       // Get user's daily goal
       final userDoc = await _firestore.collection('users').doc(user.uid).get();
       if (userDoc.exists && userDoc.data()!.containsKey('dailyWaterGoal')) {
-        setState(() {
-          dailyGoal = userDoc.data()!['dailyWaterGoal'] as int;
-        });
+        if (mounted) {
+          setState(() {
+            dailyGoal = userDoc.data()!['dailyWaterGoal'] as int;
+          });
+        }
       }
 
       // Check if user has used custom amount before
@@ -60,9 +63,11 @@ class _HydrationTrackerPageState extends State<HydrationTrackerPage> {
           .get();
 
       if (customUsageDoc.exists) {
-        setState(() {
-          _hasUsedCustomAmount = customUsageDoc.data()!['usedCustom'] as bool? ?? false;
-        });
+        if (mounted) {
+          setState(() {
+            _hasUsedCustomAmount = customUsageDoc.data()!['usedCustom'] as bool? ?? false;
+          });
+        }
       }
 
       // Get today's hydration log
@@ -86,10 +91,12 @@ class _HydrationTrackerPageState extends State<HydrationTrackerPage> {
           // Reset for new day
           await _resetHydrationForNewDay();
         } else {
-          setState(() {
-            currentIntake = data['intake'] as int;
-            _showCelebration = data['goalReached'] as bool? ?? false;
-          });
+          if (mounted) {
+            setState(() {
+              currentIntake = data['intake'] as int;
+              _showCelebration = data['goalReached'] as bool? ?? false;
+            });
+          }
           print("Loaded hydration data: $currentIntake ml");
         }
       } else {
@@ -101,9 +108,11 @@ class _HydrationTrackerPageState extends State<HydrationTrackerPage> {
       // Calculate streak
       if (user != null) {
         final streak = await _calculateStreak(user.uid);
-        setState(() {
-          _hydrationStreak = streak;
-        });
+        if (mounted) {
+          setState(() {
+            _hydrationStreak = streak;
+          });
+        }
       }
 
     } catch (e) {
@@ -200,9 +209,11 @@ class _HydrationTrackerPageState extends State<HydrationTrackerPage> {
         'lastUsed': FieldValue.serverTimestamp(),
       }, SetOptions(merge: true));
 
-      setState(() {
-        _hasUsedCustomAmount = true;
-      });
+      if (mounted) {
+        setState(() {
+          _hasUsedCustomAmount = true;
+        });
+      }
 
       print("Custom amount marked as used");
 
@@ -366,7 +377,7 @@ class _HydrationTrackerPageState extends State<HydrationTrackerPage> {
                 mainAxisSize: MainAxisSize.min,
                 children: [
                   Text(
-                    "🌟 Permanent Badge!",
+                    "🌟 ${AppLocalizations.of(context)!.translate('badge_earned')} 🌟",
                     style: TextStyle(
                       fontWeight: FontWeight.bold,
                       color: Colors.amber,
@@ -388,7 +399,7 @@ class _HydrationTrackerPageState extends State<HydrationTrackerPage> {
                   ),
                   SizedBox(height: 2),
                   Text(
-                    "This badge is yours forever!",
+                    AppLocalizations.of(context)!.translate('badge_forever'),
                     style: TextStyle(
                       color: Colors.white.withOpacity(0.8),
                       fontSize: 9,
@@ -408,7 +419,7 @@ class _HydrationTrackerPageState extends State<HydrationTrackerPage> {
         ),
         duration: Duration(seconds: 4),
         action: SnackBarAction(
-          label: "View",
+          label: AppLocalizations.of(context)!.translate('view'),
           textColor: Colors.white,
           onPressed: () {
             Navigator.push(
@@ -425,10 +436,12 @@ class _HydrationTrackerPageState extends State<HydrationTrackerPage> {
 
   // Reset hydration for new day
   Future<void> _resetHydrationForNewDay() async {
-    setState(() {
-      currentIntake = 0;
-      _showCelebration = false;
-    });
+    if (mounted) {
+      setState(() {
+        currentIntake = 0;
+        _showCelebration = false;
+      });
+    }
 
     await _saveHydrationToFirebase();
     print("Hydration reset for new day");
@@ -454,9 +467,11 @@ class _HydrationTrackerPageState extends State<HydrationTrackerPage> {
     await _saveHydrationToFirebase(goalReached: reachedGoal);
 
     if (reachedGoal) {
-      setState(() {
-        _showCelebration = true;
-      });
+      if (mounted) {
+        setState(() {
+          _showCelebration = true;
+        });
+      }
 
       // Auto-hide celebration after 5 seconds
       Future.delayed(Duration(seconds: 5), () {
@@ -472,8 +487,8 @@ class _HydrationTrackerPageState extends State<HydrationTrackerPage> {
     ScaffoldMessenger.of(context).showSnackBar(
       SnackBar(
         content: Text(
-          "✅ Added ${amount}ml water",
-          style: TextStyle(fontSize: 14),
+          "✅ ${AppLocalizations.of(context)!.translate('added_water')} ${amount}ml",
+          style: TextStyle(fontSize: 16),
         ),
         backgroundColor: Colors.green,
         behavior: SnackBarBehavior.floating,
@@ -536,7 +551,7 @@ class _HydrationTrackerPageState extends State<HydrationTrackerPage> {
                             ),
                             Spacer(),
                             Text(
-                              "Hydration Tracker",
+                              AppLocalizations.of(context)!.translate('hydration_tracker'),
                               style: TextStyle(
                                 color: Colors.white,
                                 fontSize: 19,
@@ -617,7 +632,7 @@ class _HydrationTrackerPageState extends State<HydrationTrackerPage> {
                               child: _buildStatCard(
                                 icon: Icons.water_drop_rounded,
                                 count: "${(currentIntake / glassSize).round()}",
-                                label: "Glasses Today",
+                                label: AppLocalizations.of(context)!.translate('glasses_today'),
                                 color: Colors.white,
                               ),
                             ),
@@ -626,7 +641,7 @@ class _HydrationTrackerPageState extends State<HydrationTrackerPage> {
                               child: _buildStatCard(
                                 icon: goalReached ? Icons.celebration_rounded : Icons.flag_rounded,
                                 count: goalReached ? "🎉" : "$glassesLeft",
-                                label: goalReached ? "Goal Achieved!" : "Glasses Left",
+                                label: goalReached ? AppLocalizations.of(context)!.translate('goal_achieved') : AppLocalizations.of(context)!.translate('glasses_left'),
                                 color: Colors.white,
                               ),
                             ),
@@ -714,7 +729,7 @@ class _HydrationTrackerPageState extends State<HydrationTrackerPage> {
                                             Icon(Icons.check_circle_rounded, color: Colors.green, size: 16),
                                           SizedBox(width: goalReached ? 5 : 0),
                                           Text(
-                                            goalReached ? "Goal Completed! 🎉" : "${(progress * 100).toStringAsFixed(1)}% Complete",
+                                            goalReached ? "${AppLocalizations.of(context)!.translate('goal_completed')} 🎉" : "${(progress * 100).toStringAsFixed(1)}% ${AppLocalizations.of(context)!.translate('complete')}",
                                             style: TextStyle(
                                               color: goalReached ? Colors.green : Color(0xFF2E96B2),
                                               fontWeight: FontWeight.w600,
@@ -753,7 +768,7 @@ class _HydrationTrackerPageState extends State<HydrationTrackerPage> {
                                       crossAxisAlignment: CrossAxisAlignment.start,
                                       children: [
                                         Text(
-                                          goalReached ? "Congratulations!" : "Goal Progress",
+                                          goalReached ? AppLocalizations.of(context)!.translate('congratulations') : AppLocalizations.of(context)!.translate('goal_progress'),
                                           style: TextStyle(
                                             fontWeight: FontWeight.bold,
                                             color: goalReached ? Colors.green.shade800 : Colors.amber.shade800,
@@ -763,8 +778,8 @@ class _HydrationTrackerPageState extends State<HydrationTrackerPage> {
                                         SizedBox(height: 2),
                                         Text(
                                           goalReached
-                                              ? "You've reached your hydration goal! 💪"
-                                              : "Only $glassesLeft glass${glassesLeft == 1 ? '' : 'es'} left to reach your goal!",
+                                              ? "${AppLocalizations.of(context)!.translate('goal_crushed')} 💪"
+                                              : "$glassesLeft ${AppLocalizations.of(context)!.translate('glasses_left_msg')}",
                                           style: TextStyle(
                                             color: goalReached ? Colors.green.shade800 : Colors.amber.shade800,
                                             fontSize: 12,

@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import '../AccountManagement/login.dart';
 import '../AccountManagement/signup.dart';
+import '../services/app_localizations.dart';
 
 class StartPage extends StatelessWidget {
   const StartPage({super.key});
@@ -23,8 +24,8 @@ class StartPage extends StatelessWidget {
                 height: 202,
               ),
 
-              const Text(
-                  "Hello",
+              Text(
+                  AppLocalizations.of(context)!.translate('hello'),
                   textAlign: TextAlign.center,
                   style: TextStyle(
                     fontSize: 48,
@@ -32,8 +33,8 @@ class StartPage extends StatelessWidget {
                   ),
               ),
 
-              const Text(
-                "Welcome to CareCompanion,where \nwe manage your health",
+              Text(
+                AppLocalizations.of(context)!.translate('welcome_msg'),
                 textAlign: TextAlign.center,
                 style: TextStyle(
                   fontSize: 18,
@@ -66,8 +67,8 @@ class StartPage extends StatelessWidget {
                       MaterialPageRoute(builder: (_) => LoginPage()),
                     );
                   },
-                  child: const Text(
-                    "Login",
+                  child: Text(
+                    AppLocalizations.of(context)!.translate('login'),
                     style: TextStyle(
                       color: Colors.white,
                       fontSize: 20,
@@ -104,8 +105,8 @@ class StartPage extends StatelessWidget {
                        MaterialPageRoute(builder: (_) => SignUpPage()),
                      );
                   },
-                  child: const Text(
-                    "Sign Up",
+                  child: Text(
+                    AppLocalizations.of(context)!.translate('signup'),
                     style: TextStyle(
                       color: Color(0xFF2E96B2),
                       fontSize: 20,

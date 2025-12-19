@@ -4,6 +4,7 @@ import 'package:flutter/material.dart';
 import 'package:firebase_auth/firebase_auth.dart';
 import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:url_launcher/url_launcher.dart';
+import '../services/app_localizations.dart';
 
 // In Invitation.dart
 class InvitationScreen extends StatefulWidget {
@@ -281,7 +282,7 @@ class _InvitationScreenState extends State<InvitationScreen> {
     }
 
     if (_currentUserId == null) {
-      _showError('No user logged in. Please log in again.');
+      _showError(AppLocalizations.of(context)!.translate('login_required'));
       return;
     }
 
@@ -296,10 +297,11 @@ class _InvitationScreenState extends State<InvitationScreen> {
       String? existingConnectionType = await _checkExistingConnectionByEmailOrPhone(targetEmail, fullPhoneNumber);
       if (existingConnectionType != null) {
         String connectionType = existingConnectionType == 'elderly' 
-            ? 'elderly' 
-            : 'caregiver';
-        _showError('This user is already connected to you as a $connectionType. '
-            'Cannot add the same user as both elderly and caregiver.');
+            ? AppLocalizations.of(context)!.translate('elderly_role')
+            : AppLocalizations.of(context)!.translate('caregiver_role');
+        _showError(AppLocalizations.of(context)!.translate('already_connected_error')
+            .replaceAll('{name}', 'this user') // 'this user' could also be localized if strictly needed
+            .replaceAll('{type}', connectionType));
         setState(() => _isLoading = false);
         return;
       }
@@ -346,7 +348,7 @@ class _InvitationScreenState extends State<InvitationScreen> {
       _showSuccessDialog(invitationCode);
     } catch (e) {
       print("Error sending invitation: $e");
-      _showError('Failed to send invitation. Please try again.');
+      _showError(AppLocalizations.of(context)!.translate('send_invitation_failed'));
     } finally {
       if (mounted) setState(() => _isLoading = false);
     }
@@ -354,10 +356,13 @@ class _InvitationScreenState extends State<InvitationScreen> {
 
   Future<void> _sendWhatsAppInvitation(String phone, String invitationCode) async {
     try {
-      String message =
-          "Hello! You have been invited to join CareCompanion as a ${widget.targetUserType}. "
-          "Install the app and use invitation code: $invitationCode to connect with your family.\n\n"
-          "Invitation Code: $invitationCode";
+      final String role = widget.targetUserType == 'elderly'
+          ? AppLocalizations.of(context)!.translate('elderly_role')
+          : AppLocalizations.of(context)!.translate('caregiver_role');
+      
+      String message = AppLocalizations.of(context)!.translate('whatsapp_invite_msg')
+          .replaceAll('{role}', role)
+          .replaceAll('{code}', invitationCode);
 
       // Remove + from phone number for wa.me
       final formattedPhone = phone.replaceAll('+', '');
@@ -380,7 +385,7 @@ class _InvitationScreenState extends State<InvitationScreen> {
       }
     } catch (e) {
       print("WhatsApp launch error: $e");
-      _showError("Failed to open WhatsApp. Please check the phone number.");
+      _showError(AppLocalizations.of(context)!.translate('whatsapp_error'));
     }
   }
 
@@ -395,7 +400,7 @@ class _InvitationScreenState extends State<InvitationScreen> {
             Icon(Icons.check_circle, color: Colors.green, size: 28),
             SizedBox(width: 12),
             Text(
-              "Invitation Sent!",
+              AppLocalizations.of(context)!.translate('invitation_sent_title'),
               style: TextStyle(
                 fontWeight: FontWeight.bold,
                 fontSize: 20,
@@ -408,7 +413,7 @@ class _InvitationScreenState extends State<InvitationScreen> {
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
             Text(
-              "Your invitation has been sent successfully to ${_nameController.text}.",
+              AppLocalizations.of(context)!.translate('invitation_sent_msg').replaceAll('{name}', _nameController.text),
               style: TextStyle(fontSize: 16),
             ),
             SizedBox(height: 12),
@@ -422,7 +427,7 @@ class _InvitationScreenState extends State<InvitationScreen> {
               child: Column(
                 children: [
                   Text(
-                    "Invitation Code",
+                    AppLocalizations.of(context)!.translate('invitation_code_label'),
                     style: TextStyle(
                       fontWeight: FontWeight.bold,
                       color: primaryColor,
@@ -440,7 +445,7 @@ class _InvitationScreenState extends State<InvitationScreen> {
                   ),
                   SizedBox(height: 4),
                   Text(
-                    "Share this code with the recipient",
+                    AppLocalizations.of(context)!.translate('share_code_msg'),
                     style: TextStyle(
                       fontSize: 12,
                       color: Colors.grey[600],
@@ -451,7 +456,7 @@ class _InvitationScreenState extends State<InvitationScreen> {
             ),
             SizedBox(height: 12),
             Text(
-              "They will receive the invitation through WhatsApp or any messaging app you select.",
+              AppLocalizations.of(context)!.translate('invitation_delivery_msg'),
               style: TextStyle(fontSize: 14, color: Colors.grey[600]),
             ),
           ],
@@ -459,7 +464,7 @@ class _InvitationScreenState extends State<InvitationScreen> {
         actions: [
           TextButton(
             onPressed: () => Navigator.pop(context),
-            child: Text("OK", style: TextStyle(color: primaryColor, fontWeight: FontWeight.bold)),
+            child: Text(AppLocalizations.of(context)!.translate('ok'), style: TextStyle(color: primaryColor, fontWeight: FontWeight.bold)),
           ),
         ],
       ),
@@ -500,10 +505,12 @@ class _InvitationScreenState extends State<InvitationScreen> {
   @override
   Widget build(BuildContext context) {
     final isElderly = widget.targetUserType == 'elderly';
-    final title = isElderly ? 'Invite Elderly' : 'Invite Caregiver';
+    final title = isElderly 
+        ? AppLocalizations.of(context)!.translate('invite_elderly_title')
+        : AppLocalizations.of(context)!.translate('invite_caregiver_title');
     final description = isElderly
-        ? 'Send invitation to elderly family member'
-        : 'Invite caregiver to help manage elderly health';
+        ? AppLocalizations.of(context)!.translate('invite_elderly_desc')
+        : AppLocalizations.of(context)!.translate('invite_caregiver_desc');
 
     return Scaffold(
       backgroundColor: Colors.white,
@@ -511,83 +518,86 @@ class _InvitationScreenState extends State<InvitationScreen> {
         children: [
           // Header with background color
           Container(
-            height: 200,
             color: primaryColor,
-            padding: const EdgeInsets.only(top: 40, left: 20, right: 20),
-            child: Column(
-              children: [
-                // Back button and title row
-                Row(
+            child: SafeArea(
+              bottom: false,
+              child: Padding(
+                padding: const EdgeInsets.fromLTRB(20, 10, 20, 20),
+                child: Column(
                   children: [
-                    GestureDetector(
-                      onTap: () => Navigator.pop(context),
+                    // Back button and title row
+                    Row(
+                      children: [
+                        GestureDetector(
+                          onTap: () => Navigator.pop(context),
+                          child: Container(
+                            width: 44,
+                            height: 44,
+                            decoration: BoxDecoration(
+                              color: Colors.white,
+                              borderRadius: BorderRadius.circular(10),
+                            ),
+                            child: Center(
+                              child: Icon(Icons.arrow_back, color: primaryColor),
+                            ),
+                          ),
+                        ),
+                        SizedBox(width: 16),
+                        Expanded(
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              SizedBox(height: 6),
+                              Text(
+                                title,
+                                style: TextStyle(
+                                  color: Colors.white,
+                                  fontSize: 20,
+                                  fontWeight: FontWeight.bold,
+                                ),
+                              ),
+                              SizedBox(height: 8),
+                              Text(
+                                description,
+                                style: TextStyle(
+                                  color: Colors.white70,
+                                  fontSize: 13,
+                                ),
+                              ),
+                            ],
+                          ),
+                        ),
+                      ],
+                    ),
+                    // Icon in the header
+                    SizedBox(height: 16),
+                    Center(
                       child: Container(
-                        width: 44,
-                        height: 44,
+                        width: 76,
+                        height: 76,
                         decoration: BoxDecoration(
                           color: Colors.white,
-                          borderRadius: BorderRadius.circular(10),
+                          shape: BoxShape.circle,
+                          boxShadow: [
+                            BoxShadow(
+                                color: Colors.black.withOpacity(0.12),
+                                blurRadius: 8,
+                                offset: Offset(0, 4)
+                            ),
+                          ],
                         ),
                         child: Center(
-                          child: Icon(Icons.arrow_back, color: primaryColor),
+                          child: Icon(
+                            isElderly ? Icons.elderly : Icons.health_and_safety,
+                            size: 36,
+                            color: primaryColor,
+                          ),
                         ),
-                      ),
-                    ),
-                    SizedBox(width: 16),
-                    Expanded(
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [
-                          SizedBox(height: 6),
-                          Text(
-                            title,
-                            style: TextStyle(
-                              color: Colors.white,
-                              fontSize: 20,
-                              fontWeight: FontWeight.bold,
-                            ),
-                          ),
-                          SizedBox(height: 8),
-                          Text(
-                            description,
-                            style: TextStyle(
-                              color: Colors.white70,
-                              fontSize: 13,
-                            ),
-                          ),
-                        ],
                       ),
                     ),
                   ],
                 ),
-                // Icon in the header
-                Expanded(
-                  child: Center(
-                    child: Container(
-                      width: 76,
-                      height: 76,
-                      decoration: BoxDecoration(
-                        color: Colors.white,
-                        shape: BoxShape.circle,
-                        boxShadow: [
-                          BoxShadow(
-                              color: Colors.black.withOpacity(0.12),
-                              blurRadius: 8,
-                              offset: Offset(0, 4)
-                          ),
-                        ],
-                      ),
-                      child: Center(
-                        child: Icon(
-                          isElderly ? Icons.elderly : Icons.health_and_safety,
-                          size: 36,
-                          color: primaryColor,
-                        ),
-                      ),
-                    ),
-                  ),
-                ),
-              ],
+              ),
             ),
           ),
           // Form content
@@ -640,7 +650,9 @@ class _InvitationScreenState extends State<InvitationScreen> {
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
         Text(
-          '${widget.targetUserType == 'elderly' ? 'Elderly' : 'Caregiver'} Name *',
+          widget.targetUserType == 'elderly' 
+              ? AppLocalizations.of(context)!.translate('elderly_name_label')
+              : AppLocalizations.of(context)!.translate('caregiver_name_label'),
           style: TextStyle(
             fontSize: 14,
             fontWeight: FontWeight.w600,
@@ -663,17 +675,17 @@ class _InvitationScreenState extends State<InvitationScreen> {
                 child: TextFormField(
                   controller: _nameController,
                   decoration: InputDecoration(
-                    hintText: 'Enter full name',
+                    hintText: AppLocalizations.of(context)!.translate('enter_full_name'),
                     border: InputBorder.none,
                     hintStyle: TextStyle(color: Colors.grey.shade500, fontSize: 16),
                   ),
                   style: TextStyle(fontSize: 16),
                   validator: (value) {
                     if (value == null || value.trim().isEmpty) {
-                      return 'Please enter a name';
+                      return AppLocalizations.of(context)!.translate('name_required');
                     }
                     if (value.trim().length < 2) {
-                      return 'Name must be at least 2 characters';
+                      return AppLocalizations.of(context)!.translate('name_length_error');
                     }
                     return null;
                   },
@@ -692,7 +704,7 @@ class _InvitationScreenState extends State<InvitationScreen> {
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
         Text(
-          'Phone Number *',
+          AppLocalizations.of(context)!.translate('phone_number_label'),
           style: TextStyle(
             fontSize: 14,
             fontWeight: FontWeight.w600,
@@ -755,17 +767,17 @@ class _InvitationScreenState extends State<InvitationScreen> {
                         controller: _phoneController,
                         keyboardType: TextInputType.phone,
                         decoration: InputDecoration(
-                          hintText: 'Phone number',
+                          hintText: AppLocalizations.of(context)!.translate('phone_number_hint'),
                           border: InputBorder.none,
                           hintStyle: TextStyle(color: Colors.grey.shade500, fontSize: 16),
                         ),
                         style: TextStyle(fontSize: 16),
                         validator: (value) {
                           if (value == null || value.trim().isEmpty) {
-                            return 'Please enter a phone number';
+                            return AppLocalizations.of(context)!.translate('phone_required');
                           }
                           if (!_isValidPhone(value.trim())) {
-                            return 'Please enter a valid phone number';
+                            return AppLocalizations.of(context)!.translate('phone_required');
                           }
                           return null;
                         },
@@ -788,7 +800,7 @@ class _InvitationScreenState extends State<InvitationScreen> {
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
         Text(
-          'Email Address *',
+          AppLocalizations.of(context)!.translate('email_address_label'),
           style: TextStyle(
             fontSize: 14,
             fontWeight: FontWeight.w600,
@@ -812,17 +824,17 @@ class _InvitationScreenState extends State<InvitationScreen> {
                   controller: _emailController,
                   keyboardType: TextInputType.emailAddress,
                   decoration: InputDecoration(
-                    hintText: 'Enter email address',
+                    hintText: AppLocalizations.of(context)!.translate('caregiver_email_hint'), // Reusing caregiver hint or just 'Enter email'
                     border: InputBorder.none,
                     hintStyle: TextStyle(color: Colors.grey.shade500, fontSize: 16),
                   ),
                   style: TextStyle(fontSize: 16),
                   validator: (value) {
                     if (value == null || value.trim().isEmpty) {
-                      return 'Please enter an email address';
+                      return AppLocalizations.of(context)!.translate('email_required');
                     }
                     if (!_isValidEmail(value.trim())) {
-                      return 'Please enter a valid email address';
+                      return AppLocalizations.of(context)!.translate('email_required');
                     }
                     return null;
                   },
@@ -841,7 +853,7 @@ class _InvitationScreenState extends State<InvitationScreen> {
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
         Text(
-          'Access Level *',
+          AppLocalizations.of(context)!.translate('access_level'),
           style: TextStyle(
             fontSize: 14,
             fontWeight: FontWeight.w600,
@@ -869,10 +881,10 @@ class _InvitationScreenState extends State<InvitationScreen> {
                       crossAxisAlignment: CrossAxisAlignment.start,
                       mainAxisSize: MainAxisSize.min,
                       children: [
-                        Text('View Only', style: TextStyle(fontWeight: FontWeight.w600)),
+                        Text(AppLocalizations.of(context)!.translate('view_only_label'), style: TextStyle(fontWeight: FontWeight.w600)),
                         SizedBox(height: 2),
                         Text(
-                          'Can view elderly health data',
+                          AppLocalizations.of(context)!.translate('view_only_desc'),
                           style: TextStyle(fontSize: 12, color: Colors.grey[600]),
                         ),
                       ],
@@ -884,10 +896,10 @@ class _InvitationScreenState extends State<InvitationScreen> {
                       crossAxisAlignment: CrossAxisAlignment.start,
                       mainAxisSize: MainAxisSize.min,
                       children: [
-                        Text('Manage Access', style: TextStyle(fontWeight: FontWeight.w600)),
+                        Text(AppLocalizations.of(context)!.translate('manage_access'), style: TextStyle(fontWeight: FontWeight.w600)),
                         SizedBox(height: 2),
                         Text(
-                          'Can view and manage health data',
+                          AppLocalizations.of(context)!.translate('manage_medications_desc'),
                           style: TextStyle(fontSize: 12, color: Colors.grey[600]),
                         ),
                       ],
@@ -918,8 +930,8 @@ class _InvitationScreenState extends State<InvitationScreen> {
               Expanded(
                 child: Text(
                   _accessLevel == 'view'
-                      ? 'Caregiver can view health data but cannot make changes'
-                      : 'Caregiver can view and manage health data including medications',
+                      ? AppLocalizations.of(context)!.translate('access_level_hint_view')
+                      : AppLocalizations.of(context)!.translate('access_level_hint_manage'),
                   style: TextStyle(
                     color: Colors.grey[700],
                     fontSize: 12,
@@ -963,7 +975,7 @@ class _InvitationScreenState extends State<InvitationScreen> {
             Icon(Icons.send, size: 20),
             SizedBox(width: 8),
             Text(
-              'Send Invitation',
+              AppLocalizations.of(context)!.translate('send_invitation_btn'),
               style: TextStyle(
                 fontWeight: FontWeight.bold,
                 fontSize: 16,

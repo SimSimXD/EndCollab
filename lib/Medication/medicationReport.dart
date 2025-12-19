@@ -5,6 +5,7 @@ import 'medicationModel.dart';
 import 'package:pdf/widgets.dart' as pw;
 import 'package:pdf/pdf.dart';
 import 'package:printing/printing.dart';
+import 'package:care_companion/services/app_localizations.dart';
 
 class MedicationReportPage extends StatefulWidget {
   final List<Medication> medications;
@@ -80,7 +81,7 @@ class _MedicationReportPageState extends State<MedicationReportPage> {
           categoryCounts[category] = (categoryCounts[category] ?? 0) + 1;
         }
       } else {
-        final uncategorized = "Uncategorized";
+        final uncategorized = AppLocalizations.of(context)!.translate('uncategorized');
         categoryCounts[uncategorized] = (categoryCounts[uncategorized] ?? 0) + 1;
       }
     }
@@ -98,10 +99,10 @@ class _MedicationReportPageState extends State<MedicationReportPage> {
               pinned: true,
               backgroundColor: const Color(0xFF2E96B2),
               centerTitle: true,
-              title: const Padding(
+              title: Padding(
                 padding: EdgeInsets.only(top: 12),
                 child: Text(
-                  "Inventory Report",
+                  AppLocalizations.of(context)!.translate('inventory_report'),
                   style: TextStyle(
                     color: Colors.white,
                     fontSize: 25,
@@ -156,7 +157,7 @@ class _MedicationReportPageState extends State<MedicationReportPage> {
                               border: Border.all(color: Colors.white.withOpacity(0.1)),
                             ),
                             child: Text(
-                              "Detailed Analytics & Stock Logs",
+                              AppLocalizations.of(context)!.translate('detailed_analytics_logs'),
                               textAlign: TextAlign.center,
                               style: TextStyle(
                                 color: Colors.white.withOpacity(0.95),
@@ -190,9 +191,9 @@ class _MedicationReportPageState extends State<MedicationReportPage> {
                     labelColor: const Color(0xFF2E96B2),
                     unselectedLabelColor: Colors.grey[400],
                     labelStyle: const TextStyle(fontWeight: FontWeight.w800, fontSize: 14, letterSpacing: 0.3),
-                    tabs: const [
-                      Tab(text: "Analytics"),
-                      Tab(text: "Medication List"),
+                    tabs: [
+                      Tab(text: AppLocalizations.of(context)!.translate('analytics')),
+                      Tab(text: AppLocalizations.of(context)!.translate('medication_list')),
                     ],
                   ),
                 ),
@@ -246,7 +247,7 @@ class _MedicationReportPageState extends State<MedicationReportPage> {
         const SizedBox(height: 10),
         _buildStatsSection(totalMeds, lowStockCount, criticalStockCount),
         const SizedBox(height: 32),
-        _buildSectionTitle("Inventory Insights", Icons.insights_rounded),
+        _buildSectionTitle(AppLocalizations.of(context)!.translate('inventory_insights'), Icons.insights_rounded),
         const SizedBox(height: 16),
         Row(
           children: [
@@ -260,7 +261,7 @@ class _MedicationReportPageState extends State<MedicationReportPage> {
           ],
         ),
         const SizedBox(height: 32),
-        _buildSectionTitle("Category Breakdown", Icons.pie_chart_outline_rounded),
+        _buildSectionTitle(AppLocalizations.of(context)!.translate('category_breakdown'), Icons.pie_chart_outline_rounded),
         const SizedBox(height: 16),
         _buildCategorySection(categoryCounts, totalMeds),
         const SizedBox(height: 24),
@@ -315,7 +316,7 @@ class _MedicationReportPageState extends State<MedicationReportPage> {
               Icon(Icons.pie_chart, color: Color(0xFF2E96B2), size: 18),
               SizedBox(width: 8),
               Text(
-                "Stock Status",
+                AppLocalizations.of(context)!.translate('stock_status'),
                 style: TextStyle(
                   fontSize: 16,
                   fontWeight: FontWeight.w600,
@@ -372,7 +373,7 @@ class _MedicationReportPageState extends State<MedicationReportPage> {
               Icon(Icons.category, color: Color(0xFF2E96B2), size: 18),
               SizedBox(width: 8),
               Text(
-                "By Category",
+                AppLocalizations.of(context)!.translate('by_category'),
                 style: TextStyle(
                   fontSize: 16,
                   fontWeight: FontWeight.w600,
@@ -429,7 +430,7 @@ class _MedicationReportPageState extends State<MedicationReportPage> {
           InkWell(
             onTap: _clearFilters,
             child: Text(
-              "Clear",
+              AppLocalizations.of(context)!.translate('clear'),
               style: TextStyle(
                 color: Colors.orange,
                 fontWeight: FontWeight.bold,
@@ -444,8 +445,17 @@ class _MedicationReportPageState extends State<MedicationReportPage> {
 
   String _getFilterDescription() {
     List<String> filters = [];
-    if (_stockStatusFilter != 'All') filters.add('Status: $_stockStatusFilter');
-    if (_selectedCategory != 'All') filters.add('Category: $_selectedCategory');
+    if (_stockStatusFilter != 'All') {
+      String statusLoc = _stockStatusFilter;
+      if (_stockStatusFilter == 'Critical') statusLoc = AppLocalizations.of(context)!.translate('status_critical');
+      else if (_stockStatusFilter == 'Low') statusLoc = AppLocalizations.of(context)!.translate('status_low');
+      else if (_stockStatusFilter == 'Good') statusLoc = AppLocalizations.of(context)!.translate('status_good');
+      
+      filters.add(AppLocalizations.of(context)!.translate('filter_description_status').replaceAll('{status}', statusLoc));
+    }
+    if (_selectedCategory != 'All') {
+      filters.add(AppLocalizations.of(context)!.translate('filter_description_category').replaceAll('{category}', _selectedCategory));
+    }
     return filters.join(' • ');
   }
 
@@ -461,18 +471,24 @@ class _MedicationReportPageState extends State<MedicationReportPage> {
     showDialog(
       context: context,
       builder: (context) => AlertDialog(
-        title: Text("Filter Medications"),
+        title: Text(AppLocalizations.of(context)!.translate('filter_medications')),
         content: Column(
           mainAxisSize: MainAxisSize.min,
           children: [
-            Text("Filter by Status:", style: TextStyle(fontWeight: FontWeight.bold)),
+            Text(AppLocalizations.of(context)!.translate('filter_by_status'), style: TextStyle(fontWeight: FontWeight.bold)),
             DropdownButton<String>(
               isExpanded: true,
               value: _stockStatusFilter,
               items: ['All', 'Good', 'Low', 'Critical'].map((String value) {
+                String displayValue = value;
+                if (value == 'All') displayValue = AppLocalizations.of(context)!.translate('all_medications'); // or just 'All' localized if available
+                else if (value == 'Good') displayValue = AppLocalizations.of(context)!.translate('status_good');
+                else if (value == 'Low') displayValue = AppLocalizations.of(context)!.translate('status_low');
+                else if (value == 'Critical') displayValue = AppLocalizations.of(context)!.translate('status_critical');
+
                 return DropdownMenuItem<String>(
                   value: value,
-                  child: Text(value),
+                  child: Text(displayValue),
                 );
               }).toList(),
               onChanged: (newValue) {
@@ -482,7 +498,7 @@ class _MedicationReportPageState extends State<MedicationReportPage> {
               },
             ),
             Divider(),
-            Text("Filter by Category:", style: TextStyle(fontWeight: FontWeight.bold)),
+            Text(AppLocalizations.of(context)!.translate('filter_by_category'), style: TextStyle(fontWeight: FontWeight.bold)),
             ..._availableCategories.map((category) => RadioListTile(
               title: Text(category),
               value: category,
@@ -501,14 +517,14 @@ class _MedicationReportPageState extends State<MedicationReportPage> {
               Navigator.pop(context);
               _clearFilters();
             },
-            child: Text("Clear All"),
+            child: Text(AppLocalizations.of(context)!.translate('clear_all')),
           ),
           TextButton(
             onPressed: () {
               Navigator.pop(context);
               _applyFilters();
             },
-            child: Text("Apply Filters"),
+            child: Text(AppLocalizations.of(context)!.translate('apply_filters')),
           ),
         ],
       ),
@@ -520,7 +536,7 @@ class _MedicationReportPageState extends State<MedicationReportPage> {
       children: [
         Expanded(
           child: _buildStatCard(
-            "Overall",
+            AppLocalizations.of(context)!.translate('overall'),
             totalMeds.toString(),
             Icons.medication,
             const Color(0xFF2E96B2),
@@ -530,7 +546,7 @@ class _MedicationReportPageState extends State<MedicationReportPage> {
         const SizedBox(width: 12),
         Expanded(
           child: _buildStatCard(
-            "Wait List",
+            AppLocalizations.of(context)!.translate('wait_list'),
             criticalStockCount.toString(),
             Icons.error_outline,
             const Color(0xFFEF4444),
@@ -540,7 +556,7 @@ class _MedicationReportPageState extends State<MedicationReportPage> {
         const SizedBox(width: 12),
         Expanded(
           child: _buildStatCard(
-            "Reorder",
+            AppLocalizations.of(context)!.translate('reorder'),
             lowStockCount.toString(),
             Icons.warning_amber_rounded,
             const Color(0xFFF59E0B),
@@ -640,12 +656,12 @@ class _MedicationReportPageState extends State<MedicationReportPage> {
                    ),
                    const SizedBox(height: 20),
                    Text(
-                     "No matching medications",
+                     AppLocalizations.of(context)!.translate('no_matching_medications'),
                      style: TextStyle(fontSize: 18, color: Colors.grey[800], fontWeight: FontWeight.bold),
                    ),
                    const SizedBox(height: 8),
                    Text(
-                     "Try adjusting your filters to see more results",
+                     AppLocalizations.of(context)!.translate('no_matching_medications_desc'),
                      style: TextStyle(color: Colors.grey[500]),
                    ),
                  ],
@@ -662,7 +678,11 @@ class _MedicationReportPageState extends State<MedicationReportPage> {
     bool isCritical = med.stock <= (med.refillThreshold * 0.5);
     bool isLow = med.stock <= med.refillThreshold && !isCritical;
     Color statusColor = isCritical ? Color(0xFFEF4444) : isLow ? Color(0xFFF59E0B) : Color(0xFF10B981);
-    String statusText = isCritical ? "Critical" : isLow ? "Low" : "Good";
+    String statusText = isCritical 
+        ? AppLocalizations.of(context)!.translate('status_critical') 
+        : isLow 
+            ? AppLocalizations.of(context)!.translate('status_low') 
+            : AppLocalizations.of(context)!.translate('status_good');
 
     return Container(
       margin: const EdgeInsets.only(bottom: 20),
@@ -708,7 +728,7 @@ class _MedicationReportPageState extends State<MedicationReportPage> {
                             ),
                             const SizedBox(height: 4),
                             Text(
-                              "${med.dosageQuantity} ${med.dosageUnit} • ${med.frequency ?? 'Daily'}",
+                              "${med.dosageQuantity} ${med.dosageUnit} • ${med.frequency ?? AppLocalizations.of(context)!.translate('daily_fallback')}",
                               style: TextStyle(
                                 fontSize: 13,
                                 color: Colors.grey[500],
@@ -746,11 +766,11 @@ class _MedicationReportPageState extends State<MedicationReportPage> {
                               mainAxisAlignment: MainAxisAlignment.spaceBetween,
                               children: [
                                 Text(
-                                  "Current Stock",
+                                  AppLocalizations.of(context)!.translate('current_stock'),
                                   style: TextStyle(fontSize: 12, color: Colors.grey[600], fontWeight: FontWeight.w500),
                                 ),
                                 Text(
-                                  "${med.stock} units",
+                                  AppLocalizations.of(context)!.translate('stock_units_format').replaceAll('{stock}', med.stock.toString()),
                                   style: TextStyle(fontSize: 12, color: statusColor, fontWeight: FontWeight.bold),
                                 ),
                               ],
@@ -786,7 +806,7 @@ class _MedicationReportPageState extends State<MedicationReportPage> {
                         Icon(Icons.history_rounded, size: 16, color: Colors.grey[400]),
                         const SizedBox(width: 8),
                         Text(
-                          "RECENT ACTIVITY",
+                          AppLocalizations.of(context)!.translate('recent_activity'),
                           style: TextStyle(
                             fontSize: 11,
                             fontWeight: FontWeight.w900,
@@ -842,7 +862,9 @@ class _MedicationReportPageState extends State<MedicationReportPage> {
                       Builder(builder: (context) {
                         final lastStatus = med.suspensionHistory.first;
                         final date = lastStatus['date'] as DateTime;
-                        final action = lastStatus['action'] == 'suspend' ? 'Device Suspended' : 'Intake Restored';
+                        final action = lastStatus['action'] == 'suspend' 
+                            ? AppLocalizations.of(context)!.translate('device_suspended') 
+                            : AppLocalizations.of(context)!.translate('intake_restored');
                         final isSuspend = lastStatus['action'] == 'suspend';
                         return Padding(
                           padding: const EdgeInsets.only(top: 4),
@@ -1024,7 +1046,7 @@ class _MedicationReportPageState extends State<MedicationReportPage> {
               Icon(Icons.category, color: Color(0xFF2E96B2), size: 18),
               SizedBox(width: 8),
               Text(
-                "Category Distribution",
+                AppLocalizations.of(context)!.translate('category_distribution'),
                 style: TextStyle(
                   fontSize: 16,
                   fontWeight: FontWeight.w600,
@@ -1081,11 +1103,11 @@ class _MedicationReportPageState extends State<MedicationReportPage> {
         child: Column(
           mainAxisSize: MainAxisSize.min,
           children: [
-            Text("Export Report As", style: TextStyle(fontSize: 18, fontWeight: FontWeight.bold)),
+            Text(AppLocalizations.of(context)!.translate('export_report_as'), style: TextStyle(fontSize: 18, fontWeight: FontWeight.bold)),
             SizedBox(height: 16),
             ListTile(
               leading: Icon(Icons.picture_as_pdf, color: Colors.red),
-              title: Text("PDF Document"),
+              title: Text(AppLocalizations.of(context)!.translate('pdf_document')),
               onTap: () {
                 Navigator.pop(context);
                 _generateAndSharePdf();
@@ -1093,18 +1115,18 @@ class _MedicationReportPageState extends State<MedicationReportPage> {
             ),
             ListTile(
               leading: Icon(Icons.table_chart, color: Colors.green),
-              title: Text("Excel Spreadsheet"),
+              title: Text(AppLocalizations.of(context)!.translate('excel_spreadsheet')),
               onTap: () {
                 Navigator.pop(context);
-                _showExportMessage("Excel export would require additional packages");
+                _showExportMessage(AppLocalizations.of(context)!.translate('excel_export_msg'));
               },
             ),
             ListTile(
               leading: Icon(Icons.image, color: Colors.blue),
-              title: Text("Image"),
+              title: Text(AppLocalizations.of(context)!.translate('image')),
               onTap: () {
                 Navigator.pop(context);
-                _showExportMessage("Image capture functionality would need to be implemented");
+                _showExportMessage(AppLocalizations.of(context)!.translate('image_export_msg'));
               },
             ),
           ],
@@ -1123,6 +1145,25 @@ class _MedicationReportPageState extends State<MedicationReportPage> {
       final criticalStockCount = filteredMedications
           .where((m) => m.stock <= (m.refillThreshold * 0.5))
           .length;
+           
+      // Localize strings for PDF
+      final String title = AppLocalizations.of(context)!.translate('inventory_report');
+      final String generatedOn = AppLocalizations.of(context)!.translate('generated_on');
+      final String quickStats = AppLocalizations.of(context)!.translate('quick_statistics');
+      final String totalMedsLabel = AppLocalizations.of(context)!.translate('total_meds');
+      final String lowStockLabel = AppLocalizations.of(context)!.translate('low_stock');
+      final String criticalStockLabel = AppLocalizations.of(context)!.translate('critical');
+      final String medDetailsLabel = AppLocalizations.of(context)!.translate('medication_details');
+      final String noMedsFound = AppLocalizations.of(context)!.translate('no_medications_found');
+      final String nameHeader = AppLocalizations.of(context)!.translate('medication_name');
+      final String dosageHeader = AppLocalizations.of(context)!.translate('dosage');
+      final String stockHeader = AppLocalizations.of(context)!.translate('stock');
+      final String categoriesHeader = AppLocalizations.of(context)!.translate('categories');
+      final String statusHeader = AppLocalizations.of(context)!.translate('stock_status');
+      final String inventoryLogLabel = AppLocalizations.of(context)!.translate('inventory_log');
+      final String statusLogLabel = AppLocalizations.of(context)!.translate('status_log');
+      final String suspendedLabel = AppLocalizations.of(context)!.translate('suspended_status');
+      final String recoveredLabel = AppLocalizations.of(context)!.translate('recovered_status');
 
       pdf.addPage(
         pw.Page(
@@ -1145,7 +1186,7 @@ class _MedicationReportPageState extends State<MedicationReportPage> {
                       crossAxisAlignment: pw.CrossAxisAlignment.start,
                       children: [
                         pw.Text(
-                          "Medication Inventory Report",
+                          title,
                           style: pw.TextStyle(
                             color: PdfColors.white,
                             fontSize: 23,
@@ -1154,7 +1195,7 @@ class _MedicationReportPageState extends State<MedicationReportPage> {
                         ),
                         pw.SizedBox(height: 10),
                         pw.Text(
-                          "Generated on: ${DateTime.now().toString().split('.').first}",
+                          "$generatedOn ${DateTime.now().toString().split('.').first}",
                           style: pw.TextStyle(
                             color: PdfColors.white,
                             fontSize: 12,
@@ -1167,7 +1208,7 @@ class _MedicationReportPageState extends State<MedicationReportPage> {
 
                   // Quick Stats
                   pw.Text(
-                    "Quick Statistics",
+                    quickStats,
                     style: pw.TextStyle(
                       fontSize: 18,
                       fontWeight: pw.FontWeight.bold,
@@ -1176,15 +1217,15 @@ class _MedicationReportPageState extends State<MedicationReportPage> {
                   pw.SizedBox(height: 10),
                   pw.Row(
                     children: [
-                      _buildPdfStatCard("Total Meds", totalMeds.toString(), PdfColors.blue),
+                      _buildPdfStatCard(totalMedsLabel, totalMeds.toString(), PdfColors.blue),
                       pw.SizedBox(width: 10),
-                      _buildPdfStatCard("Low Stock", lowStockCount.toString(), PdfColors.orange),
+                      _buildPdfStatCard(lowStockLabel, lowStockCount.toString(), PdfColors.orange),
                     ],
                   ),
                   pw.SizedBox(height: 10),
                   pw.Row(
                     children: [
-                      _buildPdfStatCard("Critical Stock", criticalStockCount.toString(), PdfColors.red),
+                      _buildPdfStatCard(criticalStockLabel, criticalStockCount.toString(), PdfColors.red),
                       pw.SizedBox(width: 10),
                       pw.Expanded(child: pw.Container()),
                     ],
@@ -1193,7 +1234,7 @@ class _MedicationReportPageState extends State<MedicationReportPage> {
 
                   // Medication List
                   pw.Text(
-                    "Medication Details (${filteredMedications.length} items)",
+                    "$medDetailsLabel (${filteredMedications.length})",
                     style: pw.TextStyle(
                       fontSize: 18,
                       fontWeight: pw.FontWeight.bold,
@@ -1202,7 +1243,7 @@ class _MedicationReportPageState extends State<MedicationReportPage> {
                   pw.SizedBox(height: 10),
 
                   if (filteredMedications.isEmpty)
-                    pw.Text("No medications found", style: pw.TextStyle(fontSize: 12)),
+                    pw.Text(noMedsFound, style: pw.TextStyle(fontSize: 12)),
 
                   if (filteredMedications.isNotEmpty)
                     pw.Table(
@@ -1223,35 +1264,35 @@ class _MedicationReportPageState extends State<MedicationReportPage> {
                           children: [
                             pw.Padding(
                               child: pw.Text(
-                                "Name",
+                                nameHeader,
                                 style: pw.TextStyle(fontWeight: pw.FontWeight.bold),
                               ),
                               padding: pw.EdgeInsets.all(8),
                             ),
                             pw.Padding(
                               child: pw.Text(
-                                "Dosage",
+                                dosageHeader,
                                 style: pw.TextStyle(fontWeight: pw.FontWeight.bold),
                               ),
                               padding: pw.EdgeInsets.all(8),
                             ),
                             pw.Padding(
                               child: pw.Text(
-                                "Stock",
+                                stockHeader,
                                 style: pw.TextStyle(fontWeight: pw.FontWeight.bold),
                               ),
                               padding: pw.EdgeInsets.all(8),
                             ),
                             pw.Padding(
                               child: pw.Text(
-                                "Categories", // Updated header
+                                categoriesHeader,
                                 style: pw.TextStyle(fontWeight: pw.FontWeight.bold),
                               ),
                               padding: pw.EdgeInsets.all(8),
                             ),
                             pw.Padding(
                               child: pw.Text(
-                                "Status",
+                                statusHeader,
                                 style: pw.TextStyle(fontWeight: pw.FontWeight.bold),
                               ),
                               padding: pw.EdgeInsets.all(8),
@@ -1268,7 +1309,7 @@ class _MedicationReportPageState extends State<MedicationReportPage> {
                           // Prepare history text summary
                           String historySummary = "";
                           if (med.inventoryHistory.isNotEmpty) {
-                            historySummary += "Inventory Log:\n";
+                            historySummary += "$inventoryLogLabel\n";
                             final recent = med.inventoryHistory.take(3).toList();
                             for (var item in recent) {
                               final date = item['date'] as DateTime;
@@ -1279,11 +1320,11 @@ class _MedicationReportPageState extends State<MedicationReportPage> {
                           }
                           
                           if (med.suspensionHistory.isNotEmpty) {
-                            historySummary += "\nStatus Log:\n";
+                            historySummary += "\n$statusLogLabel\n";
                             final recent = med.suspensionHistory.take(2).toList();
                             for (var item in recent) {
                               final date = item['date'] as DateTime;
-                              final action = item['action'] == 'suspend' ? 'Suspended' : 'Recovered';
+                              final action = item['action'] == 'suspend' ? suspendedLabel : recoveredLabel;
                               historySummary += "• ${date.day}/${date.month}: $action\n";
                             }
                           }
@@ -1363,7 +1404,7 @@ class _MedicationReportPageState extends State<MedicationReportPage> {
       print("PDF Generation Error: $e");
       ScaffoldMessenger.of(context).showSnackBar(
         SnackBar(
-          content: Text("Failed to generate PDF: ${e.toString()}"),
+          content: Text("${AppLocalizations.of(context)!.translate('pdf_generation_error')} ${e.toString()}"),
           backgroundColor: Colors.red,
         ),
       );

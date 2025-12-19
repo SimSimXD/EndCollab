@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import '../../services/app_localizations.dart';
 import 'addCategory.dart';
 import '../medicationModel.dart';
 
@@ -80,7 +81,7 @@ class _MedFormPageState extends State<MedFormPage> {
 
       ScaffoldMessenger.of(context).showSnackBar(
         SnackBar(
-          content: Text('Successfully added "$newForm"!'),
+          content: Text(AppLocalizations.of(context)!.translate('added_success_format').replaceAll('{item}', newForm)),
           duration: const Duration(seconds: 2),
           backgroundColor: Colors.green,
         ),
@@ -124,7 +125,7 @@ class _MedFormPageState extends State<MedFormPage> {
       // No match, show option to add new
       return ListTile(
         leading: const Icon(Icons.add),
-        title: Text('Add "$query"'),
+        title: Text(AppLocalizations.of(context)!.translate('add_item_format').replaceAll('{item}', query)),
         onTap: () => _addNewForm(query),
       );
     }
@@ -162,16 +163,18 @@ class _MedFormPageState extends State<MedFormPage> {
                   SizedBox(width: 8),
                   if (isAutoSelected)
                     Container(
-                      padding: EdgeInsets.symmetric(horizontal: 6, vertical: 2),
+                      padding: EdgeInsets.symmetric(horizontal: 8, vertical: 2),
                       decoration: BoxDecoration(
-                        color: Colors.green[50],
+                        color: Colors.amber.withOpacity(0.1),
                         borderRadius: BorderRadius.circular(4),
+                        border: Border.all(color: Colors.amber),
                       ),
                       child: Text(
-                        'Auto-filled',
+                        AppLocalizations.of(context)!.translate('auto_filled'),
                         style: TextStyle(
-                          fontSize: 10,
-                          color: Colors.green[700],
+                          fontSize: 14,
+                          color: Colors.amber.shade800,
+                          fontWeight: FontWeight.bold,
                         ),
                       ),
                     ),
@@ -254,7 +257,7 @@ class _MedFormPageState extends State<MedFormPage> {
                       ),
                       const SizedBox(height: 20),
                       Text(
-                        "What Form is this Med?",
+                        AppLocalizations.of(context)!.translate('wizard_form_title'),
                         style: TextStyle(
                           color: Colors.white,
                           fontSize: 22,
@@ -264,8 +267,8 @@ class _MedFormPageState extends State<MedFormPage> {
                       SizedBox(height: 4),
                       Text(
                         widget.preSelectedForm != null
-                            ? "Select form or choose a different one"
-                            : "Select form for your medication",
+                            ? AppLocalizations.of(context)!.translate('wizard_form_subtitle_auto')
+                            : AppLocalizations.of(context)!.translate('wizard_form_subtitle'),
                         style: TextStyle(
                           color: Colors.white.withOpacity(0.8),
                           fontSize: 14,
@@ -318,8 +321,8 @@ class _MedFormPageState extends State<MedFormPage> {
                                       controller: searchCtrl,
                                       decoration: InputDecoration(
                                         hintText: _isManualEntry
-                                            ? "Search form..."
-                                            : "Search or add custom form",
+                                            ? AppLocalizations.of(context)!.translate('search_hint')
+                                            : AppLocalizations.of(context)!.translate('search_add_custom'),
                                         border: InputBorder.none,
                                         hintStyle: TextStyle(color: Colors.grey[500]),
                                       ),

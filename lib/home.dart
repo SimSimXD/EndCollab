@@ -1,22 +1,25 @@
 import 'dart:async';
 import 'package:care_companion/NutritionTracking/NutritionTrackingAndMealLogging.dart';
+import 'package:care_companion/services/language_provider.dart';
 import 'package:flutter/material.dart';
 import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:firebase_auth/firebase_auth.dart';
 import 'package:intl/intl.dart';
 import 'package:provider/provider.dart';
 import 'services/text_size_provider.dart';
+import 'package:care_companion/services/app_localizations.dart';
 import 'FamilyConnect/familyConnect.dart';
 import 'FamilyConnect/NotificationsScreen.dart';
 import 'FamilyConnect/firebase_messaging_service.dart';
 import 'package:care_companion/NutritionTracking/HydrationTracker.dart';
 import 'Medication/medicationHome.dart';
 import '../ReminderModule/notificationEntry.dart';
-import 'AccountManagement/profile.dart'; 
-import 'AccountManagement/StartPage.dart'; 
+import 'package:care_companion/ReminderModule/reminderHome.dart';
+import 'AccountManagement/profile.dart';
+import 'AccountManagement/StartPage.dart';
 import 'AccountManagement/settings.dart';
-import 'FamilyConnect/ManageConnections.dart'; 
-import 'FamilyConnect/ElderlyMedicationDashboard.dart'; 
+import 'FamilyConnect/ManageConnections.dart';
+import 'FamilyConnect/ElderlyMedicationDashboard.dart';
 
 
 
@@ -229,7 +232,7 @@ class _HomePageState extends State<HomePage> with SingleTickerProviderStateMixin
                 overflow: TextOverflow.ellipsis,
                 maxLines: 2,
                 style: TextStyle(
-                  fontSize: 28,
+                  fontSize: 24,
                   fontWeight: FontWeight.bold,
                   color: Color(0xFF1A1A1A),
                 ),
@@ -238,14 +241,8 @@ class _HomePageState extends State<HomePage> with SingleTickerProviderStateMixin
           ),
         ),
 
-        // Clock icon (reminder entry) and Bell icon with SOS alert badge on the RIGHT
-        Row(
-          children: [
-            const NotificationEntryButton(),
-            SizedBox(width: 8), // Add gap between clock and bell icons
-            _buildNotificationBell(),
-          ],
-        ),
+        // Bell icon with SOS alert badge on the RIGHT
+        _buildNotificationBell(),
       ],
     );
   }
@@ -366,86 +363,95 @@ class _HomePageState extends State<HomePage> with SingleTickerProviderStateMixin
 
   // ---------------- WELCOME CARD ----------------
   Widget _welcomeCard() {
+    return Row(
+      children: [
+        // Medication Box
+        Expanded(
+          child: _buildDashboardBox(
+            title: AppLocalizations.of(context)!.translate('medication_box_title'),
+            icon: Icons.medication_rounded,
+            gradientColors: [Color(0xFF2E96B2), Color(0xFF3AA8C6)],
+            onTap: () {
+              Navigator.push(
+                context,
+                MaterialPageRoute(builder: (context) => MedicationHomePage()),
+              );
+            },
+          ),
+        ),
+        const SizedBox(width: 16),
+        // Reminders Box
+        Expanded(
+          child: _buildDashboardBox(
+            title: AppLocalizations.of(context)!.translate('reminders_box_title'),
+            icon: Icons.alarm_rounded,
+            gradientColors: [Color(0xFF5E35B1), Color(0xFF7E57C2)], // Deep Purple theme
+            onTap: () {
+              Navigator.push(
+                context,
+                MaterialPageRoute(builder: (context) => const ReminderModulePage()),
+              );
+            },
+          ),
+        ),
+      ],
+    );
+  }
+
+  Widget _buildDashboardBox({
+    required String title,
+    required IconData icon,
+    required List<Color> gradientColors,
+    required VoidCallback onTap,
+  }) {
+    final textScale = Provider.of<TextSizeProvider>(context).textScaleFactor;
+
     return GestureDetector(
-      onTap: () {
-        // Navigate to medication page
-        Navigator.push(
-          context,
-          MaterialPageRoute(builder: (context) => MedicationHomePage()), // Replace with your actual medication page
-        );
-      },
+      onTap: onTap,
       child: Container(
-        width: double.infinity,
-        padding: const EdgeInsets.all(20),
+        height: 150, // Fixed height for consistency
+        padding: const EdgeInsets.all(16),
         decoration: BoxDecoration(
           gradient: LinearGradient(
-            colors: [Color(0xFF2E96B2), Color(0xFF3AA8C6)],
+            colors: gradientColors,
             begin: Alignment.topLeft,
             end: Alignment.bottomRight,
           ),
-          borderRadius: BorderRadius.circular(20),
+          borderRadius: BorderRadius.circular(24),
           boxShadow: [
             BoxShadow(
-              color: Color(0xFF2E96B2).withOpacity(0.3),
-              blurRadius: 15,
-              offset: Offset(0, 8),
+              color: gradientColors.first.withOpacity(0.3),
+              blurRadius: 12,
+              offset: const Offset(0, 6),
             ),
           ],
         ),
-        child: Row(
-          crossAxisAlignment: CrossAxisAlignment.center,
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          mainAxisAlignment: MainAxisAlignment.spaceBetween,
           children: [
-            Expanded(
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  Text(
-                    "Click here to view your medication",
-                    style: TextStyle(
-                      fontSize: 22,
-                      color: Colors.white,
-                      fontWeight: FontWeight.bold,
-                    ),
-                  ),
-                  const SizedBox(height: 12),
-                  FittedBox(
-                    fit: BoxFit.scaleDown,
-                    alignment: Alignment.centerLeft,
-                    child: Container(
-                      padding: EdgeInsets.symmetric(horizontal: 16, vertical: 8),
-                      decoration: BoxDecoration(
-                        color: Colors.white.withOpacity(0.2),
-                        borderRadius: BorderRadius.circular(12),
-                      ),
-                      child: Text(
-                        "Your Medication Records",
-                        style: TextStyle(
-                          color: Colors.white,
-                          fontSize: 16,
-                          fontWeight: FontWeight.w500,
-                        ),
-                      ),
-                    ),
-                  ),
-                ],
+            Container(
+              padding: const EdgeInsets.all(10),
+              decoration: BoxDecoration(
+                color: Colors.white.withOpacity(0.2),
+                shape: BoxShape.circle,
+              ),
+              child: Icon(
+                icon,
+                color: Colors.white,
+                size: 28 * textScale,
               ),
             ),
-            const SizedBox(width: 12),
-            Flexible(
-              flex: 0,
-              child: Container(
-                padding: EdgeInsets.all(12),
-                decoration: BoxDecoration(
-                  color: Colors.white.withOpacity(0.2),
-                  shape: BoxShape.circle,
-                ),
-                child: Icon(
-                  Icons.medication_rounded,
-                  color: Colors.white,
-                  size: 32,
-                ),
+            Text(
+              title,
+              style: TextStyle(
+                fontSize: 14 * textScale,
+                fontWeight: FontWeight.bold,
+                color: Colors.white,
+                letterSpacing: 0.5,
               ),
+              maxLines: 2,
+              overflow: TextOverflow.ellipsis,
             ),
           ],
         ),
@@ -461,9 +467,9 @@ class _HomePageState extends State<HomePage> with SingleTickerProviderStateMixin
         Padding(
           padding: const EdgeInsets.only(left: 8, bottom: 12),
           child: Text(
-            "Schedule",
+            AppLocalizations.of(context)!.translate('schedule'),
             style: TextStyle(
-              fontSize: 26,
+              fontSize: 24,
               fontWeight: FontWeight.bold,
               color: Color(0xFF1A1A1A),
             ),
@@ -523,7 +529,7 @@ class _HomePageState extends State<HomePage> with SingleTickerProviderStateMixin
                                 FittedBox(
                                   fit: BoxFit.scaleDown,
                                   child: Text(
-                                    DateFormat("E").format(date),
+                                    DateFormat("E", Provider.of<LanguageProvider>(context).currentLocale.toString()).format(date),
                                     style: TextStyle(
                                       fontSize: 16,
                                       fontWeight: FontWeight.w600,
@@ -599,7 +605,7 @@ class _HomePageState extends State<HomePage> with SingleTickerProviderStateMixin
                         child: FittedBox(
                           fit: BoxFit.scaleDown,
                           child: Text(
-                            DateFormat("EEEE, MMMM d").format(_selectedDate),
+                            DateFormat("EEEE, MMMM d", Provider.of<LanguageProvider>(context).currentLocale.toString()).format(_selectedDate),
                             style: TextStyle(
                               fontSize: 18,
                               fontWeight: FontWeight.w600,
@@ -631,7 +637,7 @@ class _HomePageState extends State<HomePage> with SingleTickerProviderStateMixin
             children: [
               Expanded(
                 child: Text(
-                  "Today's Medications",
+                  AppLocalizations.of(context)!.translate('todays_medications'),
                   style: TextStyle(
                     fontSize: 20,
                     fontWeight: FontWeight.bold,
@@ -649,7 +655,7 @@ class _HomePageState extends State<HomePage> with SingleTickerProviderStateMixin
                     borderRadius: BorderRadius.circular(12),
                   ),
                   child: Text(
-                    "2 Remaining",
+                    "${AppLocalizations.of(context)!.translate('remaining')} 2",
                     style: TextStyle(
                       color: Color(0xFF2E96B2),
                       fontSize: 16,
@@ -868,10 +874,10 @@ class _HomePageState extends State<HomePage> with SingleTickerProviderStateMixin
           child: Row(
             mainAxisAlignment: MainAxisAlignment.spaceAround,
             children: [
-              _navItem(Icons.home_rounded, 'Home', 0),
-              _navItem(Icons.restaurant_rounded, 'Meal', 1),
-              _navItem(Icons.water_drop_rounded, 'Hydration', 2),
-              _navItem(Icons.group_rounded, 'Family', 3),
+              _navItem(Icons.home_rounded, AppLocalizations.of(context)!.translate('nav_home'), 0),
+              _navItem(Icons.restaurant_rounded, AppLocalizations.of(context)!.translate('nav_meal'), 1),
+              _navItem(Icons.water_drop_rounded, AppLocalizations.of(context)!.translate('nav_hydration'), 2),
+              _navItem(Icons.group_rounded, AppLocalizations.of(context)!.translate('nav_family'), 3),
             ],
           ),
         ),
@@ -887,7 +893,7 @@ class _HomePageState extends State<HomePage> with SingleTickerProviderStateMixin
         onTap: () => setState(() => _selectedIndex = index),
         child: AnimatedContainer(
           duration: Duration(milliseconds: 300),
-          padding: EdgeInsets.symmetric(horizontal: 8, vertical: 8),
+          padding: EdgeInsets.symmetric(horizontal: 8, vertical: 12),
           decoration: BoxDecoration(
             color: isSelected
                 ? Color(0xFF2E96B2).withOpacity(0.1)
@@ -899,17 +905,17 @@ class _HomePageState extends State<HomePage> with SingleTickerProviderStateMixin
             children: [
               Icon(
                 icon,
-                size: isSelected ? 26 : 22,
+                size: isSelected ? 32 : 28,
                 color: isSelected ? Color(0xFF2E96B2) : Colors.grey[500],
               ),
-              const SizedBox(height: 4),
+              const SizedBox(height: 6),
               FittedBox(
                 fit: BoxFit.scaleDown,
                 child: Text(
                   label,
                   style: TextStyle(
-                    fontSize: 11,
-                    fontWeight: isSelected ? FontWeight.w600 : FontWeight.w500,
+                    fontSize: 14,
+                    fontWeight: isSelected ? FontWeight.w700 : FontWeight.w500,
                     color: isSelected ? Color(0xFF2E96B2) : Colors.grey[500],
                   ),
                 ),
@@ -923,6 +929,8 @@ class _HomePageState extends State<HomePage> with SingleTickerProviderStateMixin
 
   // ---------------- DRAWER METHODS ----------------
   Widget _buildDrawer() {
+    final textScale = Provider.of<TextSizeProvider>(context).textScaleFactor;
+
     return Drawer(
       backgroundColor: Colors.white,
       child: Column(
@@ -931,10 +939,10 @@ class _HomePageState extends State<HomePage> with SingleTickerProviderStateMixin
           Container(
             width: double.infinity,
             padding: EdgeInsets.only(
-              top: MediaQuery.of(context).padding.top + 30,
-              bottom: 30,
-              left: 30,
-              right: 30,
+              top: MediaQuery.of(context).padding.top + 20, // Reduced padding
+              bottom: 20, // Reduced padding
+              left: 20,
+              right: 20,
             ),
             decoration: BoxDecoration(
               color: const Color(0xFF2E96B2),
@@ -952,8 +960,8 @@ class _HomePageState extends State<HomePage> with SingleTickerProviderStateMixin
                     Navigator.push(context, MaterialPageRoute(builder: (_) => ProfilePage()));
                   },
                   child: Container(
-                    width: 80,
-                    height: 80,
+                    width: 70 * textScale, // Reduced avatar size
+                    height: 70 * textScale,
                     decoration: BoxDecoration(
                       color: Colors.white,
                       shape: BoxShape.circle,
@@ -968,7 +976,7 @@ class _HomePageState extends State<HomePage> with SingleTickerProviderStateMixin
                     child: Center(
                       child: Icon(
                         Icons.person,
-                        size: 40,
+                        size: 35 * textScale, // Reduced icon size
                         color: const Color(0xFF2E96B2),
                       ),
                     ),
@@ -979,12 +987,14 @@ class _HomePageState extends State<HomePage> with SingleTickerProviderStateMixin
                 // User Name
                 Text(
                   userName,
-                  style: const TextStyle(
-                    fontSize: 24,
+                  style: TextStyle(
+                    fontSize: 20 * textScale,
                     fontWeight: FontWeight.bold,
                     color: Colors.white,
                   ),
                   textAlign: TextAlign.center,
+                  maxLines: 2,
+                  overflow: TextOverflow.ellipsis,
                 ),
                 const SizedBox(height: 8),
 
@@ -1003,27 +1013,9 @@ class _HomePageState extends State<HomePage> with SingleTickerProviderStateMixin
                           borderRadius: BorderRadius.circular(12),
                         ),
                         child: Text(
-                          "Loading...",
+                          AppLocalizations.of(context)!.translate('loading'),
                           style: TextStyle(
-                            fontSize: 14,
-                            color: Colors.white.withOpacity(0.9),
-                            fontWeight: FontWeight.w500,
-                          ),
-                        ),
-                      );
-                    }
-
-                    if (snapshot.hasError || !snapshot.hasData || !snapshot.data!.exists) {
-                      return Container(
-                        padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 6),
-                        decoration: BoxDecoration(
-                          color: Colors.white.withOpacity(0.2),
-                          borderRadius: BorderRadius.circular(12),
-                        ),
-                        child: Text(
-                          "User",
-                          style: TextStyle(
-                            fontSize: 14,
+                          fontSize: 12 * textScale,
                             color: Colors.white.withOpacity(0.9),
                             fontWeight: FontWeight.w500,
                           ),
@@ -1048,7 +1040,7 @@ class _HomePageState extends State<HomePage> with SingleTickerProviderStateMixin
                       child: Text(
                         userType.isNotEmpty ? userType.replaceFirst(userType[0], userType[0].toUpperCase()) : "User",
                         style: TextStyle(
-                          fontSize: 14,
+                          fontSize: 12 * textScale,
                           color: Colors.white.withOpacity(0.9),
                           fontWeight: FontWeight.w500,
                         ),
@@ -1072,10 +1064,11 @@ class _HomePageState extends State<HomePage> with SingleTickerProviderStateMixin
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
                   const SizedBox(height: 20),
+
                   // Elderly Connections Section
                   if (_elderlyConnections.isNotEmpty)
                     _buildDrawerSection(
-                      title: "Elderly Connections",
+                      title: AppLocalizations.of(context)!.translate('elderly_connections'),
                       icon: Icons.elderly,
                       items: _elderlyConnections
                           .map((elderly) => elderly['elderlyName']?.toString() ?? 'Unknown')
@@ -1085,45 +1078,46 @@ class _HomePageState extends State<HomePage> with SingleTickerProviderStateMixin
                   // Caregiver Connections Section
                   if (_caregiverConnections.isNotEmpty)
                     _buildDrawerSection(
-                      title: "Care Team",
+                      title: AppLocalizations.of(context)!.translate('care_team'),
                       icon: Icons.medical_services,
                       items: _caregiverConnections
                           .map((caregiver) => caregiver['caregiverName']?.toString() ?? 'Unknown')
                           .toList(),
                     ),
-                  const SizedBox(height: 20),
-                  // Settings Option
+
+                  // Settings Option - Moved to Bottom
                   Padding(
-                    padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
-                    child: Container(
-                      decoration: BoxDecoration(
-                        color: Colors.white,
-                        borderRadius: BorderRadius.circular(8),
-                        boxShadow: [
-                          BoxShadow(
-                            color: Colors.black.withOpacity(0.1),
-                            blurRadius: 6,
-                            offset: const Offset(0, 2),
-                          ),
-                        ],
-                      ),
-                      child: ListTile(
-                        leading: const Icon(Icons.settings, color: Color(0xFF2E96B2)),
-                        title: const Text(
-                          "Settings",
-                          style: TextStyle(fontSize: 16, fontWeight: FontWeight.w600),
+                      padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
+                      child: Container(
+                        decoration: BoxDecoration(
+                          color: Colors.white,
+                          borderRadius: BorderRadius.circular(8),
+                          boxShadow: [
+                            BoxShadow(
+                              color: Colors.black.withOpacity(0.1),
+                              blurRadius: 6,
+                              offset: const Offset(0, 2),
+                            ),
+                          ],
                         ),
-                        trailing: const Icon(Icons.chevron_right, color: Colors.grey),
-                        onTap: () {
-                          Navigator.pop(context);
-                          Navigator.push(
-                            context,
-                            MaterialPageRoute(builder: (context) => const SettingsPage()),
-                          );
-                        },
+                        child: ListTile(
+                          leading: Icon(Icons.settings, color: Color(0xFF2E96B2), size: 24 * textScale),
+                          title: Text(
+                            AppLocalizations.of(context)!.translate('settings'),
+                            style: TextStyle(fontSize: 14 * textScale, fontWeight: FontWeight.w600),
+                          ),
+                          trailing: Icon(Icons.chevron_right, color: Colors.grey, size: 24 * textScale),
+                          onTap: () {
+                            Navigator.pop(context);
+                            Navigator.push(
+                              context,
+                              MaterialPageRoute(builder: (context) => const SettingsPage()),
+                            );
+                          },
+                        ),
                       ),
-                    ),
                   ),
+
                   const SizedBox(height: 20),
                 ],
               ),
@@ -1146,15 +1140,15 @@ class _HomePageState extends State<HomePage> with SingleTickerProviderStateMixin
                 elevation: 2,
                 shadowColor: Colors.red.withOpacity(0.3),
               ),
-              child: const Row(
+              child: Row(
                 mainAxisAlignment: MainAxisAlignment.center,
                 children: [
-                  Icon(Icons.logout, size: 20),
-                  SizedBox(width: 8),
+                  Icon(Icons.logout, size: 20 * textScale),
+                  const SizedBox(width: 8),
                   Text(
-                    'Logout',
+                    AppLocalizations.of(context)!.translate('logout'),
                     style: TextStyle(
-                      fontSize: 16,
+                      fontSize: 14 * textScale,
                       fontWeight: FontWeight.w600,
                     ),
                   ),
@@ -1168,28 +1162,30 @@ class _HomePageState extends State<HomePage> with SingleTickerProviderStateMixin
   }
 
   Widget _buildEmptyDrawerState() {
+    final textScale = Provider.of<TextSizeProvider>(context).textScaleFactor;
     return Center(
       child: Padding(
         padding: const EdgeInsets.all(20),
         child: Column(
           mainAxisAlignment: MainAxisAlignment.center,
           children: [
-            Icon(Icons.people_outline, size: 60, color: Colors.grey[400]),
+            Icon(Icons.people_outline, size: 60 * textScale, color: Colors.grey[400]),
             SizedBox(height: 16),
             Text(
-              "No connections yet",
+              AppLocalizations.of(context)!.translate('no_connections'),
               style: TextStyle(
-                fontSize: 16,
+                fontSize: 16 * textScale,
                 color: Colors.grey[600],
                 fontWeight: FontWeight.w500,
               ),
+              textAlign: TextAlign.center,
             ),
             SizedBox(height: 8),
             Text(
-              "Add elderly or invite caregivers to get started",
+              AppLocalizations.of(context)!.translate('add_connections_prompt'),
               textAlign: TextAlign.center,
               style: TextStyle(
-                fontSize: 14,
+                fontSize: 14 * textScale,
                 color: Colors.grey[500],
               ),
             ),
@@ -1204,6 +1200,7 @@ class _HomePageState extends State<HomePage> with SingleTickerProviderStateMixin
     required IconData icon,
     required List<String> items,
   }) {
+    final textScale = Provider.of<TextSizeProvider>(context).textScaleFactor;
     return Padding(
       padding: const EdgeInsets.symmetric(vertical: 8, horizontal: 16),
       child: Column(
@@ -1217,15 +1214,21 @@ class _HomePageState extends State<HomePage> with SingleTickerProviderStateMixin
                 Icon(
                   icon,
                   color: const Color(0xFF2E96B2),
-                  size: 22,
+                  size: 24 * textScale,
                 ),
                 const SizedBox(width: 12),
-                Text(
-                  title,
-                  style: const TextStyle(
-                    fontSize: 18,
-                    fontWeight: FontWeight.w600,
-                    color: Colors.black,
+                Expanded(
+                  child: FittedBox(
+                    fit: BoxFit.scaleDown,
+                    alignment: Alignment.centerLeft,
+                    child: Text(
+                      title,
+                      style: TextStyle(
+                        fontSize: 16 * textScale,
+                        fontWeight: FontWeight.w600,
+                        color: Colors.black,
+                      ),
+                    ),
                   ),
                 ),
               ],
@@ -1233,64 +1236,68 @@ class _HomePageState extends State<HomePage> with SingleTickerProviderStateMixin
           ),
 
           // Section Items - Limited to show only a few items
-          ...items.take(5).map((item) => Container(
-            margin: const EdgeInsets.symmetric(vertical: 4, horizontal: 8),
-            decoration: BoxDecoration(
-              color: Colors.white,
-              borderRadius: BorderRadius.circular(8),
-              boxShadow: [
-                BoxShadow(
-                  color: Colors.black.withOpacity(0.1),
-                  blurRadius: 6,
-                  offset: const Offset(0, 2),
-                ),
-              ],
-            ),
-            child: ListTile(
-              dense: true,
-              contentPadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
-              leading: Container(
-                width: 8,
-                height: 8,
-                decoration: const BoxDecoration(
-                  color: Color(0xFF2E96B2),
-                  shape: BoxShape.circle,
-                ),
+          ...items.take(5).map((item) => Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 0, vertical: 4),
+            child: Container(
+              decoration: BoxDecoration(
+                color: Colors.white,
+                borderRadius: BorderRadius.circular(8),
+                boxShadow: [
+                  BoxShadow(
+                    color: Colors.black.withOpacity(0.1),
+                    blurRadius: 6,
+                    offset: const Offset(0, 2),
+                  ),
+                ],
               ),
-              title: Text(
-                item,
-                style: const TextStyle(
-                  fontSize: 14,
-                  fontWeight: FontWeight.w500,
+              child: ListTile(
+                dense: true,
+                contentPadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
+                leading: Container(
+                  width: 8 * textScale,
+                  height: 8 * textScale,
+                  decoration: const BoxDecoration(
+                    color: Color(0xFF2E96B2),
+                    shape: BoxShape.circle,
+                  ),
                 ),
-              ),
-              trailing: const Icon(
-                Icons.chevron_right,
-                color: Colors.grey,
-                size: 20,
-              ),
-              onTap: () {
-                Navigator.pop(context);
-                // Find the elderly ID from the connections list
-                final elderlyConnection = _elderlyConnections.firstWhere(
-                      (elderly) => elderly['elderlyName'] == item,
-                  orElse: () => {},
-                );
-
-                if (elderlyConnection.isNotEmpty) {
-                  Navigator.push(
-                    context,
-                    MaterialPageRoute(
-                      builder: (context) => ElderlyMedicationDashboard(
-                        elderlyId: elderlyConnection['elderlyId'] ?? '',
-                        elderlyName: item,
-                      ),
-                    ),
+                title: Text(
+                  item,
+                  style: TextStyle(
+                    fontSize: 14 * textScale,
+                    fontWeight: FontWeight.w500,
+                  ),
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                ),
+                trailing: Icon(
+                  Icons.chevron_right,
+                  color: Colors.grey,
+                  size: 20 * textScale,
+                ),
+                onTap: () {
+                  Navigator.pop(context);
+                  // Find the elderly ID from the connections list
+                  final elderlyConnection = _elderlyConnections.firstWhere(
+                        (elderly) => elderly['elderlyName'] == item,
+                    orElse: () => {},
                   );
-                }
-              },
+
+                  if (elderlyConnection.isNotEmpty) {
+                    Navigator.push(
+                      context,
+                      MaterialPageRoute(
+                        builder: (context) => ElderlyMedicationDashboard(
+                          elderlyId: elderlyConnection['elderlyId'] ?? '',
+                          elderlyName: item,
+                        ),
+                      ),
+                    );
+                  }
+                },
+              ),
             ),
-          )).toList(),
+          )),
 
           // Show "more" indicator if there are more items
           if (items.length > 5)
@@ -1299,7 +1306,7 @@ class _HomePageState extends State<HomePage> with SingleTickerProviderStateMixin
               child: Text(
                 "+ ${items.length - 5} more...",
                 style: TextStyle(
-                  fontSize: 12,
+                  fontSize: 14 * textScale,
                   color: Colors.grey[600],
                   fontStyle: FontStyle.italic,
                 ),
@@ -1320,12 +1327,12 @@ class _HomePageState extends State<HomePage> with SingleTickerProviderStateMixin
       builder: (BuildContext context) {
         return AlertDialog(
           shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
-          title: const Text('Logout'),
-          content: const Text('Are you sure you want to logout?'),
+          title: Text(AppLocalizations.of(context)!.translate('logout')),
+          content: Text(AppLocalizations.of(context)!.translate('logout_confirmation')),
           actions: [
             TextButton(
               onPressed: () => Navigator.pop(context),
-              child: const Text('Cancel'),
+              child: Text(AppLocalizations.of(context)!.translate('cancel')),
             ),
             TextButton(
               onPressed: () {
@@ -1336,8 +1343,8 @@ class _HomePageState extends State<HomePage> with SingleTickerProviderStateMixin
                   MaterialPageRoute(builder: (context) => StartPage()),
                 );
               },
-              child: const Text(
-                'Logout',
+              child: Text(
+                AppLocalizations.of(context)!.translate('logout'),
                 style: TextStyle(color: Colors.red, fontWeight: FontWeight.bold),
               ),
             ),

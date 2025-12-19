@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:firebase_auth/firebase_auth.dart';
 import '../home.dart';
 import 'signup.dart';
+import '../services/app_localizations.dart';
 
 class LoginPage extends StatefulWidget {
   const LoginPage({super.key});
@@ -66,8 +67,8 @@ class _LoginPageState extends State<LoginPage> {
                 ),
               ),
 
-              const Text(
-                "Login",
+              Text(
+                AppLocalizations.of(context)!.translate('login'),
                 style: TextStyle(
                   fontSize: 48,
                   fontWeight: FontWeight.w700,
@@ -79,7 +80,7 @@ class _LoginPageState extends State<LoginPage> {
 
               // Email
               _buildTextField(
-                hintText: "Email",
+                hintText: AppLocalizations.of(context)!.translate('email'),
                 prefixIcon: Icons.email_outlined,
                 isPassword: false,
                 controller: _emailController,
@@ -89,7 +90,7 @@ class _LoginPageState extends State<LoginPage> {
 
               // Password
               _buildTextField(
-                hintText: "Password",
+                hintText: AppLocalizations.of(context)!.translate('password'),
                 prefixIcon: Icons.lock_outline,
                 isPassword: true,
                 controller: _passwordController,
@@ -106,8 +107,8 @@ class _LoginPageState extends State<LoginPage> {
                 alignment: Alignment.centerRight,
                 child: GestureDetector(
                   onTap: _forgotPassword,
-                  child: const Text(
-                    "Forgot Password?",
+                  child: Text(
+                    AppLocalizations.of(context)!.translate('forgot_password'),
                     style: TextStyle(
                       color: Color(0xFF2E96B2),
                       fontSize: 14,
@@ -141,8 +142,8 @@ class _LoginPageState extends State<LoginPage> {
                     color: Colors.white,
                     strokeWidth: 2,
                   )
-                      : const Text(
-                    "Login",
+                      : Text(
+                    AppLocalizations.of(context)!.translate('login'),
                     style: TextStyle(
                       color: Colors.white,
                       fontSize: 20,
@@ -160,7 +161,7 @@ class _LoginPageState extends State<LoginPage> {
                   Padding(
                     padding: const EdgeInsets.symmetric(horizontal: 16),
                     child: Text(
-                      "OR",
+                      AppLocalizations.of(context)!.translate('or'),
                       style: TextStyle(color: Colors.grey[600]),
                     ),
                   ),
@@ -180,12 +181,12 @@ class _LoginPageState extends State<LoginPage> {
                 },
                 child: Row(
                   mainAxisAlignment: MainAxisAlignment.center,
-                  children: const [
+                  children: [
                     Icon(Icons.person_add_alt_1,
                         color: Color(0xFF2E96B2), size: 18),
                     SizedBox(width: 8),
                     Text(
-                      "Create a New Account",
+                      AppLocalizations.of(context)!.translate('create_account'),
                       style: TextStyle(
                         color: Color(0xFF2E96B2),
                         fontSize: 16,
@@ -270,7 +271,7 @@ class _LoginPageState extends State<LoginPage> {
       );
     } on FirebaseAuthException catch (e) {
       ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(content: Text(e.message ?? 'Login failed')),
+        SnackBar(content: Text(e.message ?? AppLocalizations.of(context)!.translate('login_failed'))),
       );
     }
 
@@ -280,7 +281,7 @@ class _LoginPageState extends State<LoginPage> {
   void _forgotPassword() async {
     if (_emailController.text.isEmpty) {
       ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(content: Text('Enter your email first.')),
+        SnackBar(content: Text(AppLocalizations.of(context)!.translate('enter_email'))),
       );
       return;
     }
@@ -291,11 +292,11 @@ class _LoginPageState extends State<LoginPage> {
       );
 
       ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(content: Text('Password reset email sent!')),
+        SnackBar(content: Text(AppLocalizations.of(context)!.translate('reset_email_sent'))),
       );
     } catch (e) {
       ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(content: Text('Failed to send reset email.')),
+        SnackBar(content: Text(AppLocalizations.of(context)!.translate('failed_reset_email'))),
       );
     }
   }

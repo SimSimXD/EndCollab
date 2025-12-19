@@ -1,8 +1,10 @@
 import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
+import '../../services/app_localizations.dart';
 import '../medicationModel.dart';
 import 'addDescription.dart';
+import 'confirmAdd.dart';
 
 class MedDosagePage extends StatefulWidget {
   final Medication medication;
@@ -15,6 +17,7 @@ class MedDosagePage extends StatefulWidget {
 
 class _MedDosagePageState extends State<MedDosagePage> {
   final TextEditingController quantityCtrl = TextEditingController();
+  bool _highDosageConfirmed = false;
   final TextEditingController descriptionCtrl = TextEditingController();
 
   final List<String> frequencies = [
@@ -429,17 +432,17 @@ class _MedDosagePageState extends State<MedDosagePage> {
     if (!isAutoMealTiming) return null;
 
     if (widget.medication.requiresMeal == true) {
-      return "✓ Recommends: Take with food";
+      return AppLocalizations.of(context)!.translate('recommend_with_food');
     } else if (widget.medication.requiresMeal == false) {
-      return "✓ Recommends: Can be taken anytime";
+      return AppLocalizations.of(context)!.translate('recommend_anytime');
     }
 
     if (widget.medication.databaseEntry != null) {
       final requiresMeal = widget.medication.databaseEntry!['requiresMeal'];
       if (requiresMeal == true) {
-        return "✓ Recommends: Take with food";
+        return AppLocalizations.of(context)!.translate('recommend_with_food');
       } else if (requiresMeal == false) {
-        return "✓ Recommends: Can be taken anytime";
+        return AppLocalizations.of(context)!.translate('recommend_anytime');
       }
     }
 
@@ -447,18 +450,18 @@ class _MedDosagePageState extends State<MedDosagePage> {
     if (medSpecificTiming.isNotEmpty) {
       switch (medSpecificTiming) {
         case 'On empty stomach':
-          return "✓ Common practice: Take on empty stomach";
+          return AppLocalizations.of(context)!.translate('common_empty_stomach');
         case 'With meal':
-          return "✓ Common practice: Take with food";
+          return AppLocalizations.of(context)!.translate('common_with_food');
         case 'Before bedtime':
-          return "✓ Common practice: Take before bedtime";
+          return AppLocalizations.of(context)!.translate('common_before_bed');
       }
     }
 
     final form = widget.medication.dosageForm;
     final formTiming = formToMealTiming[form];
     if (formTiming != null) {
-      return "✓ Form-based suggestion: $formTiming";
+      return "${AppLocalizations.of(context)!.translate('form_suggestion_prefix')}: $formTiming";
     }
 
     return null;
@@ -544,7 +547,7 @@ class _MedDosagePageState extends State<MedDosagePage> {
           if (selectedStartDate != null && picked.isBefore(selectedStartDate!)) {
             ScaffoldMessenger.of(context).showSnackBar(
               SnackBar(
-                content: Text('End date must be after start date'),
+                content: Text(AppLocalizations.of(context)!.translate('end_date_error')),
                 backgroundColor: Colors.red,
               ),
             );
@@ -675,8 +678,8 @@ class _MedDosagePageState extends State<MedDosagePage> {
                     ],
                   ),
                   const SizedBox(height: 15),
-                  const Text(
-                    "Dosage Details",
+                  Text(
+                    AppLocalizations.of(context)!.translate('dosage_details'),
                     style: TextStyle(
                       color: Colors.white,
                       fontSize: 22,
@@ -685,7 +688,7 @@ class _MedDosagePageState extends State<MedDosagePage> {
                   ),
                   const SizedBox(height: 5),
                   Text(
-                    "Please fill in the Medication Dosage Details",
+                    AppLocalizations.of(context)!.translate('dosage_details_subtitle'),
                     style: TextStyle(
                       color: Colors.white.withOpacity(0.8),
                       fontSize: 14,
@@ -717,8 +720,8 @@ class _MedDosagePageState extends State<MedDosagePage> {
                               crossAxisAlignment: CrossAxisAlignment.start,
                               children: [
                                 // Form display
-                                const Text(
-                                  "Medication Form",
+                                Text(
+                                  AppLocalizations.of(context)!.translate('medication_form'),
                                   style: TextStyle(
                                     fontSize: 18,
                                     fontWeight: FontWeight.w600,
@@ -755,7 +758,7 @@ class _MedDosagePageState extends State<MedDosagePage> {
                                 const SizedBox(height: 20),
 
                                 // Dosage
-                                _buildSectionTitle("Dosage"),
+                                _buildSectionTitle(AppLocalizations.of(context)!.translate('dosage')),
                                 const SizedBox(height: 10),
                                 Row(
                                   children: [
@@ -763,7 +766,7 @@ class _MedDosagePageState extends State<MedDosagePage> {
                                       flex: 2,
                                       child: _buildTextField(
                                         controller: quantityCtrl,
-                                        hint: useIntegerInput ? "e.g., 1, 2, 3" : "e.g., 1.5, 2.0, 3.5",
+                                        hint: useIntegerInput ? AppLocalizations.of(context)!.translate('dosage_hint_int') : AppLocalizations.of(context)!.translate('dosage_hint_dec'),
                                         keyboardType: useIntegerInput ? TextInputType.number : TextInputType.numberWithOptions(decimal: true),
                                         isIntegerInput: useIntegerInput,
                                       ),
@@ -784,7 +787,7 @@ class _MedDosagePageState extends State<MedDosagePage> {
                                 const SizedBox(height: 25),
 
                                 // Frequency
-                                _buildSectionTitle("Frequency"),
+                                _buildSectionTitle(AppLocalizations.of(context)!.translate('frequency')),
                                 const SizedBox(height: 10),
                                 _buildDropdown(
                                   value: selectedFrequency,
@@ -796,7 +799,7 @@ class _MedDosagePageState extends State<MedDosagePage> {
                                 const SizedBox(height: 25),
 
                                 // Meal Timing
-                                _buildSectionTitle("When to take"),
+                                _buildSectionTitle(AppLocalizations.of(context)!.translate('when_to_take')),
                                 if (mealTimingRecommendation != null)
                                   Padding(
                                     padding: const EdgeInsets.only(bottom: 8),
@@ -823,7 +826,7 @@ class _MedDosagePageState extends State<MedDosagePage> {
                                 const SizedBox(height: 25),
 
                                 // Duration with date selection
-                                _buildSectionTitle("Duration"),
+                                _buildSectionTitle(AppLocalizations.of(context)!.translate('duration_label')),
                                 const SizedBox(height: 10),
 
                                 // Duration dropdown
@@ -841,24 +844,24 @@ class _MedDosagePageState extends State<MedDosagePage> {
 
                                 // Start Date selection (always visible)
                                 const SizedBox(height: 16),
-                                _buildSectionTitle("Start Date"),
+                                _buildSectionTitle(AppLocalizations.of(context)!.translate('start_date_label')),
                                 const SizedBox(height: 8),
                                 _buildDatePicker(
                                   context: context,
                                   date: selectedStartDate,
-                                  label: "Select Start Date",
+                                  label: AppLocalizations.of(context)!.translate('select_start_date'),
                                   onTap: () => _selectDate(context, true),
                                 ),
 
                                 // Custom dates section (only for custom dates)
                                 if (showCustomDateFields) ...[
                                   const SizedBox(height: 16),
-                                  _buildSectionTitle("End Date"),
+                                  _buildSectionTitle(AppLocalizations.of(context)!.translate('end_date_label')),
                                   const SizedBox(height: 8),
                                   _buildDatePicker(
                                     context: context,
                                     date: selectedEndDate,
-                                    label: "Select End Date",
+                                    label: AppLocalizations.of(context)!.translate('select_end_date'),
                                     onTap: () => _selectDate(context, false),
                                   ),
                                 ] else if (selectedEndDate != null) ...[
@@ -883,7 +886,7 @@ class _MedDosagePageState extends State<MedDosagePage> {
                                             crossAxisAlignment: CrossAxisAlignment.start,
                                             children: [
                                               Text(
-                                                "Calculated End Date:",
+                                                AppLocalizations.of(context)!.translate('calculated_end_date'),
                                                 style: TextStyle(
                                                   fontSize: 14,
                                                   color: Colors.grey[600],
@@ -925,8 +928,8 @@ class _MedDosagePageState extends State<MedDosagePage> {
                                         Expanded(
                                           child: Text(
                                             selectedEndDate == null
-                                                ? "Starting from ${_formatDate(selectedStartDate)} - No end date"
-                                                : "${selectedDuration != 'Custom dates' ? 'Duration: $selectedDuration' : 'Custom duration'}\n${_formatDate(selectedStartDate)} - ${_formatDate(selectedEndDate)}",
+                                                ? AppLocalizations.of(context)!.translate('starting_from_no_end').replaceFirst('{startDate}', _formatDate(selectedStartDate))
+                                                : "${selectedDuration != 'Custom dates' ? AppLocalizations.of(context)!.translate('duration_summary').replaceFirst('{duration}', _getLocalizedLabel(selectedDuration)) : AppLocalizations.of(context)!.translate('custom_duration')}\n${_formatDate(selectedStartDate)} - ${_formatDate(selectedEndDate)}",
                                             style: TextStyle(
                                               fontSize: 14,
                                               color: Colors.grey[700],
@@ -953,8 +956,8 @@ class _MedDosagePageState extends State<MedDosagePage> {
                                 onPressed: () {
                                   if (quantityCtrl.text.isEmpty) {
                                     ScaffoldMessenger.of(context).showSnackBar(
-                                      const SnackBar(
-                                        content: Text('Please enter dosage quantity'),
+                                      SnackBar(
+                                        content: Text(AppLocalizations.of(context)!.translate('error_enter_dosage_quantity')),
                                         backgroundColor: Colors.red,
                                       ),
                                     );
@@ -967,7 +970,7 @@ class _MedDosagePageState extends State<MedDosagePage> {
                                     if (value == null || value <= 0) {
                                       ScaffoldMessenger.of(context).showSnackBar(
                                         SnackBar(
-                                          content: Text('Please enter a valid whole number for ${widget.medication.dosageForm}'),
+                                          content: Text(AppLocalizations.of(context)!.translate('error_valid_whole_number').replaceAll('{form}', widget.medication.dosageForm ?? '')),
                                           backgroundColor: Colors.red,
                                         ),
                                       );
@@ -999,13 +1002,9 @@ class _MedDosagePageState extends State<MedDosagePage> {
                                       maxLimit = 5.0;
                                     }
 
-                                    if (value > maxLimit) {
-                                      ScaffoldMessenger.of(context).showSnackBar(
-                                        SnackBar(
-                                          content: Text('Dosage quantity seems too high (max ${maxLimit.toStringAsFixed(0)} $selectedUnit). Please check.'),
-                                          backgroundColor: Colors.red,
-                                        ),
-                                      );
+                                    if (value > maxLimit && !_highDosageConfirmed) {
+                                      // Show warning about high dosage
+                                      _showHighDosageWarning(value, unit);
                                       return;
                                     }
                                   } else {
@@ -1013,8 +1012,8 @@ class _MedDosagePageState extends State<MedDosagePage> {
                                     final value = double.tryParse(quantityCtrl.text);
                                     if (value == null || value <= 0) {
                                       ScaffoldMessenger.of(context).showSnackBar(
-                                        const SnackBar(
-                                          content: Text('Please enter a valid positive number'),
+                                        SnackBar(
+                                          content: Text(AppLocalizations.of(context)!.translate('error_valid_positive_number')),
                                           backgroundColor: Colors.red,
                                         ),
                                       );
@@ -1039,24 +1038,30 @@ class _MedDosagePageState extends State<MedDosagePage> {
                                       maxLimit = 10.0;
                                     }
 
-                                    if (value > maxLimit) {
-                                      ScaffoldMessenger.of(context).showSnackBar(
-                                        SnackBar(
-                                          content: Text('Dosage quantity seems too high (max ${maxLimit.toStringAsFixed(0)} $selectedUnit). Please check.'),
-                                          backgroundColor: Colors.red,
-                                        ),
-                                      );
+                                    if (value > maxLimit && !_highDosageConfirmed) {
+                                      // Show warning about high dosage
+                                      _showHighDosageWarning(value, unit);
                                       return;
                                     }
                                   }
 
                                   if (selectedStartDate == null) {
                                     ScaffoldMessenger.of(context).showSnackBar(
-                                      const SnackBar(
-                                        content: Text('Please select a start date'),
+                                      SnackBar(
+                                        content: Text(AppLocalizations.of(context)!.translate('error_select_start_date')),
                                         backgroundColor: Colors.red,
                                       ),
                                     );
+                                    return;
+                                  }
+
+                                  if (showCustomDateFields && selectedEndDate != null && selectedEndDate!.isBefore(selectedStartDate!)) {
+                                      ScaffoldMessenger.of(context).showSnackBar(
+                                        SnackBar(
+                                          content: Text(AppLocalizations.of(context)!.translate('error_end_date_before_start')),
+                                          backgroundColor: Colors.red,
+                                        ),
+                                      );
                                     return;
                                   }
 
@@ -1090,9 +1095,9 @@ class _MedDosagePageState extends State<MedDosagePage> {
                                     borderRadius: BorderRadius.circular(10),
                                   ),
                                 ),
-                                child: const Text(
-                                  "Next",
-                                  style: TextStyle(
+                                child: Text(
+                                  AppLocalizations.of(context)!.translate('next'),
+                                  style: const TextStyle(
                                     fontSize: 18,
                                     color: Colors.white,
                                     fontWeight: FontWeight.bold,
@@ -1110,6 +1115,95 @@ class _MedDosagePageState extends State<MedDosagePage> {
             ),
 
   );
+  }
+
+  void _showHighDosageWarning(num value, String unit) {
+    showDialog(
+      context: context,
+      builder: (context) => AlertDialog(
+        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(20)),
+        title: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Container(
+              padding: const EdgeInsets.all(16),
+              decoration: BoxDecoration(
+                color: Colors.orange.withOpacity(0.1),
+                shape: BoxShape.circle,
+              ),
+              child: const Icon(
+                Icons.warning_amber_rounded,
+                color: Colors.orange,
+                size: 40,
+              ),
+            ),
+            const SizedBox(height: 16),
+            Text(
+              AppLocalizations.of(context)!.translate('high_dosage_warning'),
+              textAlign: TextAlign.center,
+              style: const TextStyle(
+                fontSize: 20,
+                fontWeight: FontWeight.bold,
+                height: 1.2,
+              ),
+            ),
+          ],
+        ),
+        content: SingleChildScrollView(
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Text(
+                AppLocalizations.of(context)!.translate('error_unusually_high_dosage')
+                    .replaceAll('{value}', value.toString())
+                    .replaceAll('{unit}', unit),
+                textAlign: TextAlign.center,
+                style: TextStyle(
+                  fontSize: 16,
+                  color: Colors.grey[700],
+                  height: 1.4,
+                ),
+              ),
+            ],
+          ),
+        ),
+        actionsAlignment: MainAxisAlignment.spaceEvenly,
+        actionsPadding: const EdgeInsets.fromLTRB(20, 0, 20, 20),
+        actions: [
+          ElevatedButton(
+            onPressed: () {
+              setState(() {
+                _highDosageConfirmed = true;
+              });
+              Navigator.pop(context);
+            },
+            style: ElevatedButton.styleFrom(
+              backgroundColor: Colors.grey,
+              shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
+              padding: const EdgeInsets.symmetric(horizontal: 24, vertical: 12),
+              elevation: 0,
+            ),
+            child: Text(
+              AppLocalizations.of(context)!.translate('confirm'),
+              style: const TextStyle(color: Colors.white, fontSize: 16, fontWeight: FontWeight.bold),
+            ),
+          ),
+          ElevatedButton(
+            onPressed: () => Navigator.pop(context),
+            style: ElevatedButton.styleFrom(
+              backgroundColor: const Color(0xFF2E96B2),
+              shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
+              padding: const EdgeInsets.symmetric(horizontal: 24, vertical: 12),
+              elevation: 0,
+            ),
+            child: Text(
+              AppLocalizations.of(context)!.translate('edit'),
+              style: TextStyle(color: Colors.white, fontSize: 16, fontWeight: FontWeight.bold),
+            ),
+          ),
+        ],
+      ),
+    );
   }
 
   Widget _buildSectionTitle(String title) {
@@ -1156,6 +1250,69 @@ class _MedDosagePageState extends State<MedDosagePage> {
     );
   }
 
+  String _getLocalizedLabel(String key) {
+    if (!mounted) return key;
+    final loc = AppLocalizations.of(context);
+    if (loc == null) return key;
+
+    final Map<String, String> map = {
+      // Frequencies
+      'Once daily': loc.translate('freq_once_daily'),
+      'Twice a day': loc.translate('freq_twice_day'),
+      '3 times a day': loc.translate('freq_3_times_day'),
+      '4 times a day': loc.translate('freq_4_times_day'),
+      'Every 4 hours': loc.translate('freq_every_4_hours'),
+      'Every 6 hours': loc.translate('freq_every_6_hours'),
+      'Every 8 hours': loc.translate('freq_every_8_hours'),
+      'Every 12 hours': loc.translate('freq_every_12_hours'),
+      'Weekly': loc.translate('freq_weekly'),
+      'As needed': loc.translate('freq_as_needed'),
+
+      // Units
+      'tablet(s)': loc.translate('unit_tablet'),
+      'capsule(s)': loc.translate('unit_capsule'),
+      'ml': loc.translate('unit_ml'),
+      'mg': loc.translate('unit_mg'),
+      'drops': loc.translate('unit_drops'),
+      'puff(s)': loc.translate('unit_puff'),
+      'spray(s)': loc.translate('unit_spray'),
+      'g': loc.translate('unit_g'),
+      'tsp': loc.translate('unit_tsp'),
+      'tbsp': loc.translate('unit_tbsp'),
+      'units': loc.translate('unit_units'),
+      'inhalation(s)': loc.translate('unit_inhalation'),
+      'application(s)': loc.translate('unit_application'),
+      'suppository': loc.translate('unit_suppository'),
+      'piece(s)': loc.translate('unit_piece'),
+      'patch': loc.translate('unit_patch'),
+      'sachet(s)': loc.translate('unit_sachet'),
+
+      // Meal Timings
+      'Before meal': loc.translate('timing_before_meal'),
+      'After meal': loc.translate('timing_after_meal'),
+      'With meal': loc.translate('timing_with_meal'),
+      'On empty stomach': loc.translate('timing_empty_stomach'),
+      'Before bedtime': loc.translate('timing_before_bedtime'),
+      'Anytime': loc.translate('timing_anytime'),
+
+      // Durations
+      '3 days': loc.translate('dur_3_days'),
+      '5 days': loc.translate('dur_5_days'),
+      '1 week': loc.translate('dur_1_week'),
+      '2 weeks': loc.translate('dur_2_weeks'),
+      '3 weeks': loc.translate('dur_3_weeks'),
+      '4 weeks (1 month)': loc.translate('dur_4_weeks'),
+      '2 months': loc.translate('dur_2_months'),
+      '3 months': loc.translate('dur_3_months'),
+      '6 months': loc.translate('dur_6_months'),
+      'Ongoing': loc.translate('dur_ongoing'),
+      'As prescribed': loc.translate('dur_as_prescribed'),
+      'Custom dates': loc.translate('dur_custom_dates'),
+    };
+
+    return map[key] ?? key;
+  }
+
   Widget _buildDropdown({
     required String value,
     required List<String> items,
@@ -1181,8 +1338,8 @@ class _MedDosagePageState extends State<MedDosagePage> {
           items: items
               .map((item) => DropdownMenuItem(
             value: item,
-            child: Text(
-              item,
+              child: Text(
+                _getLocalizedLabel(item),
               style: const TextStyle(
                 fontSize: 18,
                 fontWeight: FontWeight.w500,

@@ -8,6 +8,7 @@ import 'medicationDetails.dart';
 import 'medicationManagement/addName.dart';
 import 'medicationModel.dart';
 import 'medicationReport.dart';
+import '../services/app_localizations.dart';
 
 
 class MedicationHomePage extends StatefulWidget {
@@ -84,7 +85,7 @@ class _MedicationHomePageState extends State<MedicationHomePage> {
       ScaffoldMessenger.of(context).showSnackBar(
         SnackBar(
           content: Text(
-            "${medication.name} ${newSuspendedStatus ? 'suspended' : 'activated'}",
+            "${medication.name} ${newSuspendedStatus ? AppLocalizations.of(context)!.translate('medication_suspended_msg') : AppLocalizations.of(context)!.translate('medication_recovered_msg')}",
           ),
           backgroundColor: newSuspendedStatus ? Colors.orange : Colors.green,
         ),
@@ -93,7 +94,7 @@ class _MedicationHomePageState extends State<MedicationHomePage> {
       print("Error updating suspension status: $e");
       ScaffoldMessenger.of(context).showSnackBar(
         SnackBar(
-          content: Text("Failed to update medication status"),
+          content: Text(AppLocalizations.of(context)!.translate('status_update_failed')),
           backgroundColor: Colors.red,
         ),
       );
@@ -336,7 +337,7 @@ class _MedicationHomePageState extends State<MedicationHomePage> {
               ),
               SizedBox(height: 20),
               Text(
-                "Filter Medications",
+                AppLocalizations.of(context)!.translate('filter_title'),
                 style: TextStyle(
                   fontSize: 20,
                   fontWeight: FontWeight.bold,
@@ -361,13 +362,13 @@ class _MedicationHomePageState extends State<MedicationHomePage> {
                   ),
                 ),
                 title: Text(
-                  "Low Stock Only",
+                  AppLocalizations.of(context)!.translate('filter_low_stock'),
                   style: TextStyle(
                     fontWeight: FontWeight.w600,
                   ),
                 ),
                 subtitle: Text(
-                  "Show medications with low stock",
+                  AppLocalizations.of(context)!.translate('filter_low_stock_subtitle'),
                   style: TextStyle(fontSize: 12, color: Colors.grey[600]),
                 ),
                 trailing: Switch(
@@ -408,13 +409,13 @@ class _MedicationHomePageState extends State<MedicationHomePage> {
                   ),
                 ),
                 title: Text(
-                  "Suspended Only",
+                  AppLocalizations.of(context)!.translate('filter_suspended'),
                   style: TextStyle(
                     fontWeight: FontWeight.w600,
                   ),
                 ),
                 subtitle: Text(
-                  "Show suspended medications",
+                   AppLocalizations.of(context)!.translate('filter_suspended_subtitle'),
                   style: TextStyle(fontSize: 12, color: Colors.grey[600]),
                 ),
                 trailing: Switch(
@@ -453,7 +454,7 @@ class _MedicationHomePageState extends State<MedicationHomePage> {
                       Navigator.pop(context);
                     },
                     icon: Icon(Icons.clear_all, size: 20),
-                    label: Text("Clear All Filters"),
+                    label: Text(AppLocalizations.of(context)!.translate('clear_filters')),
                     style: ElevatedButton.styleFrom(
                       backgroundColor: Color(0xFF2E96B2),
                       foregroundColor: Colors.white,
@@ -556,23 +557,27 @@ class _MedicationHomePageState extends State<MedicationHomePage> {
                     Row(
                       children: [
                         _buildModernBackButton(),
-                        Spacer(),
-                        Text(
-                          "My Medications",
-                          style: TextStyle(
-                            color: Colors.white,
-                            fontSize: 25,
-                            fontWeight: FontWeight.bold,
-                            letterSpacing: 0.5,
+                        Expanded(
+                          child: Padding(
+                            padding: const EdgeInsets.symmetric(horizontal: 8.0),
+                            child: Text(
+                              AppLocalizations.of(context)!.translate('my_medications'),
+                              textAlign: TextAlign.center,
+                              overflow: TextOverflow.ellipsis,
+                              style: TextStyle(
+                                color: Colors.white,
+                                fontSize: 23,
+                                fontWeight: FontWeight.bold,
+                                letterSpacing: 0.5,
+                              ),
+                            ),
                           ),
                         ),
-                        Spacer(),
                         Row(
                           children: [
                             _buildModernFilterButton(),
                             SizedBox(width: 8),
                             _buildModernReportButton(),
-                            SizedBox(width: 48), // Add spacing to prevent overlap with bell icon
                           ],
                         ),
                       ],
@@ -585,7 +590,7 @@ class _MedicationHomePageState extends State<MedicationHomePage> {
                           child: _buildStatCard(
                               icon: Icons.medication_liquid,
                               count: totalMeds.toString(),
-                              label: "Total",
+                              label: AppLocalizations.of(context)!.translate('total'),
                               color: Colors.white),
                         ),
                         SizedBox(width: 12),
@@ -593,7 +598,7 @@ class _MedicationHomePageState extends State<MedicationHomePage> {
                           child: _buildStatCard(
                               icon: Icons.warning_amber_rounded,
                               count: lowStockCount.toString(),
-                              label: "Low Stock",
+                              label: AppLocalizations.of(context)!.translate('low_stock'),
                               color: lowStockCount > 0
                                   ? Colors.orange[100]!
                                   : Colors.white),
@@ -639,8 +644,8 @@ class _MedicationHomePageState extends State<MedicationHomePage> {
                   Expanded(
                     child: Text(
                       showLowStockOnly
-                          ? "Showing low stock medications only"
-                          : "Showing suspended medications only",
+                          ? AppLocalizations.of(context)!.translate('active_filter_low_stock')
+                          : AppLocalizations.of(context)!.translate('active_filter_suspended'),
                       style: TextStyle(
                         color: Colors.grey[700],
                         fontSize: 14,
@@ -688,7 +693,7 @@ class _MedicationHomePageState extends State<MedicationHomePage> {
             ),
             child: TextField(
               decoration: InputDecoration(
-                hintText: "Search medications or categories...",
+                hintText: AppLocalizations.of(context)!.translate('search_hint'),
                 prefixIcon: Icon(Icons.search_rounded, color: Color(0xFF2E96B2), size: 28),
                 suffixIcon: searchQuery.isNotEmpty
                     ? IconButton(
@@ -761,24 +766,24 @@ class _MedicationHomePageState extends State<MedicationHomePage> {
                   children: [
                     Text(
                       showLowStockOnly
-                          ? "Low Stock Medications"
+                          ? AppLocalizations.of(context)!.translate('header_low_stock')
                           : showSuspendedOnly
-                          ? "Suspended Medications"
+                          ? AppLocalizations.of(context)!.translate('header_suspended_meds')
                           : selectedCategory == "All"
-                          ? "All Medications"
+                          ? AppLocalizations.of(context)!.translate('header_all_meds')
                           : selectedCategory,
                       style: TextStyle(fontSize: 20, fontWeight: FontWeight.bold, color: Colors.grey[800]),
                     ),
                     if (searchQuery.isNotEmpty)
                       Padding(
                         padding: const EdgeInsets.only(top: 4),
-                        child: Text('Search: "$searchQuery"', style: TextStyle(fontSize: 12, color: Color(0xFF2E96B2), fontWeight: FontWeight.w500)),
+                        child: Text('${AppLocalizations.of(context)!.translate('search_prefix')} "$searchQuery"', style: TextStyle(fontSize: 12, color: Color(0xFF2E96B2), fontWeight: FontWeight.w500)),
                       ),
                     if (showSuspendedOnly && meds.isNotEmpty)
                       Padding(
                         padding: const EdgeInsets.only(top: 4),
                         child: Text(
-                          '${meds.length} medication${meds.length == 1 ? '' : 's'} currently suspended',
+                          '${meds.length} ${AppLocalizations.of(context)!.translate('suspended_count_msg')}',
                           style: TextStyle(fontSize: 12, color: Colors.grey[600], fontWeight: FontWeight.w500),
                         ),
                       ),
@@ -787,7 +792,7 @@ class _MedicationHomePageState extends State<MedicationHomePage> {
                 Container(
                   padding: EdgeInsets.symmetric(horizontal: 12, vertical: 6),
                   decoration: BoxDecoration(color: Color(0xFF2E96B2).withOpacity(0.1), borderRadius: BorderRadius.circular(12)),
-                  child: Text("${meds.length} ${meds.length == 1 ? 'item' : 'items'}", style: TextStyle(color: Color(0xFF2E96B2), fontWeight: FontWeight.w600, fontSize: 14)),
+                  child: Text("${meds.length} ${meds.length == 1 ? AppLocalizations.of(context)!.translate('item_count') : AppLocalizations.of(context)!.translate('items_count')}", style: TextStyle(color: Color(0xFF2E96B2), fontWeight: FontWeight.w600, fontSize: 14)),
                 ),
               ],
             ),

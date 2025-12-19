@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:firebase_auth/firebase_auth.dart';
 import 'package:cloud_firestore/cloud_firestore.dart';
+import '../services/app_localizations.dart';
 
 class ProfilePage extends StatefulWidget {
   const ProfilePage({super.key});
@@ -61,11 +62,11 @@ class _ProfilePageState extends State<ProfilePage> {
       });
 
       ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(content: Text("Profile updated successfully")),
+        SnackBar(content: Text(AppLocalizations.of(context)!.translate('profile_updated'))),
       );
     } catch (e) {
       ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(content: Text("Error updating profile: $e")),
+        SnackBar(content: Text("${AppLocalizations.of(context)!.translate('error_profile')}$e")),
       );
     }
   }
@@ -116,8 +117,8 @@ class _ProfilePageState extends State<ProfilePage> {
       backgroundColor: Colors.white,
       appBar: AppBar(
         backgroundColor: const Color(0xFF2E96B2),
-        title: const Text(
-          'Profile',
+        title: Text(
+          AppLocalizations.of(context)!.translate('profile'),
           style: TextStyle(
             color: Colors.white,
             fontSize: 24,
@@ -181,7 +182,7 @@ class _ProfilePageState extends State<ProfilePage> {
                     // Name Field
                     _buildEditableItem(
                       icon: Icons.person_outline,
-                      label: "Name",
+                      label: AppLocalizations.of(context)!.translate('name'),
                       controller: _nameController,
                       enabled: isEditing,
                     ),
@@ -191,8 +192,8 @@ class _ProfilePageState extends State<ProfilePage> {
                     // Email Field
                     _buildProfileItem(
                       icon: Icons.email_outlined,
-                      label: 'Email',
-                      value: userData['UserEmail'] ?? 'Not set',
+                      label: AppLocalizations.of(context)!.translate('email'),
+                      value: userData['UserEmail'] ?? AppLocalizations.of(context)!.translate('not_set'),
                     ),
 
                     const SizedBox(height: 20),
@@ -200,7 +201,7 @@ class _ProfilePageState extends State<ProfilePage> {
                     // Age Field
                     _buildEditableItem(
                       icon: Icons.cake_outlined,
-                      label: "Age",
+                      label: AppLocalizations.of(context)!.translate('age'),
                       controller: _ageController,
                       enabled: isEditing,
                     ),
@@ -210,7 +211,7 @@ class _ProfilePageState extends State<ProfilePage> {
                     // Contact Field
                     _buildEditableItem(
                       icon: Icons.phone_outlined,
-                      label: "Contact",
+                      label: AppLocalizations.of(context)!.translate('contact'),
                       controller: _contactController,
                       enabled: isEditing,
                     ),
@@ -246,7 +247,9 @@ class _ProfilePageState extends State<ProfilePage> {
                   });
                 },
                 child: Text(
-                  isEditing ? "Save" : "Edit Profile",
+                  isEditing 
+                    ? AppLocalizations.of(context)!.translate('save') 
+                    : AppLocalizations.of(context)!.translate('edit_profile'),
                   style: TextStyle(
                     color: Colors.white,
                     fontSize: 18,
