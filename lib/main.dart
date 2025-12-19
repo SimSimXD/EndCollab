@@ -1,5 +1,7 @@
+import 'package:care_companion/services/enhanced_medication_service.dart';
 import 'package:firebase_auth/firebase_auth.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter_localizations/flutter_localizations.dart';
 import 'package:firebase_core/firebase_core.dart';
 import 'AccountManagement/StartPage.dart';
 import 'firebase_options.dart'; // <-- IMPORTANT
@@ -7,17 +9,42 @@ import 'AccountManagement/login.dart';
 import 'home.dart';
 import 'database/food_database.dart';
 import 'ReminderModule/notificationService.dart';
+import 'FamilyConnect/firebase_messaging_service.dart';
+import 'FamilyConnect/SOSLiveMapScreen.dart';
+import 'FamilyConnect/NotificationsScreen.dart';
+
+import 'package:care_companion/services/text_size_provider.dart';
+import 'package:care_companion/services/language_provider.dart';
+import 'package:care_companion/services/accessibility_provider.dart';
+import 'package:care_companion/services/app_localizations.dart';
+import 'package:provider/provider.dart';
+// Global navigator key for navigation from anywhere (including background handlers)
+final GlobalKey<NavigatorState> navigatorKey = GlobalKey<NavigatorState>();
+
 
 void main() async {
   WidgetsFlutterBinding.ensureInitialized();
 
+  // Initialize Firebase FIRST (required before FCM)
   try {
     await Firebase.initializeApp(
-      options: DefaultFirebaseOptions.currentPlatform, // <-- REQUIRED
+      options: DefaultFirebaseOptions.currentPlatform,
     );
     print('✅ Firebase initialized successfully');
   } catch (e) {
     print('❌ Firebase initialization failed: $e');
+  }
+
+  // Set navigator key for FirebaseMessagingService
+  FirebaseMessagingService.navigatorKey = navigatorKey;
+
+  // Initialize Firebase Cloud Messaging EARLY (before other services)
+  try {
+    final messagingService = FirebaseMessagingService();
+    await messagingService.initialize();
+    print('✅ FirebaseMessagingService initialised successfully');
+  } catch (e) {
+    print('❌ FirebaseMessagingService initialisation failed: $e');
   }
 
   // Initialise shared local notifications so the reminder module
@@ -30,7 +57,18 @@ void main() async {
   }
 
   await FoodDatabase.loadCSV();
-  runApp(const MyApp());
+  await EnhancedMedicationService.initialize();
+
+  runApp(
+    MultiProvider(
+      providers: [
+        ChangeNotifierProvider(create: (_) => TextSizeProvider()),
+        ChangeNotifierProvider(create: (_) => LanguageProvider()),
+        ChangeNotifierProvider(create: (_) => AccessibilityProvider()),
+      ],
+      child: const MyApp(),
+    ),
+  );
 }
 
 class MyApp extends StatelessWidget {
@@ -38,26 +76,69 @@ class MyApp extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return MaterialApp(
-      title: 'CareCompanion',
-      theme: ThemeData(
-        colorScheme: ColorScheme.fromSeed(seedColor: Colors.deepPurple),
-        useMaterial3: true,
-      ),
-      home: StreamBuilder<User?>(
-        stream: FirebaseAuth.instance.authStateChanges(),
-        builder: (context, snapshot) {
-          if (snapshot.connectionState == ConnectionState.waiting) {
-            return const Center(child: CircularProgressIndicator());
-          }
+    return Consumer3<TextSizeProvider, LanguageProvider, AccessibilityProvider>(
+      builder: (context, textSizeProvider, languageProvider, accessibilityProvider, child) {
+        return MaterialApp(
+          navigatorKey: navigatorKey,
+          title: 'CareCompanion',
+          theme: ThemeData(
+            colorScheme: ColorScheme.fromSeed(seedColor: Colors.deepPurple),
+            useMaterial3: true,
+          ),
+          locale: languageProvider.currentLocale,
+          supportedLocales: const [
+            Locale('en', 'US'),
+            Locale('zh', 'CN'),
+            Locale('es', 'ES'),
+            Locale('ms', 'MY'),
+            Locale('ta', 'IN'),
+          ],
+          localizationsDelegates: const [
+            AppLocalizations.delegate,
+            GlobalMaterialLocalizations.delegate,
+            GlobalWidgetsLocalizations.delegate,
+            GlobalCupertinoLocalizations.delegate,
+          ],
+          builder: (context, child) {
+            final mediaQueryData = MediaQuery.of(context);
+            Widget wrappedChild = MediaQuery(
+              data: mediaQueryData.copyWith(
+                textScaler: TextScaler.linear(textSizeProvider.textScaleFactor),
+              ),
+              child: child!,
+            );
 
-          if (snapshot.hasData) {
-            return HomePage(); // User logged in
-          } else {
-            return StartPage(); // User not logged in
-          }
-        },
-      ),
+            if (accessibilityProvider.eyeProtection) {
+               return Stack(
+                 children: [
+                   wrappedChild,
+                   IgnorePointer(
+                     child: Container(
+                       color: Colors.amber.withOpacity(0.15),
+                     ),
+                   ),
+                 ],
+               );
+            }
+            return wrappedChild;
+          },
+          home: StreamBuilder<User?>(
+            stream: FirebaseAuth.instance.authStateChanges(),
+            builder: (context, snapshot) {
+              if (snapshot.connectionState == ConnectionState.waiting) {
+                return const Center(child: CircularProgressIndicator());
+              }
+
+              if (snapshot.hasData) {
+                return HomePage(); // User logged in
+              } else {
+                return StartPage(); // User not logged in
+              }
+            },
+          ),
+        );
+      },
     );
   }
 }
+

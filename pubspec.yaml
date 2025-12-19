@@ -54,7 +54,8 @@ dependencies:
   geolocator: ^14.0.2
   geocoding: ^4.0.0
   url_launcher: ^6.3.2
-  flutter_local_notifications: ^17.2.1+2
+  firebase_messaging: ^16.0.4
+  flutter_local_notifications: ^18.0.1
   timezone: ^0.9.4
   google_mlkit_text_recognition: ^0.15.0
   mobile_scanner: ^7.1.4
@@ -63,6 +64,13 @@ dependencies:
   dartz: ^0.10.1
   string_similarity: ^2.1.1
   path_provider: ^2.1.1
+  share_plus: ^12.0.1
+  google_maps_flutter: ^2.7.0
+  flutter_map: ^7.0.2
+  google_generative_ai: ^0.4.6
+  latlong2: ^0.9.1
+  flutter_localizations:
+    sdk: flutter
 
 dev_dependencies:
   flutter_test:
@@ -84,6 +92,7 @@ flutter:
     - assets/icons/
     - assets/data/foods.csv
     - assets/images/
+    - assets/medications.json
 
   # The following line ensures that the Material Icons font is
   # included with your application, so that you can use the icons in

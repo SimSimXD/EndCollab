@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:firebase_auth/firebase_auth.dart';
 import 'package:cloud_firestore/cloud_firestore.dart';
+import 'package:intl/intl.dart';
 
 class HydrationBadgePage extends StatefulWidget {
   const HydrationBadgePage({super.key});
@@ -13,49 +14,448 @@ class _HydrationBadgePageState extends State<HydrationBadgePage> {
   final FirebaseAuth _auth = FirebaseAuth.instance;
   final FirebaseFirestore _firestore = FirebaseFirestore.instance;
 
-  List<Map<String, dynamic>> _userBadges = [];
+  // Data storage
+  List<Map<String, dynamic>> _permanentBadges = [];
+  List<Map<String, dynamic>> _dailyChallenges = [];
+  List<Map<String, dynamic>> _todaysEarnedBadges = [];
+
+  // UI state
   bool _isLoading = true;
+  int _dailyGoal = 2000;
+  int _currentIntake = 0;
+  String _todayStr = '';
+  int _hydrationStreak = 0;
 
   @override
   void initState() {
     super.initState();
-    _loadUserBadges();
+    _loadData();
   }
 
-  Future<void> _loadUserBadges() async {
+  Future<void> _loadData() async {
     setState(() => _isLoading = true);
 
     try {
       final User? user = _auth.currentUser;
       if (user == null) return;
 
-      // Load user's unlocked badges
-      final userBadgesSnapshot = await _firestore
+      final today = DateTime.now();
+      _todayStr = DateFormat('yyyy-MM-dd').format(today);
+
+      // ========== 1. Load YOUR PERMANENT badges ==========
+      // Your existing permanent badges: custom_pour, first_drop, goal_setter
+      final permanentBadges = [
+        {
+          'id': 'first_drop',
+          'name': 'First Drop',
+          'icon': '💧',
+          'color': '#2E96B2',
+          'description': 'Log your first water intake',
+        },
+        {
+          'id': 'custom_pour',
+          'name': 'Custom Pour',
+          'icon': '⚙️',
+          'color': '#95A5A6',
+          'description': 'Use custom water amount',
+        },
+        {
+          'id': 'goal_setter',
+          'name': 'Goal Setter',
+          'icon': '🏁',
+          'color': '#1ABC9C',
+          'description': 'Set goal to 2.5L or more',
+        },
+      ];
+
+      final userPermanentBadgesSnapshot = await _firestore
           .collection('users')
           .doc(user.uid)
-          .collection('userBadges')
-          .orderBy('unlockedAt', descending: true)
+          .collection('permanentBadges')
           .get();
 
-      _userBadges = userBadgesSnapshot.docs.map((doc) {
-        final data = doc.data();
+      final userPermanentBadgeIds = userPermanentBadgesSnapshot.docs
+          .map((doc) => doc.id)
+          .toSet();
+
+      _permanentBadges = permanentBadges.map((badge) {
+        final badgeId = badge['id'] as String;
+        final isUnlocked = userPermanentBadgeIds.contains(badgeId);
+
         return {
-          'id': doc.id,
-          'name': data['badgeName'] ?? 'Unknown Badge',
-          'icon': data['badgeIcon'] ?? '🏆',
-          'color': data['badgeColor'] ?? '#2E96B2',
-          'description': data['description'] ?? 'Achievement unlocked!',
-          'unlockedAt': data['unlockedAt'],
+          'id': badgeId,
+          'name': badge['name'],
+          'icon': badge['icon'],
+          'color': badge['color'],
+          'description': badge['description'],
+          'unlocked': isUnlocked,
+          'type': 'permanent',
         };
       }).toList();
 
-      print("Loaded ${_userBadges.length} badges");
+      // ========== 2. Load TODAY'S hydration data ==========
+      final hydrationDoc = await _firestore
+          .collection('users')
+          .doc(user.uid)
+          .collection('hydrationLogs')
+          .doc(_todayStr)
+          .get();
+
+      if (hydrationDoc.exists) {
+        final data = hydrationDoc.data()!;
+        _currentIntake = data['intake'] as int;
+        _dailyGoal = data['dailyGoal'] as int;
+      }
+
+      // Load user's goal
+      final userDoc = await _firestore.collection('users').doc(user.uid).get();
+      if (userDoc.exists && userDoc.data()!.containsKey('dailyWaterGoal')) {
+        _dailyGoal = userDoc.data()!['dailyWaterGoal'] as int;
+      }
+
+      // ========== 3. Load TODAY'S earned daily badges ==========
+      final todayBadgesSnapshot = await _firestore
+          .collection('users')
+          .doc(user.uid)
+          .collection('dailyBadges')
+          .doc(_todayStr)
+          .collection('earnedBadges')
+          .get();
+
+      _todaysEarnedBadges = todayBadgesSnapshot.docs.map((doc) {
+        final data = doc.data();
+        return {
+          'id': doc.id,
+          'name': data['badgeName'],
+          'icon': data['badgeIcon'],
+          'color': data['badgeColor'],
+          'description': data['description'],
+          'unlockedAt': data['unlockedAt'],
+          'type': 'daily',
+        };
+      }).toList();
+
+      // ========== 4. Calculate hydration streak ==========
+      await _calculateStreak(user.uid);
+
+      // ========== 5. Generate YOUR DAILY challenges ==========
+      await _generateDailyChallenges();
+
+      // ========== 6. Check for new daily badge unlocks ==========
+      await _checkForDailyBadgeUnlocks(user.uid);
 
     } catch (e) {
       print('Error loading badges: $e');
     } finally {
       setState(() => _isLoading = false);
     }
+  }
+
+  Future<void> _calculateStreak(String userId) async {
+    try {
+      final logsSnapshot = await _firestore
+          .collection('users')
+          .doc(userId)
+          .collection('hydrationLogs')
+          .orderBy('date', descending: true)
+          .limit(30)
+          .get();
+
+      int streak = 0;
+      DateTime currentDate = DateTime.now();
+
+      for (var log in logsSnapshot.docs) {
+        final data = log.data();
+        final dateStr = data['date'] as String?;
+        if (dateStr == null) continue;
+
+        final logDate = DateFormat('yyyy-MM-dd').parse(dateStr);
+        final logDateTime = DateTime(logDate.year, logDate.month, logDate.day);
+        final expectedDate = DateTime(currentDate.year, currentDate.month, currentDate.day);
+
+        if (logDateTime.isAtSameMomentAs(expectedDate)) {
+          final goalReached = data['goalReached'] as bool? ?? false;
+          if (goalReached) {
+            streak++;
+            currentDate = currentDate.subtract(Duration(days: 1));
+          } else {
+            break;
+          }
+        } else {
+          break;
+        }
+      }
+
+      setState(() {
+        _hydrationStreak = streak;
+      });
+    } catch (e) {
+      print('Error calculating streak: $e');
+    }
+  }
+
+  Future<void> _generateDailyChallenges() async {
+    try {
+      // Your existing daily challenges: consistency_streak, daily_goal, glass_collector, half_goal, morning_starter
+      final dailyChallenges = [
+        {
+          'id': 'daily_goal',
+          'name': 'Daily Goal',
+          'icon': '🎯',
+          'color': '#FF6B6B',
+          'description': 'Reach your daily water goal',
+        },
+        {
+          'id': 'half_goal',
+          'name': 'Halfway There',
+          'icon': '🥛',
+          'color': '#4ECDC4',
+          'description': 'Reach 50% of your daily goal',
+        },
+        {
+          'id': 'glass_collector',
+          'name': 'Glass Collector',
+          'icon': '🥤',
+          'color': '#FF9F43',
+          'description': 'Drink 4 glasses of water today',
+        },
+        {
+          'id': 'morning_starter',
+          'name': 'Morning Starter',
+          'icon': '🌅',
+          'color': '#F1C40F',
+          'description': 'Drink water before 12 PM',
+        },
+        {
+          'id': 'consistency_streak',
+          'name': 'Consistency',
+          'icon': '🔥',
+          'color': '#E74C3C',
+          'description': 'Track hydration for 3 days in a row',
+        },
+      ];
+
+      _dailyChallenges = dailyChallenges.map((challenge) {
+        final challengeId = challenge['id'] as String;
+        final isUnlocked = _todaysEarnedBadges.any((b) => b['id'] == challengeId);
+
+        // Calculate progress for each challenge
+        double progress = 0;
+        double target = 1;
+        final now = DateTime.now();
+
+        if (challengeId == 'daily_goal') {
+          progress = _currentIntake.toDouble();
+          target = _dailyGoal.toDouble();
+        }
+        else if (challengeId == 'half_goal') {
+          progress = _currentIntake.toDouble();
+          target = (_dailyGoal * 0.5).toDouble();
+        }
+        else if (challengeId == 'glass_collector') {
+          progress = (_currentIntake / 250).toDouble(); // glasses
+          target = 4.0;
+        }
+        else if (challengeId == 'morning_starter') {
+          progress = (now.hour < 12 && _currentIntake > 0) ? 1.0 : 0.0;
+          target = 1.0;
+        }
+        else if (challengeId == 'consistency_streak') {
+          progress = _hydrationStreak.toDouble();
+          target = 3.0;
+        }
+
+        return {
+          'id': challengeId,
+          'name': challenge['name'],
+          'icon': challenge['icon'],
+          'color': challenge['color'],
+          'description': challenge['description'],
+          'progress': progress,
+          'target': target,
+          'unlocked': isUnlocked,
+          'type': 'daily',
+        };
+      }).toList();
+
+    } catch (e) {
+      print('Error generating daily challenges: $e');
+      // Fallback to default challenges
+      _dailyChallenges = _getDefaultDailyChallenges();
+    }
+  }
+
+  List<Map<String, dynamic>> _getDefaultDailyChallenges() {
+    final now = DateTime.now();
+
+    return [
+      {
+        'id': 'daily_goal',
+        'name': 'Daily Goal',
+        'icon': '🎯',
+        'color': '#FF6B6B',
+        'description': 'Reach your daily water goal',
+        'progress': _currentIntake.toDouble(),
+        'target': _dailyGoal.toDouble(),
+        'unlocked': _todaysEarnedBadges.any((b) => b['id'] == 'daily_goal'),
+      },
+      {
+        'id': 'half_goal',
+        'name': 'Halfway There',
+        'icon': '🥛',
+        'color': '#4ECDC4',
+        'description': 'Reach 50% of your daily goal',
+        'progress': _currentIntake.toDouble(),
+        'target': (_dailyGoal * 0.5).toDouble(),
+        'unlocked': _todaysEarnedBadges.any((b) => b['id'] == 'half_goal'),
+      },
+      {
+        'id': 'glass_collector',
+        'name': 'Glass Collector',
+        'icon': '🥤',
+        'color': '#FF9F43',
+        'description': 'Drink 4 glasses of water today',
+        'progress': (_currentIntake / 250).toDouble(),
+        'target': 4.0,
+        'unlocked': _todaysEarnedBadges.any((b) => b['id'] == 'glass_collector'),
+      },
+      {
+        'id': 'morning_starter',
+        'name': 'Morning Starter',
+        'icon': '🌅',
+        'color': '#F1C40F',
+        'description': 'Drink water before 12 PM',
+        'progress': (now.hour < 12 && _currentIntake > 0) ? 1.0 : 0.0,
+        'target': 1.0,
+        'unlocked': _todaysEarnedBadges.any((b) => b['id'] == 'morning_starter'),
+      },
+      {
+        'id': 'consistency_streak',
+        'name': 'Consistency',
+        'icon': '🔥',
+        'color': '#E74C3C',
+        'description': 'Track hydration for 3 days in a row',
+        'progress': _hydrationStreak.toDouble(),
+        'target': 3.0,
+        'unlocked': _todaysEarnedBadges.any((b) => b['id'] == 'consistency_streak'),
+      },
+    ];
+  }
+
+  Future<void> _checkForDailyBadgeUnlocks(String userId) async {
+    try {
+      for (var challenge in _dailyChallenges) {
+        if (challenge['unlocked'] as bool) continue;
+
+        bool shouldUnlock = false;
+        final challengeId = challenge['id'] as String;
+        final progress = challenge['progress'] as double;
+        final target = challenge['target'] as double;
+
+        if (challengeId == 'daily_goal' && progress >= target) {
+          shouldUnlock = true;
+        }
+        else if (challengeId == 'half_goal' && progress >= target) {
+          shouldUnlock = true;
+        }
+        else if (challengeId == 'glass_collector' && progress >= target) {
+          shouldUnlock = true;
+        }
+        else if (challengeId == 'morning_starter' && progress >= target) {
+          shouldUnlock = true;
+        }
+        else if (challengeId == 'consistency_streak' && progress >= target) {
+          shouldUnlock = true;
+        }
+
+        if (shouldUnlock) {
+          // Create challenge details
+          final challengeDetails = {
+            'badgeId': challengeId,
+            'badgeName': challenge['name'],
+            'badgeIcon': challenge['icon'],
+            'badgeColor': challenge['color'],
+            'description': challenge['description'],
+          };
+
+          // Save the daily badge
+          await _firestore
+              .collection('users')
+              .doc(userId)
+              .collection('dailyBadges')
+              .doc(_todayStr)
+              .collection('earnedBadges')
+              .doc(challengeId)
+              .set({
+            ...challengeDetails,
+            'unlockedAt': FieldValue.serverTimestamp(),
+          });
+
+          // Update local state
+          setState(() {
+            challenge['unlocked'] = true;
+            _todaysEarnedBadges.add({
+              'id': challengeId,
+              'name': challengeDetails['badgeName'],
+              'icon': challengeDetails['badgeIcon'],
+              'color': challengeDetails['badgeColor'],
+              'description': challengeDetails['description'],
+              'type': 'daily',
+            });
+          });
+
+          // Show notification
+          _showBadgeUnlockedNotification(
+            challengeDetails['badgeName'] as String,
+            challengeDetails['badgeIcon'] as String,
+            isDaily: true,
+          );
+        }
+      }
+    } catch (e) {
+      print('Error checking daily badge unlocks: $e');
+    }
+  }
+
+  void _showBadgeUnlockedNotification(String badgeName, String badgeIcon, {bool isDaily = false}) {
+    ScaffoldMessenger.of(context).showSnackBar(
+      SnackBar(
+        content: Row(
+          children: [
+            Text(badgeIcon, style: TextStyle(fontSize: 24)),
+            SizedBox(width: 12),
+            Expanded(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(
+                    isDaily ? "Daily Badge Earned!" : "Badge Unlocked!",
+                    style: TextStyle(
+                      fontWeight: FontWeight.bold,
+                      color: Colors.white,
+                      fontSize: 14,
+                    ),
+                  ),
+                  Text(
+                    badgeName,
+                    style: TextStyle(
+                      color: Colors.white,
+                      fontSize: 12,
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          ],
+        ),
+        backgroundColor: isDaily ? Colors.orange : Colors.green,
+        behavior: SnackBarBehavior.floating,
+        shape: RoundedRectangleBorder(
+          borderRadius: BorderRadius.circular(12),
+        ),
+        duration: Duration(seconds: 3),
+      ),
+    );
   }
 
   Color _parseColor(String colorString) {
@@ -68,8 +468,9 @@ class _HydrationBadgePageState extends State<HydrationBadgePage> {
     }
   }
 
-  Widget _buildBadgeItem(Map<String, dynamic> badge, int index) {
+  Widget _buildPermanentBadgeItem(Map<String, dynamic> badge) {
     final color = _parseColor(badge['color'] as String);
+    final isUnlocked = badge['unlocked'] as bool;
 
     return Container(
       margin: EdgeInsets.symmetric(vertical: 8, horizontal: 16),
@@ -92,15 +493,15 @@ class _HydrationBadgePageState extends State<HydrationBadgePage> {
             width: 70,
             height: 70,
             decoration: BoxDecoration(
-              color: color,
+              color: isUnlocked ? color : Colors.grey.shade300,
               shape: BoxShape.circle,
-              boxShadow: [
+              boxShadow: isUnlocked ? [
                 BoxShadow(
                   color: color.withOpacity(0.3),
                   blurRadius: 8,
                   offset: Offset(0, 4),
                 ),
-              ],
+              ] : null,
             ),
             child: Center(
               child: Text(
@@ -124,15 +525,16 @@ class _HydrationBadgePageState extends State<HydrationBadgePage> {
                         style: TextStyle(
                           fontSize: 18,
                           fontWeight: FontWeight.bold,
-                          color: Colors.grey[800],
+                          color: isUnlocked ? Colors.grey[800] : Colors.grey.shade400,
                         ),
                       ),
                     ),
-                    Icon(
-                      Icons.verified_rounded,
-                      color: Colors.green,
-                      size: 20,
-                    ),
+                    if (isUnlocked)
+                      Icon(
+                        Icons.verified_rounded,
+                        color: Colors.green,
+                        size: 20,
+                      ),
                   ],
                 ),
                 SizedBox(height: 6),
@@ -140,31 +542,31 @@ class _HydrationBadgePageState extends State<HydrationBadgePage> {
                   badge['description'] as String,
                   style: TextStyle(
                     fontSize: 14,
-                    color: Colors.grey[600],
+                    color: isUnlocked ? Colors.grey[600] : Colors.grey.shade400,
                   ),
                 ),
                 SizedBox(height: 8),
                 Container(
                   padding: EdgeInsets.symmetric(horizontal: 12, vertical: 4),
                   decoration: BoxDecoration(
-                    color: Colors.green.withOpacity(0.1),
+                    color: isUnlocked ? Colors.green.withOpacity(0.1) : Colors.grey.shade200,
                     borderRadius: BorderRadius.circular(12),
                   ),
                   child: Row(
                     mainAxisSize: MainAxisSize.min,
                     children: [
                       Icon(
-                        Icons.check_circle_rounded,
-                        color: Colors.green,
+                        isUnlocked ? Icons.check_circle_rounded : Icons.lock_rounded,
+                        color: isUnlocked ? Colors.green : Colors.grey.shade500,
                         size: 14,
                       ),
                       SizedBox(width: 6),
                       Text(
-                        "EARNED",
+                        isUnlocked ? "UNLOCKED" : "LOCKED",
                         style: TextStyle(
                           fontSize: 12,
                           fontWeight: FontWeight.bold,
-                          color: Colors.green,
+                          color: isUnlocked ? Colors.green : Colors.grey.shade500,
                         ),
                       ),
                     ],
@@ -178,13 +580,144 @@ class _HydrationBadgePageState extends State<HydrationBadgePage> {
     );
   }
 
+  Widget _buildDailyChallengeItem(Map<String, dynamic> challenge) {
+    final color = _parseColor(challenge['color'] as String);
+    final isUnlocked = challenge['unlocked'] as bool;
+    final progress = challenge['progress'] as double;
+    final target = challenge['target'] as double;
+    final percentage = (progress / target).clamp(0.0, 1.0);
+
+    return Container(
+      margin: EdgeInsets.symmetric(vertical: 8, horizontal: 16),
+      padding: EdgeInsets.all(16),
+      decoration: BoxDecoration(
+        color: Colors.white,
+        borderRadius: BorderRadius.circular(20),
+        boxShadow: [
+          BoxShadow(
+            color: Colors.black.withOpacity(0.05),
+            blurRadius: 10,
+            offset: Offset(0, 4),
+          ),
+        ],
+      ),
+      child: Column(
+        children: [
+          Row(
+            children: [
+              // Badge Icon
+              Container(
+                width: 60,
+                height: 60,
+                decoration: BoxDecoration(
+                  color: isUnlocked ? color : Colors.grey.shade300,
+                  shape: BoxShape.circle,
+                  boxShadow: isUnlocked ? [
+                    BoxShadow(
+                      color: color.withOpacity(0.3),
+                      blurRadius: 8,
+                      offset: Offset(0, 4),
+                    ),
+                  ] : null,
+                ),
+                child: Center(
+                  child: Text(
+                    challenge['icon'] as String,
+                    style: TextStyle(fontSize: 28),
+                  ),
+                ),
+              ),
+              SizedBox(width: 16),
+
+              // Challenge Info
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Row(
+                      children: [
+                        Expanded(
+                          child: Text(
+                            challenge['name'] as String,
+                            style: TextStyle(
+                              fontSize: 16,
+                              fontWeight: FontWeight.bold,
+                              color: Colors.grey[800],
+                            ),
+                          ),
+                        ),
+                        if (isUnlocked)
+                          Icon(
+                            Icons.check_circle_rounded,
+                            color: Colors.green,
+                            size: 20,
+                          ),
+                      ],
+                    ),
+                    SizedBox(height: 4),
+                    Text(
+                      challenge['description'] as String,
+                      style: TextStyle(
+                        fontSize: 13,
+                        color: Colors.grey[600],
+                      ),
+                    ),
+                    SizedBox(height: 8),
+
+                    // Progress Bar
+                    LinearProgressIndicator(
+                      value: percentage,
+                      backgroundColor: Colors.grey.shade200,
+                      color: isUnlocked ? Colors.green : color,
+                      minHeight: 6,
+                      borderRadius: BorderRadius.circular(3),
+                    ),
+                    SizedBox(height: 4),
+                    Row(
+                      mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                      children: [
+                        Text(
+                          challenge['id'] == 'glass_collector'
+                              ? "${progress.toInt()} glasses"
+                              : "${progress.toInt()}ml",
+                          style: TextStyle(
+                            fontSize: 12,
+                            color: Colors.grey.shade600,
+                            fontWeight: FontWeight.w500,
+                          ),
+                        ),
+                        Text(
+                          isUnlocked ? "COMPLETED" : "${(percentage * 100).toInt()}%",
+                          style: TextStyle(
+                            fontSize: 12,
+                            fontWeight: FontWeight.bold,
+                            color: isUnlocked ? Colors.green : color,
+                          ),
+                        ),
+                      ],
+                    ),
+                  ],
+                ),
+              ),
+            ],
+          ),
+        ],
+      ),
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
+    final today = DateFormat('EEEE, MMMM d').format(DateTime.now());
+    final earnedToday = _todaysEarnedBadges.length;
+    final totalPermanent = _permanentBadges.where((b) => b['unlocked'] as bool).length;
+    final totalDaily = _dailyChallenges.length;
+
     return Scaffold(
       backgroundColor: Color(0xFFF8F9FA),
       body: Column(
         children: [
-          // Simple Header
+          // Header
           Container(
             decoration: BoxDecoration(
               color: Color(0xFF2E96B2),
@@ -214,7 +747,7 @@ class _HydrationBadgePageState extends State<HydrationBadgePage> {
                         SizedBox(width: 10),
                         Expanded(
                           child: Text(
-                            "My Achievements",
+                            "Achievements",
                             style: TextStyle(
                               color: Colors.white,
                               fontSize: 24,
@@ -228,35 +761,98 @@ class _HydrationBadgePageState extends State<HydrationBadgePage> {
                             color: Colors.white,
                             size: 26,
                           ),
-                          onPressed: _loadUserBadges,
+                          onPressed: _loadData,
                         ),
                       ],
                     ),
                     SizedBox(height: 20),
 
-                    // Badge Count
+                    // Today's Date
+                    Text(
+                      today,
+                      style: TextStyle(
+                        color: Colors.white.withOpacity(0.9),
+                        fontSize: 16,
+                      ),
+                    ),
+                    SizedBox(height: 8),
+
+                    // Stats
                     Container(
-                      padding: EdgeInsets.symmetric(vertical: 12, horizontal: 24),
+                      padding: EdgeInsets.all(16),
                       decoration: BoxDecoration(
-                        color: Colors.white.withOpacity(0.2),
+                        color: Colors.white.withOpacity(0.15),
                         borderRadius: BorderRadius.circular(20),
                       ),
                       child: Row(
-                        mainAxisAlignment: MainAxisAlignment.center,
+                        mainAxisAlignment: MainAxisAlignment.spaceAround,
                         children: [
-                          Icon(
-                            Icons.emoji_events_rounded,
-                            color: Colors.white,
-                            size: 28,
+                          Column(
+                            children: [
+                              Text(
+                                "$earnedToday/$totalDaily",
+                                style: TextStyle(
+                                  color: Colors.white,
+                                  fontSize: 22,
+                                  fontWeight: FontWeight.bold,
+                                ),
+                              ),
+                              Text(
+                                "Today",
+                                style: TextStyle(
+                                  color: Colors.white.withOpacity(0.9),
+                                  fontSize: 12,
+                                ),
+                              ),
+                            ],
                           ),
-                          SizedBox(width: 12),
-                          Text(
-                            "${_userBadges.length} Badges Earned",
-                            style: TextStyle(
-                              color: Colors.white,
-                              fontSize: 18,
-                              fontWeight: FontWeight.w600,
-                            ),
+                          Container(
+                            height: 30,
+                            width: 1,
+                            color: Colors.white.withOpacity(0.3),
+                          ),
+                          Column(
+                            children: [
+                              Text(
+                                "$totalPermanent/${_permanentBadges.length}",
+                                style: TextStyle(
+                                  color: Colors.white,
+                                  fontSize: 22,
+                                  fontWeight: FontWeight.bold,
+                                ),
+                              ),
+                              Text(
+                                "Permanent",
+                                style: TextStyle(
+                                  color: Colors.white.withOpacity(0.9),
+                                  fontSize: 12,
+                                ),
+                              ),
+                            ],
+                          ),
+                          Container(
+                            height: 30,
+                            width: 1,
+                            color: Colors.white.withOpacity(0.3),
+                          ),
+                          Column(
+                            children: [
+                              Text(
+                                "$_hydrationStreak",
+                                style: TextStyle(
+                                  color: Colors.white,
+                                  fontSize: 22,
+                                  fontWeight: FontWeight.bold,
+                                ),
+                              ),
+                              Text(
+                                "Day Streak",
+                                style: TextStyle(
+                                  color: Colors.white.withOpacity(0.9),
+                                  fontSize: 12,
+                                ),
+                              ),
+                            ],
                           ),
                         ],
                       ),
@@ -267,7 +863,7 @@ class _HydrationBadgePageState extends State<HydrationBadgePage> {
             ),
           ),
 
-          // Badges List
+          // Content
           Expanded(
             child: _isLoading
                 ? Center(
@@ -275,70 +871,143 @@ class _HydrationBadgePageState extends State<HydrationBadgePage> {
                 color: Color(0xFF2E96B2),
               ),
             )
-                : _userBadges.isEmpty
-                ? Center(
-              child: Column(
-                mainAxisAlignment: MainAxisAlignment.center,
-                children: [
-                  Icon(
-                    Icons.emoji_events_outlined,
-                    size: 80,
-                    color: Colors.grey.shade300,
-                  ),
-                  SizedBox(height: 20),
-                  Text(
-                    "No Badges Yet",
-                    style: TextStyle(
-                      fontSize: 22,
-                      fontWeight: FontWeight.bold,
-                      color: Colors.grey.shade600,
-                    ),
-                  ),
-                  SizedBox(height: 10),
-                  Padding(
-                    padding: const EdgeInsets.symmetric(horizontal: 40),
-                    child: Text(
-                      "Drink water and reach your goals to earn badges!",
-                      textAlign: TextAlign.center,
-                      style: TextStyle(
-                        fontSize: 16,
-                        color: Colors.grey.shade500,
-                      ),
-                    ),
-                  ),
-                  SizedBox(height: 30),
-                  ElevatedButton(
-                    onPressed: () {
-                      Navigator.pop(context);
-                    },
-                    style: ElevatedButton.styleFrom(
-                      backgroundColor: Color(0xFF2E96B2),
-                      padding: EdgeInsets.symmetric(horizontal: 30, vertical: 12),
-                      shape: RoundedRectangleBorder(
-                        borderRadius: BorderRadius.circular(20),
-                      ),
-                    ),
-                    child: Text(
-                      "Go Back to Tracker",
-                      style: TextStyle(
-                        fontSize: 16,
-                        fontWeight: FontWeight.w600,
-                        color: Colors.white,
-                      ),
-                    ),
-                  ),
-                ],
-              ),
-            )
                 : RefreshIndicator(
               color: Color(0xFF2E96B2),
-              onRefresh: _loadUserBadges,
-              child: ListView.builder(
+              onRefresh: _loadData,
+              child: ListView(
                 padding: EdgeInsets.only(top: 20, bottom: 20),
-                itemCount: _userBadges.length,
-                itemBuilder: (context, index) {
-                  return _buildBadgeItem(_userBadges[index], index);
-                },
+                children: [
+                  // Daily Challenges Section
+                  if (_dailyChallenges.isNotEmpty) ...[
+                    Padding(
+                      padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 10),
+                      child: Row(
+                        children: [
+                          Icon(
+                            Icons.today_rounded,
+                            color: Color(0xFF2E96B2),
+                            size: 20,
+                          ),
+                          SizedBox(width: 8),
+                          Text(
+                            "Today's Challenges",
+                            style: TextStyle(
+                              fontSize: 20,
+                              fontWeight: FontWeight.bold,
+                              color: Colors.grey[800],
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                    Text(
+                      "Resets at midnight - Complete to earn badges!",
+                      textAlign: TextAlign.center,
+                      style: TextStyle(
+                        fontSize: 12,
+                        color: Colors.grey.shade500,
+                        fontStyle: FontStyle.italic,
+                      ),
+                    ),
+                    SizedBox(height: 10),
+                    ..._dailyChallenges.map((challenge) => _buildDailyChallengeItem(challenge)),
+                    SizedBox(height: 30),
+                  ],
+
+                  // Permanent Badges Section
+                  if (_permanentBadges.isNotEmpty) ...[
+                    Padding(
+                      padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 10),
+                      child: Row(
+                        children: [
+                          Icon(
+                            Icons.verified_rounded,
+                            color: Color(0xFF2E96B2),
+                            size: 20,
+                          ),
+                          SizedBox(width: 8),
+                          Text(
+                            "Your Permanent Badges",
+                            style: TextStyle(
+                              fontSize: 20,
+                              fontWeight: FontWeight.bold,
+                              color: Colors.grey[800],
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                    Text(
+                      "These badges stay with you forever!",
+                      textAlign: TextAlign.center,
+                      style: TextStyle(
+                        fontSize: 12,
+                        color: Colors.grey.shade500,
+                        fontStyle: FontStyle.italic,
+                      ),
+                    ),
+                    SizedBox(height: 10),
+                    ..._permanentBadges.map((badge) => _buildPermanentBadgeItem(badge)),
+                    SizedBox(height: 30),
+                  ],
+
+                  // Empty State
+                  if (_permanentBadges.isEmpty && _dailyChallenges.isEmpty)
+                    Center(
+                      child: Column(
+                        mainAxisAlignment: MainAxisAlignment.center,
+                        children: [
+                          Icon(
+                            Icons.emoji_events_outlined,
+                            size: 80,
+                            color: Colors.grey.shade300,
+                          ),
+                          SizedBox(height: 20),
+                          Text(
+                            "No Achievements Yet",
+                            style: TextStyle(
+                              fontSize: 22,
+                              fontWeight: FontWeight.bold,
+                              color: Colors.grey.shade600,
+                            ),
+                          ),
+                          SizedBox(height: 10),
+                          Padding(
+                            padding: const EdgeInsets.symmetric(horizontal: 40),
+                            child: Text(
+                              "Drink water and complete daily challenges to earn badges!",
+                              textAlign: TextAlign.center,
+                              style: TextStyle(
+                                fontSize: 16,
+                                color: Colors.grey.shade500,
+                              ),
+                            ),
+                          ),
+                          SizedBox(height: 30),
+                          ElevatedButton(
+                            onPressed: () {
+                              Navigator.pop(context);
+                            },
+                            style: ElevatedButton.styleFrom(
+                              backgroundColor: Color(0xFF2E96B2),
+                              padding: EdgeInsets.symmetric(horizontal: 30, vertical: 12),
+                              shape: RoundedRectangleBorder(
+                                borderRadius: BorderRadius.circular(20),
+                              ),
+                            ),
+                            child: Text(
+                              "Go Back to Tracker",
+                              style: TextStyle(
+                                fontSize: 16,
+                                fontWeight: FontWeight.w600,
+                                color: Colors.white,
+                              ),
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                ],
               ),
             ),
           ),

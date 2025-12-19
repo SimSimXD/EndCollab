@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import 'AcceptInvitationScreen.dart';
+import '../services/app_localizations.dart';
 
 class InvitationCodeEntry extends StatefulWidget {
   const InvitationCodeEntry({super.key});
@@ -65,7 +66,7 @@ class _InvitationCodeEntryState extends State<InvitationCodeEntry> {
         ),
       );
     } else {
-      _showError('Please enter all 6 characters');
+      _showError(AppLocalizations.of(context)!.translate('enter_all_chars'));
     }
   }
 
@@ -95,81 +96,84 @@ class _InvitationCodeEntryState extends State<InvitationCodeEntry> {
     return Scaffold(
       backgroundColor: Colors.white,
       appBar: AppBar(
-        title: const Text('Enter Invitation Code'),
+        title: Text(AppLocalizations.of(context)!.translate('enter_invitation_code')),
         backgroundColor: primaryColor,
         foregroundColor: Colors.white,
       ),
-      body: Padding(
-        padding: const EdgeInsets.all(24),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            const SizedBox(height: 40),
-            Text(
-              'Enter Invitation Code',
-              style: TextStyle(
-                fontSize: 24,
-                fontWeight: FontWeight.bold,
-                color: Colors.grey[800],
+      body: SafeArea(
+        child: SingleChildScrollView( // Wrap with SingleChildScrollView
+          padding: const EdgeInsets.all(24),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              const SizedBox(height: 40),
+              Text(
+                AppLocalizations.of(context)!.translate('enter_invitation_code'),
+                style: TextStyle(
+                  fontSize: 24,
+                  fontWeight: FontWeight.bold,
+                  color: Colors.grey[800],
+                ),
               ),
-            ),
-            const SizedBox(height: 8),
-            Text(
-              'Enter the 6-digit code you received via WhatsApp',
-              style: TextStyle(
-                color: Colors.grey[600],
-                fontSize: 16,
+              const SizedBox(height: 8),
+              Text(
+                AppLocalizations.of(context)!.translate('enter_code_subtitle'),
+                style: TextStyle(
+                  color: Colors.grey[600],
+                  fontSize: 16,
+                ),
               ),
-            ),
-            const SizedBox(height: 40),
+              const SizedBox(height: 40),
 
-            // 6 horizontal lines for code input
-            Container(
-              padding: const EdgeInsets.symmetric(horizontal: 20),
-              child: Row(
-                mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                children: List.generate(6, (index) {
-                  return _buildDigitField(index);
-                }),
+              // 6 horizontal lines for code input - FIXED WIDTH
+              Container(
+                width: double.infinity, // Take full width
+                padding: const EdgeInsets.symmetric(horizontal: 16), // Reduced padding
+                child: Row(
+                  mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                  children: List.generate(6, (index) {
+                    return _buildDigitField(index);
+                  }),
+                ),
               ),
-            ),
 
-            const SizedBox(height: 50),
+              const SizedBox(height: 50),
 
-            SizedBox(
-              width: double.infinity,
-              child: ElevatedButton(
-                onPressed: _enteredCode.length == 6 ? _validateInvitationCode : null,
-                style: ElevatedButton.styleFrom(
-                  backgroundColor: _enteredCode.length == 6 ? primaryColor : Colors.grey,
-                  foregroundColor: Colors.white,
-                  padding: const EdgeInsets.symmetric(vertical: 16),
-                  shape: RoundedRectangleBorder(
-                    borderRadius: BorderRadius.circular(12),
+              SizedBox(
+                width: double.infinity,
+                child: ElevatedButton(
+                  onPressed: _enteredCode.length == 6 ? _validateInvitationCode : null,
+                  style: ElevatedButton.styleFrom(
+                    backgroundColor: _enteredCode.length == 6 ? primaryColor : Colors.grey,
+                    foregroundColor: Colors.white,
+                    padding: const EdgeInsets.symmetric(vertical: 16),
+                    shape: RoundedRectangleBorder(
+                      borderRadius: BorderRadius.circular(12),
+                    ),
+                    elevation: 2,
                   ),
-                  elevation: 2,
-                ),
-                child: const Text(
-                  'Continue',
-                  style: TextStyle(fontSize: 16, fontWeight: FontWeight.bold),
-                ),
-              ),
-            ),
-
-            const SizedBox(height: 20),
-
-            Center(
-              child: TextButton(
-                onPressed: () {
-                  Navigator.pop(context);
-                },
-                child: Text(
-                  "I don't have a code",
-                  style: TextStyle(fontSize: 16, color: primaryColor),
+                  child: Text(
+                    AppLocalizations.of(context)!.translate('continue_btn'),
+                    style: TextStyle(fontSize: 16, fontWeight: FontWeight.bold),
+                  ),
                 ),
               ),
-            ),
-          ],
+
+              const SizedBox(height: 20),
+
+              Center(
+                child: TextButton(
+                  onPressed: () {
+                    Navigator.pop(context);
+                  },
+                  child: Text(
+                    AppLocalizations.of(context)!.translate('no_code_btn'),
+                    style: TextStyle(fontSize: 16, color: primaryColor),
+                  ),
+                ),
+              ),
+            ],
+          ),
         ),
       ),
     );
@@ -177,12 +181,12 @@ class _InvitationCodeEntryState extends State<InvitationCodeEntry> {
 
   Widget _buildDigitField(int index) {
     return SizedBox(
-      width: 48,
+      width: 40, // Reduced from 48 to 40
       child: Column(
         children: [
           // Text field
           Container(
-            height: 50, // Fixed height for text field area
+            height: 50,
             child: TextField(
               controller: _controllers[index],
               focusNode: _focusNodes[index],
@@ -214,8 +218,8 @@ class _InvitationCodeEntryState extends State<InvitationCodeEntry> {
           // Bottom horizontal line (fixed color)
           Container(
             height: 3,
-            width: 48,
-            color: primaryColor, // Fixed color Color(0xFF2E96B2)
+            width: 40, // Match the width
+            color: primaryColor,
           ),
         ],
       ),

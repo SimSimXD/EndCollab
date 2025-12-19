@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:firebase_auth/firebase_auth.dart';
 import 'package:cloud_firestore/cloud_firestore.dart';
 import 'Invitation.dart';
+import '../services/app_localizations.dart';
 
 class ManageConnections extends StatefulWidget {
   const ManageConnections({super.key});
@@ -96,9 +97,10 @@ class _ManageConnectionsState extends State<ManageConnections> {
       await _loadConnections();
 
       if (!mounted) return;
+      if (!mounted) return;
       ScaffoldMessenger.of(context).showSnackBar(
         SnackBar(
-          content: Text('$connectionType connection removed successfully'),
+          content: Text(AppLocalizations.of(context)!.translate('connection_removed')),
           backgroundColor: Colors.green,
         ),
       );
@@ -133,20 +135,20 @@ class _ManageConnectionsState extends State<ManageConnections> {
             ),
             SizedBox(width: 12),
             Text(
-              "Remove Connection",
+              AppLocalizations.of(context)!.translate('remove_connection'),
               style: TextStyle(fontSize: 18, fontWeight: FontWeight.w600),
             ),
           ],
         ),
         content: Text(
-          "Are you sure you want to remove $name from your ${type} connections?",
+          AppLocalizations.of(context)!.translate('remove_confirm_msg').replaceAll('{name}', name),
           style: TextStyle(color: Colors.grey[600], fontSize: 14),
         ),
         actions: [
           TextButton(
             onPressed: () => Navigator.pop(context),
             child: Text(
-              "Cancel",
+              AppLocalizations.of(context)!.translate('cancel'),
               style: TextStyle(color: Colors.grey[600], fontWeight: FontWeight.w500),
             ),
           ),
@@ -164,7 +166,7 @@ class _ManageConnectionsState extends State<ManageConnections> {
               final collection = type == 'elderly' ? 'elderlyConnections' : 'caregiverConnections';
               await _removeConnection(userId, collection, type);
             },
-            child: Text("Remove", style: TextStyle(fontWeight: FontWeight.w600)),
+            child: Text(AppLocalizations.of(context)!.translate('remove_btn'), style: TextStyle(fontWeight: FontWeight.w600)),
           ),
         ],
       ),
@@ -220,60 +222,71 @@ class _ManageConnectionsState extends State<ManageConnections> {
             color: Colors.grey[800],
           ),
         ),
-        subtitle: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            if (email.isNotEmpty) ...[
-              Text(
-                email,
-                style: TextStyle(
-                  color: Colors.grey[600],
-                  fontSize: 12,
-                ),
-              ),
-              SizedBox(height: 4),
-            ],
-            Row(
-              children: [
-                // Status badge
-                Container(
-                  padding: EdgeInsets.symmetric(horizontal: 8, vertical: 2),
-                  decoration: BoxDecoration(
-                    color: status == 'pending'
-                        ? Colors.orange.withOpacity(0.1)
-                        : Colors.green.withOpacity(0.1),
-                    borderRadius: BorderRadius.circular(6),
+        subtitle: Padding(
+          padding: EdgeInsets.only(top: 4),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              if (email.isNotEmpty) ...[
+                Text(
+                  email,
+                  style: TextStyle(
+                    color: Colors.grey[600],
+                    fontSize: 12,
                   ),
-                  child: Text(
-                    status == 'pending' ? 'Pending' : 'Connected',
-                    style: TextStyle(
-                      color: status == 'pending' ? Colors.orange : Colors.green,
-                      fontSize: 10,
-                      fontWeight: FontWeight.w600,
-                    ),
-                  ),
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
                 ),
-                SizedBox(width: 8),
-                // Access level badge (for caregivers)
-                if (type == 'caregiver')
+                SizedBox(height: 4),
+              ],
+              Wrap(
+                spacing: 8,
+                runSpacing: 4,
+                children: [
+                  // Status badge
                   Container(
                     padding: EdgeInsets.symmetric(horizontal: 8, vertical: 2),
                     decoration: BoxDecoration(
-                      color: primaryColor.withOpacity(0.1),
+                      color: status == 'pending'
+                          ? Colors.orange.withOpacity(0.1)
+                          : Colors.green.withOpacity(0.1),
                       borderRadius: BorderRadius.circular(6),
                     ),
                     child: Text(
-                      accessLevel == 'manage' ? 'Manage Access' : 'View Only',
+                      status == 'pending' 
+                          ? AppLocalizations.of(context)!.translate('pending') 
+                          : AppLocalizations.of(context)!.translate('connected'),
                       style: TextStyle(
-                        color: primaryColor,
+                        color: status == 'pending' ? Colors.orange : Colors.green,
                         fontSize: 10,
                         fontWeight: FontWeight.w600,
                       ),
                     ),
                   ),
-              ],
-            ),
-          ],
+                  // Access level badge (for caregivers)
+                  if (type == 'caregiver')
+                    Container(
+                      padding: EdgeInsets.symmetric(horizontal: 8, vertical: 2),
+                      decoration: BoxDecoration(
+                        color: primaryColor.withOpacity(0.1),
+                        borderRadius: BorderRadius.circular(6),
+                      ),
+                      child: Text(
+                        accessLevel == 'manage' 
+                            ? AppLocalizations.of(context)!.translate('manage_access') 
+                            : AppLocalizations.of(context)!.translate('view_only'),
+                        style: TextStyle(
+                          color: primaryColor,
+                          fontSize: 10,
+                          fontWeight: FontWeight.w600,
+                        ),
+                      ),
+                    ),
+                ],
+              ),
+            ],
+          ),
         ),
         trailing: status == 'connected'
             ? PopupMenuButton<String>(
@@ -286,7 +299,7 @@ class _ManageConnectionsState extends State<ManageConnections> {
                 children: [
                   Icon(Icons.visibility, color: primaryColor, size: 20),
                   SizedBox(width: 8),
-                  Text('View Profile'),
+                  Text(AppLocalizations.of(context)!.translate('view_profile')),
                 ],
               ),
             ),
@@ -296,7 +309,7 @@ class _ManageConnectionsState extends State<ManageConnections> {
                 children: [
                   Icon(Icons.health_and_safety, color: primaryColor, size: 20),
                   SizedBox(width: 8),
-                  Text('Health Data'),
+                  Text(AppLocalizations.of(context)!.translate('health_data')),
                 ],
               ),
             ),
@@ -306,7 +319,7 @@ class _ManageConnectionsState extends State<ManageConnections> {
                 children: [
                   Icon(Icons.medication, color: primaryColor, size: 20),
                   SizedBox(width: 8),
-                  Text('Medications'),
+                  Text(AppLocalizations.of(context)!.translate('medications')),
                 ],
               ),
             ),
@@ -318,7 +331,7 @@ class _ManageConnectionsState extends State<ManageConnections> {
                   Icon(Icons.person_remove, color: Colors.red, size: 20),
                   SizedBox(width: 8),
                   Text(
-                    'Remove Connection',
+                    AppLocalizations.of(context)!.translate('remove_connection'),
                     style: TextStyle(color: Colors.red),
                   ),
                 ],
@@ -327,20 +340,20 @@ class _ManageConnectionsState extends State<ManageConnections> {
           ],
         )
             : Container(
-          padding: EdgeInsets.symmetric(horizontal: 12, vertical: 6),
-          decoration: BoxDecoration(
-            color: Colors.grey.withOpacity(0.1),
-            borderRadius: BorderRadius.circular(8),
-          ),
-          child: Text(
-            'Waiting',
-            style: TextStyle(
-              color: Colors.grey,
-              fontSize: 10,
-              fontWeight: FontWeight.w500,
-            ),
-          ),
-        ),
+                padding: EdgeInsets.symmetric(horizontal: 12, vertical: 6),
+                decoration: BoxDecoration(
+                  color: Colors.grey.withOpacity(0.1),
+                  borderRadius: BorderRadius.circular(8),
+                ),
+                child: Text(
+                  AppLocalizations.of(context)!.translate('waiting'),
+                  style: TextStyle(
+                    color: Colors.grey,
+                    fontSize: 10,
+                    fontWeight: FontWeight.w500,
+                  ),
+                ),
+              ),
       ),
     );
   }
@@ -398,11 +411,15 @@ class _ManageConnectionsState extends State<ManageConnections> {
   Widget _buildEmptyState(String type) {
     final isElderly = type == 'elderly';
     final icon = isElderly ? Icons.elderly_outlined : Icons.health_and_safety_outlined;
-    final title = isElderly ? "No Elderly Connections" : "No Caregiver Connections";
+    final title = isElderly 
+        ? AppLocalizations.of(context)!.translate('no_elderly_connections_title')
+        : AppLocalizations.of(context)!.translate('no_caregiver_connections_title');
     final description = isElderly
-        ? "Add elderly family members to manage\ntheir health and medications"
-        : "Invite caregivers to help manage\nelderly health data";
-    final buttonText = isElderly ? "Add Elderly" : "Invite Caregiver";
+        ? AppLocalizations.of(context)!.translate('add_elderly_msg')
+        : AppLocalizations.of(context)!.translate('invite_caregivers_msg');
+    final buttonText = isElderly 
+        ? AppLocalizations.of(context)!.translate('add_elderly_button')
+        : AppLocalizations.of(context)!.translate('invite_caregiver_button');
 
     return Center(
       child: SingleChildScrollView(
@@ -490,7 +507,7 @@ class _ManageConnectionsState extends State<ManageConnections> {
           Expanded(
             child: _buildStatItem(
               count: _elderlyConnections.length.toString(),
-              label: "Elderly",
+              label: AppLocalizations.of(context)!.translate('elderly_count_tab'),
               color: primaryColor,
             ),
           ),
@@ -502,7 +519,7 @@ class _ManageConnectionsState extends State<ManageConnections> {
           Expanded(
             child: _buildStatItem(
               count: _caregiverConnections.length.toString(),
-              label: "Caregivers",
+              label: AppLocalizations.of(context)!.translate('caregivers_count_tab'),
               color: Colors.orange,
             ),
           ),
@@ -514,7 +531,7 @@ class _ManageConnectionsState extends State<ManageConnections> {
           Expanded(
             child: _buildStatItem(
               count: (_elderlyConnections.length + _caregiverConnections.length).toString(),
-              label: "Total",
+              label: AppLocalizations.of(context)!.translate('total'),
               color: Colors.green,
             ),
           ),
@@ -557,78 +574,83 @@ class _ManageConnectionsState extends State<ManageConnections> {
           children: [
             // Header
             Container(
-              height: 200,
               color: primaryColor,
-              padding: EdgeInsets.only(top: 40, left: 20, right: 20),
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Row(
+              child: SafeArea(
+                bottom: false,
+                child: Padding(
+                  padding: const EdgeInsets.fromLTRB(20, 10, 20, 20),
+                  child: Column(
+                    mainAxisSize: MainAxisSize.min,
+                    crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
-                      GestureDetector(
-                        onTap: () => Navigator.pop(context),
-                        child: Container(
-                          width: 44,
-                          height: 44,
-                          decoration: BoxDecoration(
-                            color: Colors.white,
-                            borderRadius: BorderRadius.circular(10),
-                          ),
-                          child: Center(
-                            child: Icon(Icons.arrow_back, color: primaryColor),
-                          ),
-                        ),
-                      ),
-                      SizedBox(width: 16),
-                      Expanded(
-                        child: Column(
-                          crossAxisAlignment: CrossAxisAlignment.start,
-                          children: [
-                            SizedBox(height: 6),
-                            Text(
-                              'Manage Connections',
-                              style: TextStyle(
+                      Row(
+                        children: [
+                          GestureDetector(
+                            onTap: () => Navigator.pop(context),
+                            child: Container(
+                              width: 44,
+                              height: 44,
+                              decoration: BoxDecoration(
                                 color: Colors.white,
-                                fontSize: 20,
-                                fontWeight: FontWeight.bold,
+                                borderRadius: BorderRadius.circular(10),
+                              ),
+                              child: Center(
+                                child: Icon(Icons.arrow_back, color: primaryColor),
                               ),
                             ),
-                            SizedBox(height: 8),
-                            Text(
-                              'Manage your elderly and caregiver connections',
-                              style: TextStyle(
-                                color: Colors.white70,
-                                fontSize: 13,
-                              ),
+                          ),
+                          SizedBox(width: 16),
+                          Expanded(
+                            child: Column(
+                              crossAxisAlignment: CrossAxisAlignment.start,
+                              children: [
+                                SizedBox(height: 6),
+                                Text(
+                                  AppLocalizations.of(context)!.translate('manage_connections_title'),
+                                  style: TextStyle(
+                                    color: Colors.white,
+                                    fontSize: 20,
+                                    fontWeight: FontWeight.bold,
+                                  ),
+                                ),
+                                SizedBox(height: 8),
+                                Text(
+                                  AppLocalizations.of(context)!.translate('manage_connections_desc'),
+                                  style: TextStyle(
+                                    color: Colors.white70,
+                                    fontSize: 13,
+                                  ),
+                                ),
+                              ],
                             ),
-                          ],
-                        ),
+                          ),
+                        ],
+                      ),
+                      SizedBox(height: 20),
+                      TabBar(
+                        labelColor: Colors.white,
+                        unselectedLabelColor: Colors.white70,
+                        indicatorColor: Colors.white,
+                        indicatorWeight: 3,
+                        labelStyle: TextStyle(fontWeight: FontWeight.w600),
+                        unselectedLabelStyle: TextStyle(fontWeight: FontWeight.normal),
+                        onTap: (index) {
+                          setState(() {
+                            _currentTab = index; // Update current tab
+                          });
+                        },
+                        tabs: [
+                          Tab(
+                            text: AppLocalizations.of(context)!.translate('elderly_count').replaceAll('{count}', _elderlyConnections.length.toString()),
+                          ),
+                          Tab(
+                            text: AppLocalizations.of(context)!.translate('caregivers_count').replaceAll('{count}', _caregiverConnections.length.toString()),
+                          ),
+                        ],
                       ),
                     ],
                   ),
-                  SizedBox(height: 20),
-                  TabBar(
-                    labelColor: Colors.white,
-                    unselectedLabelColor: Colors.white70,
-                    indicatorColor: Colors.white,
-                    indicatorWeight: 3,
-                    labelStyle: TextStyle(fontWeight: FontWeight.w600),
-                    unselectedLabelStyle: TextStyle(fontWeight: FontWeight.normal),
-                    onTap: (index) {
-                      setState(() {
-                        _currentTab = index; // Update current tab
-                      });
-                    },
-                    tabs: [
-                      Tab(
-                        text: 'Elderly (${_elderlyConnections.length})',
-                      ),
-                      Tab(
-                        text: 'Caregivers (${_caregiverConnections.length})',
-                      ),
-                    ],
-                  ),
-                ],
+                ),
               ),
             ),
             // ... rest of your code

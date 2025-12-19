@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import '../../services/app_localizations.dart';
 import '../medicationModel.dart';
 import 'addDosage.dart';
 
@@ -132,6 +133,17 @@ class _MedCategoryPageState extends State<MedCategoryPage> {
         }
       }
     }
+
+    // Reorder categories: selected ones first
+    if (selectedCategories.isNotEmpty) {
+      for (final category in selectedCategories.reversed) {
+        if (categories.contains(category)) {
+          categories.remove(category);
+          categories.insert(0, category);
+        }
+      }
+      filteredCategories = List.from(categories);
+    }
   }
 
   void _addNewCategory(String newCategory) {
@@ -193,9 +205,10 @@ class _MedCategoryPageState extends State<MedCategoryPage> {
               child: Column(
                 children: [
                   ListTile(
+                    contentPadding: const EdgeInsets.symmetric(vertical: 8),
                     leading: Container(
-                      width: 36,
-                      height: 36,
+                      width: 40,
+                      height: 40,
                       decoration: BoxDecoration(
                         color: Color(0xFF2E96B2).withOpacity(0.1),
                         borderRadius: BorderRadius.circular(10),
@@ -212,6 +225,7 @@ class _MedCategoryPageState extends State<MedCategoryPage> {
                           'Add "$query"',
                           style: TextStyle(
                             fontWeight: FontWeight.bold,
+                            fontSize: 18,
                             color: Color(0xFF2E96B2),
                           ),
                         ),
@@ -224,9 +238,9 @@ class _MedCategoryPageState extends State<MedCategoryPage> {
                             border: Border.all(color: Colors.green),
                           ),
                           child: Text(
-                            'New',
+                            AppLocalizations.of(context)!.translate('new_label'),
                             style: TextStyle(
-                              fontSize: 10,
+                              fontSize: 14,
                               color: Colors.green.shade800,
                               fontWeight: FontWeight.bold,
                             ),
@@ -235,9 +249,9 @@ class _MedCategoryPageState extends State<MedCategoryPage> {
                       ],
                     ),
                     subtitle: Text(
-                      'Tap to create new category',
+                      AppLocalizations.of(context)!.translate('tap_to_create_category'),
                       style: TextStyle(
-                        fontSize: 12,
+                        fontSize: 16,
                         color: Colors.grey.shade600,
                       ),
                     ),
@@ -245,7 +259,7 @@ class _MedCategoryPageState extends State<MedCategoryPage> {
                   Divider(
                     color: Colors.grey.shade300,
                     thickness: 1,
-                    height: 2.5,
+                    height: 20,
                   ),
                 ],
               ),
@@ -264,9 +278,10 @@ class _MedCategoryPageState extends State<MedCategoryPage> {
           child: Column(
             children: [
               ListTile(
+                contentPadding: const EdgeInsets.symmetric(vertical: 8),
                 leading: Container(
-                  width: 36,
-                  height: 36,
+                  width: 40,
+                  height: 40,
                   decoration: BoxDecoration(
                     color: isSelected
                         ? Color(0xFF2E96B2).withOpacity(0.1)
@@ -284,6 +299,7 @@ class _MedCategoryPageState extends State<MedCategoryPage> {
                     Text(
                       title,
                       style: TextStyle(
+                        fontSize: 18,
                         fontWeight: isSelected ? FontWeight.bold : FontWeight.normal,
                         color: isSelected ? Color(0xFF2E96B2) : Colors.black,
                       ),
@@ -298,9 +314,9 @@ class _MedCategoryPageState extends State<MedCategoryPage> {
                           border: Border.all(color: Colors.amber),
                         ),
                         child: Text(
-                          'Suggested',
+                          AppLocalizations.of(context)!.translate('suggested'),
                           style: TextStyle(
-                            fontSize: 10,
+                            fontSize: 14,
                             color: Colors.amber.shade800,
                             fontWeight: FontWeight.bold,
                           ),
@@ -316,7 +332,7 @@ class _MedCategoryPageState extends State<MedCategoryPage> {
               Divider(
                 color: Colors.grey.shade300,
                 thickness: 1,
-                height: 2.5,
+                height: 20,
               ),
             ],
           ),
@@ -328,45 +344,44 @@ class _MedCategoryPageState extends State<MedCategoryPage> {
   @override
   Widget build(BuildContext context) {
     return Scaffold(
-      backgroundColor: Colors.white,
-      body: Container(
-        color: const Color(0xFF2E96B2),
-        child: SafeArea(
-          bottom: false,
-          child: Column(
-            children: [
-              // Header
-              Padding(
-                padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 20),
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Row(
-                      children: [
-                        Container(
-                          padding: const EdgeInsets.all(5),
-                          decoration: BoxDecoration(
-                            color: Colors.white,
-                            borderRadius: BorderRadius.circular(12),
-                            boxShadow: [
-                              BoxShadow(
-                                color: Colors.black.withOpacity(0.1),
-                                blurRadius: 4,
-                                offset: const Offset(0, 2),
-                              ),
-                            ],
-                          ),
-                          child: IconButton(
-                            onPressed: () => Navigator.pop(context),
-                            icon: const Icon(
-                              Icons.arrow_back_ios_new,
-                              color: Color(0xFF2E96B2),
-                              size: 28,
+      backgroundColor: const Color(0xFF2E96B2),
+      body: Column(
+        children: [
+          SafeArea(
+            bottom: false,
+            child: Padding(
+              padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 20),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  Row(
+                    mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                    children: [
+                      Container(
+                        padding: const EdgeInsets.all(5),
+                        decoration: BoxDecoration(
+                          color: Colors.white,
+                          borderRadius: BorderRadius.circular(15),
+                          boxShadow: [
+                            BoxShadow(
+                              color: Colors.black.withOpacity(0.1),
+                              blurRadius: 4,
+                              offset: const Offset(0, 2),
                             ),
+                          ],
+                        ),
+                        child: IconButton(
+                          onPressed: () => Navigator.pop(context),
+                          icon: const Icon(
+                            Icons.arrow_back_ios_new,
+                            color: Color(0xFF2E96B2),
+                            size: 28,
                           ),
                         ),
-                        const Spacer(),
-                        Text(
+                      ),
+                      Expanded(
+                        child: Text(
                           widget.medication.name,
                           style: const TextStyle(
                             color: Colors.white,
@@ -375,98 +390,121 @@ class _MedCategoryPageState extends State<MedCategoryPage> {
                           ),
                           textAlign: TextAlign.center,
                           maxLines: 2,
-                          overflow: TextOverflow.ellipsis,
+                          overflow: TextOverflow.visible,
                         ),
-                        const Spacer(flex: 2),
-                      ],
-                    ),
-                    const SizedBox(height: 45),
-                    const Text(
-                      "What are you taking it for?",
-                      style: TextStyle(
-                        color: Colors.white,
-                        fontSize: 22,
-                        fontWeight: FontWeight.w600,
                       ),
-                    ),
-                    const SizedBox(height: 8),
-                    Text(
-                      "Select one or more categories",
-                      style: TextStyle(
-                        color: Colors.white.withOpacity(0.9),
-                        fontSize: 14,
-                      ),
-                    ),
-                  ],
-                ),
-              ),
-
-              // White container for content
-              Expanded(
-                child: Container(
-                  width: double.infinity,
-                  decoration: const BoxDecoration(
-                    color: Colors.white,
-                    borderRadius: BorderRadius.only(
-                      topLeft: Radius.circular(30),
-                      topRight: Radius.circular(30),
-                    ),
-                  ),
-                  child: Column(
-                    children: [
-                      // Search box
-                      Padding(
-                        padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 16),
+                      // Invisible container to balance the row and center the text
+                      Opacity(
+                        opacity: 0,
                         child: Container(
-                          padding: const EdgeInsets.symmetric(
-                              horizontal: 12, vertical: 8),
+                          padding: const EdgeInsets.all(5),
                           decoration: BoxDecoration(
                             color: Colors.white,
-                            borderRadius: BorderRadius.circular(12),
-                            border: Border.all(color: Colors.grey.shade300),
-                            boxShadow: [
-                              BoxShadow(
-                                color: Colors.black.withOpacity(0.05),
-                                blurRadius: 4,
-                                offset: const Offset(0, 2),
-                              ),
-                            ],
+                            borderRadius: BorderRadius.circular(15),
                           ),
-                          child: Row(
-                            children: [
-                              const Icon(Icons.search, color: Colors.grey),
-                              const SizedBox(width: 8),
-                              Expanded(
-                                child: TextField(
-                                  controller: searchCtrl,
-                                  decoration: const InputDecoration(
-                                    hintText: "Search or add category...",
-                                    border: InputBorder.none,
-                                  ),
-                                ),
-                              ),
-                            ],
+                          child: IconButton(
+                            onPressed: null,
+                            icon: const Icon(
+                              Icons.arrow_back_ios_new,
+                              size: 28,
+                            ),
                           ),
                         ),
                       ),
+                    ],
+                  ),
+                  const SizedBox(height: 15),
+                  Text(
+                    AppLocalizations.of(context)!.translate('taking_for'),
+                    style: TextStyle(
+                      color: Colors.white,
+                      fontSize: 22,
+                      fontWeight: FontWeight.w600,
+                    ),
+                  ),
+                  const SizedBox(height: 5),
+                  Text(
+                    AppLocalizations.of(context)!.translate('select_one_or_more_categories'),
+                    style: TextStyle(
+                      color: Colors.white.withOpacity(0.9),
+                      fontSize: 14,
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          ),
 
-                      // Category list
-                      Expanded(child: buildList()),
-
-                      // Next button
-                      Padding(
-                        padding: const EdgeInsets.all(20),
+          // White container for content
+          Expanded(
+            child: Container(
+              width: double.infinity,
+              decoration: const BoxDecoration(
+                color: Colors.white,
+                borderRadius: BorderRadius.only(
+                  topLeft: Radius.circular(30),
+                  topRight: Radius.circular(30),
+                ),
+              ),
+              child: Padding(
+                padding: const EdgeInsets.only(top: 20),
+                child: Column(
+                  children: [
+                    // Search box
+                    Padding(
+                      padding: const EdgeInsets.symmetric(horizontal: 20),
+                      child: Container(
+                        padding: const EdgeInsets.symmetric(
+                            horizontal: 12, vertical: 8),
+                        decoration: BoxDecoration(
+                          color: Colors.white,
+                          borderRadius: BorderRadius.circular(12),
+                          border: Border.all(color: Colors.grey.shade300),
+                          boxShadow: [
+                            BoxShadow(
+                              color: Colors.black.withOpacity(0.05),
+                              blurRadius: 4,
+                              offset: const Offset(0, 2),
+                            ),
+                          ],
+                        ),
+                        child: Row(
+                          children: [
+                            const Icon(Icons.search, color: Colors.grey),
+                            const SizedBox(width: 8),
+                            Expanded(
+                              child: TextField(
+                                controller: searchCtrl,
+                                style: const TextStyle(fontSize: 18),
+                                decoration: InputDecoration(
+                                  hintText: AppLocalizations.of(context)!.translate('search_add_custom'),
+                                  border: InputBorder.none,
+                                ),
+                              ),
+                            ),
+                          ],
+                        ),
+                      ),
+                    ),
+                    const SizedBox(height: 20),
+                    // Category list
+                    Expanded(child: buildList()),
+                    // Next button
+                    Padding(
+                      padding: const EdgeInsets.all(20),
+                      child: SizedBox(
+                        width: double.infinity,
                         child: ElevatedButton(
                           onPressed: selectedCategories.isNotEmpty ? _goNext : null,
                           style: ElevatedButton.styleFrom(
                             backgroundColor: const Color(0xFF2E96B2),
-                            minimumSize: const Size.fromHeight(50),
+                            padding: const EdgeInsets.symmetric(vertical: 14),
                             shape: RoundedRectangleBorder(
-                              borderRadius: BorderRadius.circular(12),
+                              borderRadius: BorderRadius.circular(10),
                             ),
                           ),
-                          child: const Text(
-                            'Next',
+                          child: Text(
+                            AppLocalizations.of(context)!.translate('next'),
                             style: TextStyle(
                               fontSize: 18,
                               fontWeight: FontWeight.bold,
@@ -474,14 +512,14 @@ class _MedCategoryPageState extends State<MedCategoryPage> {
                             ),
                           ),
                         ),
-                      )
-                    ],
-                  ),
+                      ),
+                    ),
+                  ],
                 ),
               ),
-            ],
+            ),
           ),
-        ),
+        ],
       ),
     );
   }

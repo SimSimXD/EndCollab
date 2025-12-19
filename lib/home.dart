@@ -1,12 +1,26 @@
+import 'dart:async';
 import 'package:care_companion/NutritionTracking/NutritionTrackingAndMealLogging.dart';
+import 'package:care_companion/services/language_provider.dart';
 import 'package:flutter/material.dart';
 import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:firebase_auth/firebase_auth.dart';
 import 'package:intl/intl.dart';
+import 'package:provider/provider.dart';
+import 'services/text_size_provider.dart';
+import 'package:care_companion/services/app_localizations.dart';
 import 'FamilyConnect/familyConnect.dart';
-import 'NutritionTracking/HydrationTracker.dart';
+import 'FamilyConnect/NotificationsScreen.dart';
+import 'FamilyConnect/firebase_messaging_service.dart';
+import 'package:care_companion/NutritionTracking/HydrationTracker.dart';
 import 'Medication/medicationHome.dart';
 import '../ReminderModule/notificationEntry.dart';
+import 'package:care_companion/ReminderModule/reminderHome.dart';
+import 'AccountManagement/profile.dart';
+import 'AccountManagement/StartPage.dart';
+import 'AccountManagement/settings.dart';
+import 'FamilyConnect/ManageConnections.dart';
+import 'FamilyConnect/ElderlyMedicationDashboard.dart';
+
 
 
 class HomePage extends StatefulWidget {
@@ -16,18 +30,65 @@ class HomePage extends StatefulWidget {
   State<HomePage> createState() => _HomePageState();
 }
 
-class _HomePageState extends State<HomePage> {
+class _HomePageState extends State<HomePage> with SingleTickerProviderStateMixin {
   DateTime _selectedDate = DateTime.now();
   DateTime _today = DateTime.now();
   PageController _weekController = PageController(initialPage: 1000);
+  late AnimationController _shakeController;
+  late Animation<double> _shakeAnimation;
+  late Animation<double> _scaleAnimation;
 
   String userName = "";
   int _selectedIndex = 0;
+  final GlobalKey<ScaffoldState> _scaffoldKey = GlobalKey<ScaffoldState>(); // Added
+
+  // Drawer data
+  bool _isLoading = true;
+  List<Map<String, dynamic>> _elderlyConnections = [];
+  List<Map<String, dynamic>> _caregiverConnections = [];
+  final Color primaryColor = const Color(0xFF2E96B2);
 
   @override
   void initState() {
     super.initState();
+    _shakeController = AnimationController(
+      duration: const Duration(milliseconds: 300),
+      vsync: this,
+    )..repeat(reverse: true);
+    // Rotation animation: -0.15 to 0.15 radians (approximately -8.6 to 8.6 degrees)
+    _shakeAnimation = Tween<double>(begin: -0.15, end: 0.15).animate(
+      CurvedAnimation(parent: _shakeController, curve: Curves.easeInOut),
+    );
+    // Scale animation: 1.0 to 1.15 (grows 15% bigger)
+    _scaleAnimation = Tween<double>(begin: 1.0, end: 1.15).animate(
+      CurvedAnimation(parent: _shakeController, curve: Curves.easeInOut),
+    );
     fetchUserName();
+    _fetchConnections(); // Added
+    _ensureFCMTokenSaved(); // Ensure FCM token is saved after login
+  }
+
+  // Ensure FCM token is saved when user lands on home page
+  // This is a backup - the auth state listener in FirebaseMessagingService should handle it automatically
+  void _ensureFCMTokenSaved() async {
+    try {
+      // The token will be automatically saved via auth state listener
+      // This is just a backup to ensure it happens immediately
+      final user = FirebaseAuth.instance.currentUser;
+      if (user != null) {
+        // Token saving is handled by FirebaseMessagingService auth state listener
+        // No action needed here - it's automatic
+        print('✅ [HomePage] User logged in, FCM token will be saved automatically');
+      }
+    } catch (e) {
+      print('Error in FCM token check: $e');
+    }
+  }
+
+  @override
+  void dispose() {
+    _shakeController.dispose();
+    super.dispose();
   }
 
   Future<void> fetchUserName() async {
@@ -40,8 +101,41 @@ class _HomePageState extends State<HomePage> {
         .get();
 
     setState(() {
-      userName = doc.data()?["userName"] ?? "User";
+      userName = doc.data()?["userName"] ?? doc.data()?['UserName'] ?? "User"; // Updated to check both cases
     });
+  }
+
+  // Added fetch connections logic
+  Future<void> _fetchConnections() async {
+    try {
+      final user = FirebaseAuth.instance.currentUser;
+      if (user == null) return;
+
+      // Fetch elderly connections
+      final elderlySnapshot = await FirebaseFirestore.instance
+          .collection('users')
+          .doc(user.uid)
+          .collection('elderlyConnections')
+          .get();
+
+      // Fetch caregiver connections
+      final caregiverSnapshot = await FirebaseFirestore.instance
+          .collection('users')
+          .doc(user.uid)
+          .collection('caregiverConnections')
+          .get();
+
+      if (mounted) {
+        setState(() {
+          _elderlyConnections = elderlySnapshot.docs.map((doc) => doc.data()).toList();
+          _caregiverConnections = caregiverSnapshot.docs.map((doc) => doc.data()).toList();
+          _isLoading = false;
+        });
+      }
+    } catch (e) {
+      print("Error fetching connections: $e");
+      if (mounted) setState(() => _isLoading = false);
+    }
   }
 
   // Generate 7 days (Mon–Sun)
@@ -61,7 +155,9 @@ class _HomePageState extends State<HomePage> {
     ];
 
     return Scaffold(
+      key: _scaffoldKey, // Added key
       backgroundColor: Color(0xFFF8FAFB),
+      drawer: _buildDrawer(), // Added drawer
       body: IndexedStack(index: _selectedIndex, children: pages),
       bottomNavigationBar: _modernBottomNav(),
     );
@@ -96,26 +192,32 @@ class _HomePageState extends State<HomePage> {
     return Row(
       mainAxisAlignment: MainAxisAlignment.spaceBetween,
       children: [
-        Container(
-          decoration: BoxDecoration(
-            shape: BoxShape.circle,
-            gradient: LinearGradient(
-              colors: [Color(0xFF2E96B2), Color(0xFF3AA8C6)],
-              begin: Alignment.topLeft,
-              end: Alignment.bottomRight,
-            ),
-            boxShadow: [
-              BoxShadow(
-                color: Color(0xFF2E96B2).withOpacity(0.3),
-                blurRadius: 8,
-                offset: Offset(0, 4),
+        Flexible(
+          flex: 0,
+          child: GestureDetector(
+            onTap: () => _scaffoldKey.currentState?.openDrawer(), // Added open drawer
+            child: Container(
+              decoration: BoxDecoration(
+                shape: BoxShape.circle,
+                gradient: LinearGradient(
+                  colors: [Color(0xFF2E96B2), Color(0xFF3AA8C6)],
+                  begin: Alignment.topLeft,
+                  end: Alignment.bottomRight,
+                ),
+                boxShadow: [
+                  BoxShadow(
+                    color: Color(0xFF2E96B2).withOpacity(0.3),
+                    blurRadius: 8,
+                    offset: Offset(0, 4),
+                  ),
+                ],
               ),
-            ],
-          ),
-          child: CircleAvatar(
-            radius: 24,
-            backgroundColor: Colors.transparent,
-            child: Icon(Icons.person, color: Colors.white, size: 28),
+              child: CircleAvatar(
+                radius: 24,
+                backgroundColor: Colors.transparent,
+                child: Icon(Icons.person, color: Colors.white, size: 28),
+              ),
+            ),
           ),
         ),
         // Spacer
@@ -127,6 +229,8 @@ class _HomePageState extends State<HomePage> {
             children: [
               Text(
                 userName,
+                overflow: TextOverflow.ellipsis,
+                maxLines: 2,
                 style: TextStyle(
                   fontSize: 24,
                   fontWeight: FontWeight.bold,
@@ -137,92 +241,217 @@ class _HomePageState extends State<HomePage> {
           ),
         ),
 
-        // Bell icon on the RIGHT
-        IconButton(
-          icon: Icon(Icons.notifications_none_outlined, color: Color(0xFF2E96B2), size: 35),
-          onPressed: () {
-            // TODO: Handle notifications tap
-          },
-        ),
-        // Notifications entry
-        const NotificationEntryButton(),
+        // Bell icon with SOS alert badge on the RIGHT
+        _buildNotificationBell(),
       ],
     );
   }
 
+  // ---------------- NOTIFICATION BELL WITH BADGE ----------------
+  Widget _buildNotificationBell() {
+    final user = FirebaseAuth.instance.currentUser;
+    if (user == null) {
+      return IconButton(
+        icon: Icon(Icons.notifications_none_outlined, color: Color(0xFF2E96B2), size: 35),
+        onPressed: () {
+          Navigator.of(context).push(
+            MaterialPageRoute(builder: (_) => NotificationsScreen()),
+          );
+        },
+      );
+    }
 
-  // ---------------- WELCOME CARD ----------------
-  Widget _welcomeCard() {
-    return GestureDetector(
-      onTap: () {
-        // Navigate to medication page
-        Navigator.push(
-          context,
-          MaterialPageRoute(builder: (context) => MedicationHomePage()), // Replace with your actual medication page
-        );
+    // Query notifications with active SOS alerts
+    return StreamBuilder<QuerySnapshot>(
+      stream: FirebaseFirestore.instance
+          .collection('users')
+          .doc(user.uid)
+          .collection('notifications')
+          .where('type', isEqualTo: 'sos_alert')
+          .snapshots(),
+      builder: (context, snapshot) {
+        int activeSOSCount = 0;
+
+        if (snapshot.hasData && snapshot.data != null) {
+          // Count notifications where sosData.status is 'active'
+          activeSOSCount = snapshot.data!.docs.where((doc) {
+            final data = doc.data() as Map<String, dynamic>;
+            final sosData = data['sosData'] as Map<String, dynamic>?;
+            final status = sosData?['status'] as String?;
+            return status == 'active';
+          }).length;
+        }
+
+        return _buildBellIcon(activeSOSCount);
       },
-      child: Container(
-        width: double.infinity,
-        padding: const EdgeInsets.all(20),
-        decoration: BoxDecoration(
-          gradient: LinearGradient(
-            colors: [Color(0xFF2E96B2), Color(0xFF3AA8C6)],
-            begin: Alignment.topLeft,
-            end: Alignment.bottomRight,
-          ),
-          borderRadius: BorderRadius.circular(20),
-          boxShadow: [
-            BoxShadow(
-              color: Color(0xFF2E96B2).withOpacity(0.3),
-              blurRadius: 15,
-              offset: Offset(0, 8),
-            ),
-          ],
-        ),
-        child: Row(
-          children: [
-            Expanded(
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Text(
-                    "Click here to view your medication",
-                    style: TextStyle(
-                      fontSize: 20,
-                      color: Colors.white,
-                      fontWeight: FontWeight.bold,
-                    ),
+    );
+  }
+
+  Widget _buildBellIcon(int count) {
+    // Control animation based on notification count
+    if (count > 0 && !_shakeController.isAnimating) {
+      _shakeController.repeat(reverse: true);
+    } else if (count == 0 && _shakeController.isAnimating) {
+      _shakeController.stop();
+      _shakeController.reset();
+    }
+
+    return AnimatedBuilder(
+      animation: _shakeController,
+      builder: (context, child) {
+        return Transform.scale(
+          scale: count > 0 ? _scaleAnimation.value : 1.0,
+          child: Transform.rotate(
+            angle: count > 0 ? _shakeAnimation.value : 0.0,
+            child: Stack(
+              clipBehavior: Clip.none,
+              children: [
+                IconButton(
+                  icon: Icon(
+                    Icons.notifications_none_outlined,
+                    color: Color(0xFF2E96B2),
+                    size: 42,
                   ),
-                  const SizedBox(height: 12),
-                  Container(
-                    padding: EdgeInsets.symmetric(horizontal: 16, vertical: 8),
-                    decoration: BoxDecoration(
-                      color: Colors.white.withOpacity(0.2),
-                      borderRadius: BorderRadius.circular(12),
-                    ),
-                    child: Text(
-                      "Your Medication Records",
-                      style: TextStyle(
-                        color: Colors.white,
-                        fontSize: 12,
-                        fontWeight: FontWeight.w500,
+                  onPressed: () {
+                    Navigator.of(context).push(
+                      MaterialPageRoute(builder: (_) => NotificationsScreen()),
+                    );
+                  },
+                ),
+                if (count > 0)
+                  Positioned(
+                    right: 4,
+                    top: 4,
+                    child: Container(
+                      padding: EdgeInsets.symmetric(horizontal: 6, vertical: 4),
+                      decoration: BoxDecoration(
+                        color: Colors.red,
+                        shape: BoxShape.circle,
+                        border: Border.all(color: Colors.white, width: 2.5),
+                        boxShadow: [
+                          BoxShadow(
+                            color: Colors.red.withOpacity(0.5),
+                            blurRadius: 8,
+                            spreadRadius: 1,
+                          ),
+                        ],
+                      ),
+                      constraints: BoxConstraints(
+                        minWidth: 24,
+                        minHeight: 24,
+                      ),
+                      child: Center(
+                        child: Text(
+                          count > 99 ? '99+' : '$count',
+                          style: TextStyle(
+                            color: Colors.white,
+                            fontSize: 14,
+                            fontWeight: FontWeight.bold,
+                          ),
+                          textAlign: TextAlign.center,
+                        ),
                       ),
                     ),
                   ),
-                ],
-              ),
+              ],
             ),
+          ),
+        );
+      },
+    );
+  }
+
+  // ---------------- WELCOME CARD ----------------
+  Widget _welcomeCard() {
+    return Row(
+      children: [
+        // Medication Box
+        Expanded(
+          child: _buildDashboardBox(
+            title: AppLocalizations.of(context)!.translate('medication_box_title'),
+            icon: Icons.medication_rounded,
+            gradientColors: [Color(0xFF2E96B2), Color(0xFF3AA8C6)],
+            onTap: () {
+              Navigator.push(
+                context,
+                MaterialPageRoute(builder: (context) => MedicationHomePage()),
+              );
+            },
+          ),
+        ),
+        const SizedBox(width: 16),
+        // Reminders Box
+        Expanded(
+          child: _buildDashboardBox(
+            title: AppLocalizations.of(context)!.translate('reminders_box_title'),
+            icon: Icons.alarm_rounded,
+            gradientColors: [Color(0xFF5E35B1), Color(0xFF7E57C2)], // Deep Purple theme
+            onTap: () {
+              Navigator.push(
+                context,
+                MaterialPageRoute(builder: (context) => const ReminderModulePage()),
+              );
+            },
+          ),
+        ),
+      ],
+    );
+  }
+
+  Widget _buildDashboardBox({
+    required String title,
+    required IconData icon,
+    required List<Color> gradientColors,
+    required VoidCallback onTap,
+  }) {
+    final textScale = Provider.of<TextSizeProvider>(context).textScaleFactor;
+
+    return GestureDetector(
+      onTap: onTap,
+      child: Container(
+        height: 150, // Fixed height for consistency
+        padding: const EdgeInsets.all(16),
+        decoration: BoxDecoration(
+          gradient: LinearGradient(
+            colors: gradientColors,
+            begin: Alignment.topLeft,
+            end: Alignment.bottomRight,
+          ),
+          borderRadius: BorderRadius.circular(24),
+          boxShadow: [
+            BoxShadow(
+              color: gradientColors.first.withOpacity(0.3),
+              blurRadius: 12,
+              offset: const Offset(0, 6),
+            ),
+          ],
+        ),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          mainAxisAlignment: MainAxisAlignment.spaceBetween,
+          children: [
             Container(
-              padding: EdgeInsets.all(12),
+              padding: const EdgeInsets.all(10),
               decoration: BoxDecoration(
                 color: Colors.white.withOpacity(0.2),
                 shape: BoxShape.circle,
               ),
               child: Icon(
-                Icons.medication_rounded,
+                icon,
                 color: Colors.white,
-                size: 32,
+                size: 28 * textScale,
               ),
+            ),
+            Text(
+              title,
+              style: TextStyle(
+                fontSize: 14 * textScale,
+                fontWeight: FontWeight.bold,
+                color: Colors.white,
+                letterSpacing: 0.5,
+              ),
+              maxLines: 2,
+              overflow: TextOverflow.ellipsis,
             ),
           ],
         ),
@@ -238,16 +467,19 @@ class _HomePageState extends State<HomePage> {
         Padding(
           padding: const EdgeInsets.only(left: 8, bottom: 12),
           child: Text(
-            "Schedule",
+            AppLocalizations.of(context)!.translate('schedule'),
             style: TextStyle(
-              fontSize: 20,
+              fontSize: 24,
               fontWeight: FontWeight.bold,
               color: Color(0xFF1A1A1A),
             ),
           ),
         ),
-        Container(
-          height: 170,
+        ConstrainedBox(
+          constraints: BoxConstraints(
+            minHeight: 150,
+            maxHeight: 180,
+          ),
           child: PageView.builder(
             controller: _weekController,
             scrollDirection: Axis.horizontal,
@@ -264,7 +496,7 @@ class _HomePageState extends State<HomePage> {
 
               return Container(
                 margin: const EdgeInsets.symmetric(horizontal: 4),
-                padding: const EdgeInsets.fromLTRB(10, 25, 10, 0),
+                padding: const EdgeInsets.fromLTRB(10, 16, 10, 0),
                 decoration: BoxDecoration(
                   color: Colors.white,
                   borderRadius: BorderRadius.circular(20),
@@ -294,14 +526,17 @@ class _HomePageState extends State<HomePage> {
                             onTap: () => setState(() => _selectedDate = date),
                             child: Column(
                               children: [
-                                Text(
-                                  DateFormat("E").format(date),
-                                  style: TextStyle(
-                                    fontSize: 12,
-                                    fontWeight: FontWeight.w600,
-                                    color: isSelected
-                                        ? Color(0xFF2E96B2)
-                                        : Colors.grey[600],
+                                FittedBox(
+                                  fit: BoxFit.scaleDown,
+                                  child: Text(
+                                    DateFormat("E", Provider.of<LanguageProvider>(context).currentLocale.toString()).format(date),
+                                    style: TextStyle(
+                                      fontSize: 16,
+                                      fontWeight: FontWeight.w600,
+                                      color: isSelected
+                                          ? Color(0xFF2E96B2)
+                                          : Colors.grey[600],
+                                    ),
                                   ),
                                 ),
                                 const SizedBox(height: 8),
@@ -313,29 +548,29 @@ class _HomePageState extends State<HomePage> {
                                     shape: BoxShape.circle,
                                     gradient: isToday || isSelected
                                         ? LinearGradient(
-                                            colors: isToday
-                                                ? [
-                                                    Color(0xFF2E96B2),
-                                                    Color(0xFF3AA8C6),
-                                                  ]
-                                                : [
-                                                    Color(
-                                                      0xFF2E96B2,
-                                                    ).withOpacity(0.1),
-                                                    Color(
-                                                      0xFF3AA8C6,
-                                                    ).withOpacity(0.1),
-                                                  ],
-                                          )
+                                      colors: isToday
+                                          ? [
+                                        Color(0xFF2E96B2),
+                                        Color(0xFF3AA8C6),
+                                      ]
+                                          : [
+                                        Color(
+                                          0xFF2E96B2,
+                                        ).withOpacity(0.1),
+                                        Color(
+                                          0xFF3AA8C6,
+                                        ).withOpacity(0.1),
+                                      ],
+                                    )
                                         : null,
                                     color: !isToday && !isSelected
                                         ? Colors.grey[50]
                                         : null,
                                     border: isSelected && !isToday
                                         ? Border.all(
-                                            color: Color(0xFF2E96B2),
-                                            width: 2,
-                                          )
+                                      color: Color(0xFF2E96B2),
+                                      width: 2,
+                                    )
                                         : null,
                                   ),
                                   alignment: Alignment.center,
@@ -347,7 +582,7 @@ class _HomePageState extends State<HomePage> {
                                           : isSelected
                                           ? Color(0xFF2E96B2)
                                           : Colors.grey[700],
-                                      fontSize: 14,
+                                      fontSize: 18,
                                       fontWeight: FontWeight.bold,
                                     ),
                                   ),
@@ -367,12 +602,15 @@ class _HomePageState extends State<HomePage> {
                         borderRadius: BorderRadius.circular(12),
                       ),
                       child: Center(
-                        child: Text(
-                          DateFormat("EEEE, MMMM d").format(_selectedDate),
-                          style: TextStyle(
-                            fontSize: 14,
-                            fontWeight: FontWeight.w600,
-                            color: Color(0xFF2E96B2),
+                        child: FittedBox(
+                          fit: BoxFit.scaleDown,
+                          child: Text(
+                            DateFormat("EEEE, MMMM d", Provider.of<LanguageProvider>(context).currentLocale.toString()).format(_selectedDate),
+                            style: TextStyle(
+                              fontSize: 18,
+                              fontWeight: FontWeight.w600,
+                              color: Color(0xFF2E96B2),
+                            ),
                           ),
                         ),
                       ),
@@ -397,26 +635,32 @@ class _HomePageState extends State<HomePage> {
           child: Row(
             mainAxisAlignment: MainAxisAlignment.spaceBetween,
             children: [
-              Text(
-                "Today's Medications",
-                style: TextStyle(
-                  fontSize: 20,
-                  fontWeight: FontWeight.bold,
-                  color: Color(0xFF1A1A1A),
+              Expanded(
+                child: Text(
+                  AppLocalizations.of(context)!.translate('todays_medications'),
+                  style: TextStyle(
+                    fontSize: 20,
+                    fontWeight: FontWeight.bold,
+                    color: Color(0xFF1A1A1A),
+                  ),
                 ),
               ),
-              Container(
-                padding: EdgeInsets.symmetric(horizontal: 12, vertical: 6),
-                decoration: BoxDecoration(
-                  color: Color(0xFF2E96B2).withOpacity(0.1),
-                  borderRadius: BorderRadius.circular(12),
-                ),
-                child: Text(
-                  "2 Remaining",
-                  style: TextStyle(
-                    color: Color(0xFF2E96B2),
-                    fontSize: 12,
-                    fontWeight: FontWeight.w600,
+              const SizedBox(width: 8),
+              Flexible(
+                flex: 0,
+                child: Container(
+                  padding: EdgeInsets.symmetric(horizontal: 12, vertical: 6),
+                  decoration: BoxDecoration(
+                    color: Color(0xFF2E96B2).withOpacity(0.1),
+                    borderRadius: BorderRadius.circular(12),
+                  ),
+                  child: Text(
+                    "${AppLocalizations.of(context)!.translate('remaining')} 2",
+                    style: TextStyle(
+                      color: Color(0xFF2E96B2),
+                      fontSize: 16,
+                      fontWeight: FontWeight.w600,
+                    ),
                   ),
                 ),
               ),
@@ -503,12 +747,15 @@ class _HomePageState extends State<HomePage> {
                     color: Color(0xFF2E96B2).withOpacity(0.1),
                     borderRadius: BorderRadius.circular(8),
                   ),
-                  child: Text(
-                    time,
-                    style: TextStyle(
-                      fontSize: 14,
-                      fontWeight: FontWeight.w600,
-                      color: Color(0xFF2E96B2),
+                  child: FittedBox(
+                    fit: BoxFit.scaleDown,
+                    child: Text(
+                      time,
+                      style: TextStyle(
+                        fontSize: 18,
+                        fontWeight: FontWeight.w600,
+                        color: Color(0xFF2E96B2),
+                      ),
                     ),
                   ),
                 ),
@@ -540,23 +787,29 @@ class _HomePageState extends State<HomePage> {
       ),
       child: Row(
         children: [
-          Container(
-            padding: EdgeInsets.all(10),
-            decoration: BoxDecoration(
-              color: color.withOpacity(0.1),
-              borderRadius: BorderRadius.circular(12),
+          Flexible(
+            flex: 0,
+            child: Container(
+              padding: EdgeInsets.all(10),
+              decoration: BoxDecoration(
+                color: color.withOpacity(0.1),
+                borderRadius: BorderRadius.circular(12),
+              ),
+              child: Icon(icon, color: color, size: 20),
             ),
-            child: Icon(icon, color: color, size: 20),
           ),
           const SizedBox(width: 12),
           Expanded(
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
+              mainAxisSize: MainAxisSize.min,
               children: [
                 Text(
                   title,
+                  overflow: TextOverflow.ellipsis,
+                  maxLines: 2,
                   style: TextStyle(
-                    fontSize: 16,
+                    fontSize: 18,
                     fontWeight: FontWeight.w600,
                     color: Color(0xFF1A1A1A),
                   ),
@@ -564,26 +817,32 @@ class _HomePageState extends State<HomePage> {
                 const SizedBox(height: 2),
                 Text(
                   dosage,
+                  overflow: TextOverflow.ellipsis,
+                  maxLines: 1,
                   style: TextStyle(
                     color: Colors.grey[600],
-                    fontSize: 13,
+                    fontSize: 16,
                   ),
                 ),
               ],
             ),
           ),
-          Container(
-            padding: EdgeInsets.symmetric(horizontal: 12, vertical: 6),
-            decoration: BoxDecoration(
-              color: Color(0xFF10B981).withOpacity(0.1),
-              borderRadius: BorderRadius.circular(8),
-            ),
-            child: Text(
-              "Take",
-              style: TextStyle(
-                color: Color(0xFF10B981),
-                fontSize: 12,
-                fontWeight: FontWeight.w600,
+          const SizedBox(width: 8),
+          Flexible(
+            flex: 0,
+            child: Container(
+              padding: EdgeInsets.symmetric(horizontal: 12, vertical: 6),
+              decoration: BoxDecoration(
+                color: Color(0xFF10B981).withOpacity(0.1),
+                borderRadius: BorderRadius.circular(8),
+              ),
+              child: Text(
+                "Take",
+                style: TextStyle(
+                  color: Color(0xFF10B981),
+                  fontSize: 16,
+                  fontWeight: FontWeight.w600,
+                ),
               ),
             ),
           ),
@@ -615,10 +874,10 @@ class _HomePageState extends State<HomePage> {
           child: Row(
             mainAxisAlignment: MainAxisAlignment.spaceAround,
             children: [
-              _navItem(Icons.home_rounded, 'Home', 0),
-              _navItem(Icons.restaurant_rounded, 'Meal', 1),
-              _navItem(Icons.water_drop_rounded, 'Hydration', 2),
-              _navItem(Icons.group_rounded, 'Family', 3),
+              _navItem(Icons.home_rounded, AppLocalizations.of(context)!.translate('nav_home'), 0),
+              _navItem(Icons.restaurant_rounded, AppLocalizations.of(context)!.translate('nav_meal'), 1),
+              _navItem(Icons.water_drop_rounded, AppLocalizations.of(context)!.translate('nav_hydration'), 2),
+              _navItem(Icons.group_rounded, AppLocalizations.of(context)!.translate('nav_family'), 3),
             ],
           ),
         ),
@@ -629,37 +888,469 @@ class _HomePageState extends State<HomePage> {
   Widget _navItem(IconData icon, String label, int index) {
     final isSelected = _selectedIndex == index;
 
-    return GestureDetector(
-      onTap: () => setState(() => _selectedIndex = index),
-      child: AnimatedContainer(
-        duration: Duration(milliseconds: 300),
-        padding: EdgeInsets.symmetric(horizontal: 16, vertical: 8),
-        decoration: BoxDecoration(
-          color: isSelected
-              ? Color(0xFF2E96B2).withOpacity(0.1)
-              : Colors.transparent,
-          borderRadius: BorderRadius.circular(16),
-        ),
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            Icon(
-              icon,
-              size: isSelected ? 26 : 22,
-              color: isSelected ? Color(0xFF2E96B2) : Colors.grey[500],
-            ),
-            const SizedBox(height: 4),
-            Text(
-              label,
-              style: TextStyle(
-                fontSize: 11,
-                fontWeight: isSelected ? FontWeight.w600 : FontWeight.w500,
+    return Expanded(
+      child: GestureDetector(
+        onTap: () => setState(() => _selectedIndex = index),
+        child: AnimatedContainer(
+          duration: Duration(milliseconds: 300),
+          padding: EdgeInsets.symmetric(horizontal: 8, vertical: 12),
+          decoration: BoxDecoration(
+            color: isSelected
+                ? Color(0xFF2E96B2).withOpacity(0.1)
+                : Colors.transparent,
+            borderRadius: BorderRadius.circular(16),
+          ),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Icon(
+                icon,
+                size: isSelected ? 32 : 28,
                 color: isSelected ? Color(0xFF2E96B2) : Colors.grey[500],
+              ),
+              const SizedBox(height: 6),
+              FittedBox(
+                fit: BoxFit.scaleDown,
+                child: Text(
+                  label,
+                  style: TextStyle(
+                    fontSize: 14,
+                    fontWeight: isSelected ? FontWeight.w700 : FontWeight.w500,
+                    color: isSelected ? Color(0xFF2E96B2) : Colors.grey[500],
+                  ),
+                ),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+
+  // ---------------- DRAWER METHODS ----------------
+  Widget _buildDrawer() {
+    final textScale = Provider.of<TextSizeProvider>(context).textScaleFactor;
+
+    return Drawer(
+      backgroundColor: Colors.white,
+      child: Column(
+        children: [
+          // User Info Section - Fixed height
+          Container(
+            width: double.infinity,
+            padding: EdgeInsets.only(
+              top: MediaQuery.of(context).padding.top + 20, // Reduced padding
+              bottom: 20, // Reduced padding
+              left: 20,
+              right: 20,
+            ),
+            decoration: BoxDecoration(
+              color: const Color(0xFF2E96B2),
+              borderRadius: const BorderRadius.only(
+                bottomLeft: Radius.circular(20),
+                bottomRight: Radius.circular(20),
+              ),
+            ),
+            child: Column(
+              children: [
+                // User Icon
+                GestureDetector(
+                  onTap: () {
+                    Navigator.pop(context);
+                    Navigator.push(context, MaterialPageRoute(builder: (_) => ProfilePage()));
+                  },
+                  child: Container(
+                    width: 70 * textScale, // Reduced avatar size
+                    height: 70 * textScale,
+                    decoration: BoxDecoration(
+                      color: Colors.white,
+                      shape: BoxShape.circle,
+                      boxShadow: [
+                        BoxShadow(
+                          color: Colors.black.withOpacity(0.2),
+                          blurRadius: 8,
+                          offset: const Offset(0, 4),
+                        ),
+                      ],
+                    ),
+                    child: Center(
+                      child: Icon(
+                        Icons.person,
+                        size: 35 * textScale, // Reduced icon size
+                        color: const Color(0xFF2E96B2),
+                      ),
+                    ),
+                  ),
+                ),
+                const SizedBox(height: 20),
+
+                // User Name
+                Text(
+                  userName,
+                  style: TextStyle(
+                    fontSize: 20 * textScale,
+                    fontWeight: FontWeight.bold,
+                    color: Colors.white,
+                  ),
+                  textAlign: TextAlign.center,
+                  maxLines: 2,
+                  overflow: TextOverflow.ellipsis,
+                ),
+                const SizedBox(height: 8),
+
+                // User Type Badge
+                FutureBuilder<DocumentSnapshot>(
+                  future: FirebaseFirestore.instance
+                      .collection('users')
+                      .doc(FirebaseAuth.instance.currentUser?.uid)
+                      .get(),
+                  builder: (context, snapshot) {
+                    if (snapshot.connectionState == ConnectionState.waiting) {
+                      return Container(
+                        padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 6),
+                        decoration: BoxDecoration(
+                          color: Colors.white.withOpacity(0.2),
+                          borderRadius: BorderRadius.circular(12),
+                        ),
+                        child: Text(
+                          AppLocalizations.of(context)!.translate('loading'),
+                          style: TextStyle(
+                          fontSize: 12 * textScale,
+                            color: Colors.white.withOpacity(0.9),
+                            fontWeight: FontWeight.w500,
+                          ),
+                        ),
+                      );
+                    }
+
+                    final data = snapshot.data!.data() as Map<String, dynamic>?;
+                    String userType = "User";
+
+                    // Safe check for UserType field
+                    if (data != null && data.containsKey('UserType')) {
+                      userType = data['UserType'] ?? "User";
+                    }
+
+                    return Container(
+                      padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 6),
+                      decoration: BoxDecoration(
+                        color: Colors.white.withOpacity(0.2),
+                        borderRadius: BorderRadius.circular(12),
+                      ),
+                      child: Text(
+                        userType.isNotEmpty ? userType.replaceFirst(userType[0], userType[0].toUpperCase()) : "User",
+                        style: TextStyle(
+                          fontSize: 12 * textScale,
+                          color: Colors.white.withOpacity(0.9),
+                          fontWeight: FontWeight.w500,
+                        ),
+                      ),
+                    );
+                  },
+                ),
+              ],
+            ),
+          ),
+
+          // Scrollable connections section
+          Expanded(
+            child: _isLoading
+                ? Center(child: CircularProgressIndicator(color: primaryColor))
+                : (_elderlyConnections.isEmpty && _caregiverConnections.isEmpty)
+                ? _buildEmptyDrawerState()
+                : SingleChildScrollView(
+              physics: BouncingScrollPhysics(),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  const SizedBox(height: 20),
+
+                  // Elderly Connections Section
+                  if (_elderlyConnections.isNotEmpty)
+                    _buildDrawerSection(
+                      title: AppLocalizations.of(context)!.translate('elderly_connections'),
+                      icon: Icons.elderly,
+                      items: _elderlyConnections
+                          .map((elderly) => elderly['elderlyName']?.toString() ?? 'Unknown')
+                          .toList(),
+                    ),
+
+                  // Caregiver Connections Section
+                  if (_caregiverConnections.isNotEmpty)
+                    _buildDrawerSection(
+                      title: AppLocalizations.of(context)!.translate('care_team'),
+                      icon: Icons.medical_services,
+                      items: _caregiverConnections
+                          .map((caregiver) => caregiver['caregiverName']?.toString() ?? 'Unknown')
+                          .toList(),
+                    ),
+
+                  // Settings Option - Moved to Bottom
+                  Padding(
+                      padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
+                      child: Container(
+                        decoration: BoxDecoration(
+                          color: Colors.white,
+                          borderRadius: BorderRadius.circular(8),
+                          boxShadow: [
+                            BoxShadow(
+                              color: Colors.black.withOpacity(0.1),
+                              blurRadius: 6,
+                              offset: const Offset(0, 2),
+                            ),
+                          ],
+                        ),
+                        child: ListTile(
+                          leading: Icon(Icons.settings, color: Color(0xFF2E96B2), size: 24 * textScale),
+                          title: Text(
+                            AppLocalizations.of(context)!.translate('settings'),
+                            style: TextStyle(fontSize: 14 * textScale, fontWeight: FontWeight.w600),
+                          ),
+                          trailing: Icon(Icons.chevron_right, color: Colors.grey, size: 24 * textScale),
+                          onTap: () {
+                            Navigator.pop(context);
+                            Navigator.push(
+                              context,
+                              MaterialPageRoute(builder: (context) => const SettingsPage()),
+                            );
+                          },
+                        ),
+                      ),
+                  ),
+
+                  const SizedBox(height: 20),
+                ],
+              ),
+            ),
+          ),
+
+          // Fixed height logout button
+          Container(
+            width: double.infinity,
+            padding: const EdgeInsets.all(20),
+            child: ElevatedButton(
+              onPressed: () => _logout(context),
+              style: ElevatedButton.styleFrom(
+                backgroundColor: Colors.red,
+                foregroundColor: Colors.white,
+                padding: const EdgeInsets.symmetric(vertical: 16, horizontal: 24),
+                shape: RoundedRectangleBorder(
+                  borderRadius: BorderRadius.circular(12),
+                ),
+                elevation: 2,
+                shadowColor: Colors.red.withOpacity(0.3),
+              ),
+              child: Row(
+                mainAxisAlignment: MainAxisAlignment.center,
+                children: [
+                  Icon(Icons.logout, size: 20 * textScale),
+                  const SizedBox(width: 8),
+                  Text(
+                    AppLocalizations.of(context)!.translate('logout'),
+                    style: TextStyle(
+                      fontSize: 14 * textScale,
+                      fontWeight: FontWeight.w600,
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget _buildEmptyDrawerState() {
+    final textScale = Provider.of<TextSizeProvider>(context).textScaleFactor;
+    return Center(
+      child: Padding(
+        padding: const EdgeInsets.all(20),
+        child: Column(
+          mainAxisAlignment: MainAxisAlignment.center,
+          children: [
+            Icon(Icons.people_outline, size: 60 * textScale, color: Colors.grey[400]),
+            SizedBox(height: 16),
+            Text(
+              AppLocalizations.of(context)!.translate('no_connections'),
+              style: TextStyle(
+                fontSize: 16 * textScale,
+                color: Colors.grey[600],
+                fontWeight: FontWeight.w500,
+              ),
+              textAlign: TextAlign.center,
+            ),
+            SizedBox(height: 8),
+            Text(
+              AppLocalizations.of(context)!.translate('add_connections_prompt'),
+              textAlign: TextAlign.center,
+              style: TextStyle(
+                fontSize: 14 * textScale,
+                color: Colors.grey[500],
               ),
             ),
           ],
         ),
       ),
+    );
+  }
+
+  Widget _buildDrawerSection({
+    required String title,
+    required IconData icon,
+    required List<String> items,
+  }) {
+    final textScale = Provider.of<TextSizeProvider>(context).textScaleFactor;
+    return Padding(
+      padding: const EdgeInsets.symmetric(vertical: 8, horizontal: 16),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          // Section Header
+          Padding(
+            padding: const EdgeInsets.symmetric(vertical: 12, horizontal: 8),
+            child: Row(
+              children: [
+                Icon(
+                  icon,
+                  color: const Color(0xFF2E96B2),
+                  size: 24 * textScale,
+                ),
+                const SizedBox(width: 12),
+                Expanded(
+                  child: FittedBox(
+                    fit: BoxFit.scaleDown,
+                    alignment: Alignment.centerLeft,
+                    child: Text(
+                      title,
+                      style: TextStyle(
+                        fontSize: 16 * textScale,
+                        fontWeight: FontWeight.w600,
+                        color: Colors.black,
+                      ),
+                    ),
+                  ),
+                ),
+              ],
+            ),
+          ),
+
+          // Section Items - Limited to show only a few items
+          ...items.take(5).map((item) => Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 0, vertical: 4),
+            child: Container(
+              decoration: BoxDecoration(
+                color: Colors.white,
+                borderRadius: BorderRadius.circular(8),
+                boxShadow: [
+                  BoxShadow(
+                    color: Colors.black.withOpacity(0.1),
+                    blurRadius: 6,
+                    offset: const Offset(0, 2),
+                  ),
+                ],
+              ),
+              child: ListTile(
+                dense: true,
+                contentPadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
+                leading: Container(
+                  width: 8 * textScale,
+                  height: 8 * textScale,
+                  decoration: const BoxDecoration(
+                    color: Color(0xFF2E96B2),
+                    shape: BoxShape.circle,
+                  ),
+                ),
+                title: Text(
+                  item,
+                  style: TextStyle(
+                    fontSize: 14 * textScale,
+                    fontWeight: FontWeight.w500,
+                  ),
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                ),
+                trailing: Icon(
+                  Icons.chevron_right,
+                  color: Colors.grey,
+                  size: 20 * textScale,
+                ),
+                onTap: () {
+                  Navigator.pop(context);
+                  // Find the elderly ID from the connections list
+                  final elderlyConnection = _elderlyConnections.firstWhere(
+                        (elderly) => elderly['elderlyName'] == item,
+                    orElse: () => {},
+                  );
+
+                  if (elderlyConnection.isNotEmpty) {
+                    Navigator.push(
+                      context,
+                      MaterialPageRoute(
+                        builder: (context) => ElderlyMedicationDashboard(
+                          elderlyId: elderlyConnection['elderlyId'] ?? '',
+                          elderlyName: item,
+                        ),
+                      ),
+                    );
+                  }
+                },
+              ),
+            ),
+          )),
+
+          // Show "more" indicator if there are more items
+          if (items.length > 5)
+            Padding(
+              padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
+              child: Text(
+                "+ ${items.length - 5} more...",
+                style: TextStyle(
+                  fontSize: 14 * textScale,
+                  color: Colors.grey[600],
+                  fontStyle: FontStyle.italic,
+                ),
+              ),
+            ),
+
+          const SizedBox(height: 8),
+        ],
+      ),
+    );
+  }
+
+
+
+  void _logout(BuildContext context) {
+    showDialog(
+      context: context,
+      builder: (BuildContext context) {
+        return AlertDialog(
+          shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
+          title: Text(AppLocalizations.of(context)!.translate('logout')),
+          content: Text(AppLocalizations.of(context)!.translate('logout_confirmation')),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.pop(context),
+              child: Text(AppLocalizations.of(context)!.translate('cancel')),
+            ),
+            TextButton(
+              onPressed: () {
+                Navigator.pop(context);
+                FirebaseAuth.instance.signOut();
+                Navigator.pushReplacement(
+                  context,
+                  MaterialPageRoute(builder: (context) => StartPage()),
+                );
+              },
+              child: Text(
+                AppLocalizations.of(context)!.translate('logout'),
+                style: TextStyle(color: Colors.red, fontWeight: FontWeight.bold),
+              ),
+            ),
+          ],
+        );
+      },
     );
   }
 }
