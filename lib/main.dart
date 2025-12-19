@@ -10,26 +10,35 @@ import 'home.dart';
 import 'database/food_database.dart';
 import 'ReminderModule/notificationService.dart';
 import 'FamilyConnect/firebase_messaging_service.dart';
+import 'FamilyConnect/SOSLiveMapScreen.dart';
+import 'FamilyConnect/NotificationsScreen.dart';
 
 import 'package:care_companion/services/text_size_provider.dart';
 import 'package:care_companion/services/language_provider.dart';
 import 'package:care_companion/services/accessibility_provider.dart';
 import 'package:care_companion/services/app_localizations.dart';
 import 'package:provider/provider.dart';
+// Global navigator key for navigation from anywhere (including background handlers)
+final GlobalKey<NavigatorState> navigatorKey = GlobalKey<NavigatorState>();
+
 
 void main() async {
   WidgetsFlutterBinding.ensureInitialized();
 
+  // Initialize Firebase FIRST (required before FCM)
   try {
     await Firebase.initializeApp(
-      options: DefaultFirebaseOptions.currentPlatform, // <-- REQUIRED
+      options: DefaultFirebaseOptions.currentPlatform,
     );
     print('✅ Firebase initialized successfully');
   } catch (e) {
     print('❌ Firebase initialization failed: $e');
   }
 
-  // Initialize Firebase Cloud Messaging for SOS and other push alerts
+  // Set navigator key for FirebaseMessagingService
+  FirebaseMessagingService.navigatorKey = navigatorKey;
+
+  // Initialize Firebase Cloud Messaging EARLY (before other services)
   try {
     final messagingService = FirebaseMessagingService();
     await messagingService.initialize();
@@ -49,7 +58,7 @@ void main() async {
 
   await FoodDatabase.loadCSV();
   await EnhancedMedicationService.initialize();
-  
+
   runApp(
     MultiProvider(
       providers: [
@@ -70,6 +79,7 @@ class MyApp extends StatelessWidget {
     return Consumer3<TextSizeProvider, LanguageProvider, AccessibilityProvider>(
       builder: (context, textSizeProvider, languageProvider, accessibilityProvider, child) {
         return MaterialApp(
+          navigatorKey: navigatorKey,
           title: 'CareCompanion',
           theme: ThemeData(
             colorScheme: ColorScheme.fromSeed(seedColor: Colors.deepPurple),
@@ -131,3 +141,4 @@ class MyApp extends StatelessWidget {
     );
   }
 }
+

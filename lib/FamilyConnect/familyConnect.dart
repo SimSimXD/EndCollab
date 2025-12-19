@@ -191,6 +191,8 @@ class _FamilyConnectScreenState extends State<FamilyConnectScreen> with SingleTi
 
   void _initializeSOSService() async {
     try {
+      // FCM is already initialized in main.dart, just ensure token is saved
+      // This is redundant but harmless - it will just update the token if needed
       await _sosService.initializeFCM();
       print("SOS Service initialized with FCM");
     } catch (e) {

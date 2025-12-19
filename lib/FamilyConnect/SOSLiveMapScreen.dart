@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:convert';
 
 import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:flutter/material.dart';
@@ -33,14 +34,23 @@ class _SOSLiveMapScreenState extends State<SOSLiveMapScreen> {
   bool _isRouting = false;
   LatLng? _lastRouteFrom;
   LatLng? _lastRouteTo;
+  DateTime? _lastRouteRequestedAt;
+  final Distance _distance = const Distance();
+  StreamSubscription<Position>? _receiverLocationSub;
 
   @override
   void initState() {
     super.initState();
-    _getReceiverLocation();
+    _startReceiverLocationTracking();
   }
 
-  Future<void> _getReceiverLocation() async {
+  @override
+  void dispose() {
+    _receiverLocationSub?.cancel();
+    super.dispose();
+  }
+
+  Future<void> _startReceiverLocationTracking() async {
     try {
       LocationPermission permission = await Geolocator.checkPermission();
       if (permission == LocationPermission.denied) {
@@ -52,11 +62,17 @@ class _SOSLiveMapScreenState extends State<SOSLiveMapScreen> {
         return;
       }
 
-      final position = await Geolocator.getCurrentPosition(
-        desiredAccuracy: LocationAccuracy.high,
-      );
-      setState(() {
-        _receiverLatLng = LatLng(position.latitude, position.longitude);
+      // Start a continuous location stream for the receiver ("You")
+      _receiverLocationSub?.cancel();
+      _receiverLocationSub = Geolocator.getPositionStream(
+        locationSettings: const LocationSettings(
+          accuracy: LocationAccuracy.high,
+          distanceFilter: 5, // update when user moves ~5 meters
+        ),
+      ).listen((position) {
+        setState(() {
+          _receiverLatLng = LatLng(position.latitude, position.longitude);
+        });
       });
     } catch (e) {
       debugPrint('[SOSLiveMap] Receiver location error: $e');
@@ -64,11 +80,31 @@ class _SOSLiveMapScreenState extends State<SOSLiveMapScreen> {
     }
   }
 
-  // Fetch a driving route using OSRM (open-source, no key). Note: demo server is best-effort.
-  Future<void> _fetchRoute(LatLng from, LatLng to) async {
-    // Avoid refetching the same route repeatedly
-    if (_lastRouteFrom == from && _lastRouteTo == to) return;
+  // Decide when to refresh the route based on movement and time.
+  void _maybeUpdateRoute(LatLng from, LatLng to) {
+    if (_isRouting) return;
 
+    final now = DateTime.now();
+    // Throttle route requests to at most one every 8 seconds
+    if (_lastRouteRequestedAt != null &&
+        now.difference(_lastRouteRequestedAt!) < const Duration(seconds: 8)) {
+      return;
+    }
+
+    // If we don't yet have a previous route, or either side moved more than 10 meters, recalc
+    final movedSender = _lastRouteFrom == null ||
+        _distance.as(LengthUnit.Meter, _lastRouteFrom!, from) > 10;
+    final movedReceiver = _lastRouteTo == null ||
+        _distance.as(LengthUnit.Meter, _lastRouteTo!, to) > 10;
+
+    if (!movedSender && !movedReceiver) return;
+
+    _lastRouteRequestedAt = now;
+    _fetchRoute(from, to);
+  }
+
+  // Fetch a driving route using OSRM (which returns the fastest road route by default).
+  Future<void> _fetchRoute(LatLng from, LatLng to) async {
     setState(() {
       _isRouting = true;
       _lastRouteFrom = from;
@@ -82,7 +118,6 @@ class _SOSLiveMapScreenState extends State<SOSLiveMapScreen> {
       final resp = await http.get(Uri.parse(url));
       if (resp.statusCode == 200) {
         final data = resp.body;
-        // Parse minimal to avoid extra deps
         // Expect: {"routes":[{"geometry":{"coordinates":[[lon,lat],...]}}], ...}
         final coords = _extractCoordinates(data);
         if (coords.isNotEmpty) {
@@ -104,31 +139,26 @@ class _SOSLiveMapScreenState extends State<SOSLiveMapScreen> {
     }
   }
 
-  // Lightweight JSON extractor for OSRM geojson coordinates without adding new deps
+  // Proper JSON extractor for OSRM geojson coordinates
   List<LatLng> _extractCoordinates(String body) {
     try {
-      // Very small ad-hoc parse to avoid full JSON decode for large strings
-      final start = body.indexOf('coordinates');
-      if (start == -1) return [];
-      final bracketStart = body.indexOf('[', start);
-      final bracketEnd = body.indexOf(']]]', bracketStart);
-      if (bracketStart == -1 || bracketEnd == -1) return [];
-      final coordsStr = body.substring(bracketStart, bracketEnd + 3);
-      final parts = coordsStr
-          .replaceAll('[', '')
-          .replaceAll(']', '')
-          .split(',')
-          .map((e) => e.trim())
-          .toList();
-      final pts = <LatLng>[];
-      for (int i = 0; i + 1 < parts.length; i += 2) {
-        final lon = double.tryParse(parts[i]);
-        final lat = double.tryParse(parts[i + 1]);
-        if (lat != null && lon != null) {
-          pts.add(LatLng(lat, lon));
-        }
-      }
-      return pts;
+      final json = jsonDecode(body) as Map<String, dynamic>;
+      final routes = json['routes'] as List<dynamic>?;
+      if (routes == null || routes.isEmpty) return [];
+
+      final firstRoute = routes.first as Map<String, dynamic>;
+      final geometry = firstRoute['geometry'] as Map<String, dynamic>?;
+      if (geometry == null) return [];
+
+      final coords = geometry['coordinates'] as List<dynamic>?;
+      if (coords == null) return [];
+
+      return coords.map((c) {
+        final pair = c as List<dynamic>;
+        final lon = (pair[0] as num).toDouble();
+        final lat = (pair[1] as num).toDouble();
+        return LatLng(lat, lon);
+      }).toList();
     } catch (e) {
       debugPrint('[SOSLiveMap] Parse route error: $e');
       return [];
@@ -168,7 +198,6 @@ class _SOSLiveMapScreenState extends State<SOSLiveMapScreen> {
           }
 
           final location = data['location'] as Map<String, dynamic>?;
-          final history = data['locationHistory'] as List<dynamic>?;
 
           LatLng? latest;
           bool isLastKnown = false;
@@ -184,22 +213,6 @@ class _SOSLiveMapScreenState extends State<SOSLiveMapScreen> {
             isLastKnown = location['isLastKnown'] == true;
           }
 
-          // Fallback to last history point
-          if (latest == null && history != null && history.isNotEmpty) {
-            for (final entry in history.reversed) {
-              if (entry is Map<String, dynamic> &&
-                  entry['latitude'] != null &&
-                  entry['longitude'] != null) {
-                latest = LatLng(
-                  (entry['latitude'] as num).toDouble(),
-                  (entry['longitude'] as num).toDouble(),
-                );
-                isLastKnown = entry['isLastKnown'] == true;
-                break;
-              }
-            }
-          }
-
           if (latest == null) {
             return Center(
               child: Text(
@@ -207,40 +220,6 @@ class _SOSLiveMapScreenState extends State<SOSLiveMapScreen> {
                 style: TextStyle(color: Colors.grey[600]),
               ),
             );
-          }
-
-          // Build history polyline
-          final historyPointsLoc = <LatLng>[];
-          if (history != null && history.isNotEmpty) {
-            for (final entry in history) {
-              if (entry is Map<String, dynamic> &&
-                  entry['latitude'] != null &&
-                  entry['longitude'] != null) {
-                historyPointsLoc.add(
-                  LatLng(
-                    (entry['latitude'] as num).toDouble(),
-                    (entry['longitude'] as num).toDouble(),
-                  ),
-                );
-              }
-            }
-          }
-
-          // Build history poly
-          final historyPoints = <LatLng>[];
-          if (history != null && history.isNotEmpty) {
-            for (final entry in history) {
-              if (entry is Map<String, dynamic> &&
-                  entry['latitude'] != null &&
-                  entry['longitude'] != null) {
-                historyPoints.add(
-                  LatLng(
-                    (entry['latitude'] as num).toDouble(),
-                    (entry['longitude'] as num).toDouble(),
-                  ),
-                );
-              }
-            }
           }
 
           // Build markers: sender (blue), receiver (red with floating label)
@@ -305,7 +284,9 @@ class _SOSLiveMapScreenState extends State<SOSLiveMapScreen> {
 
           // Kick off route fetch when we have both ends (from sender to receiver)
           if (_receiverLatLng != null) {
-            _fetchRoute(latest, _receiverLatLng!);
+            WidgetsBinding.instance.addPostFrameCallback((_) {
+              _maybeUpdateRoute(latest!, _receiverLatLng!);
+            });
           }
 
           return Stack(
@@ -323,16 +304,6 @@ class _SOSLiveMapScreenState extends State<SOSLiveMapScreen> {
                     userAgentPackageName: 'com.example.care_companion',
                   ),
                   MarkerLayer(markers: markers),
-                  if (historyPointsLoc.length > 1)
-                    PolylineLayer(
-                      polylines: [
-                        Polyline(
-                          points: historyPointsLoc,
-                          color: primaryColor,
-                          strokeWidth: 4,
-                        ),
-                      ],
-                    ),
                   if (_routePoints.length > 1)
                     PolylineLayer(
                       polylines: [

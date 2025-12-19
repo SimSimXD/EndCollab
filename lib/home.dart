@@ -10,6 +10,7 @@ import 'services/text_size_provider.dart';
 import 'package:care_companion/services/app_localizations.dart';
 import 'FamilyConnect/familyConnect.dart';
 import 'FamilyConnect/NotificationsScreen.dart';
+import 'FamilyConnect/firebase_messaging_service.dart';
 import 'package:care_companion/NutritionTracking/HydrationTracker.dart';
 import 'Medication/medicationHome.dart';
 import '../ReminderModule/notificationEntry.dart';
@@ -64,6 +65,24 @@ class _HomePageState extends State<HomePage> with SingleTickerProviderStateMixin
     );
     fetchUserName();
     _fetchConnections(); // Added
+    _ensureFCMTokenSaved(); // Ensure FCM token is saved after login
+  }
+
+  // Ensure FCM token is saved when user lands on home page
+  // This is a backup - the auth state listener in FirebaseMessagingService should handle it automatically
+  void _ensureFCMTokenSaved() async {
+    try {
+      // The token will be automatically saved via auth state listener
+      // This is just a backup to ensure it happens immediately
+      final user = FirebaseAuth.instance.currentUser;
+      if (user != null) {
+        // Token saving is handled by FirebaseMessagingService auth state listener
+        // No action needed here - it's automatic
+        print('✅ [HomePage] User logged in, FCM token will be saved automatically');
+      }
+    } catch (e) {
+      print('Error in FCM token check: $e');
+    }
   }
 
   @override

@@ -85,4 +85,5 @@ class DefaultFirebaseOptions {
     storageBucket: 'carecompanion-6417b.firebasestorage.app',
     measurementId: 'G-230KVEKCTH',
   );
+
 }

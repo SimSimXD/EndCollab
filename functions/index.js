@@ -41,11 +41,41 @@ exports.processPushNotificationsQueue = functions.firestore
         body,
       },
       data: extraData,
+      android: {
+        priority: 'high',
+        notification: {
+          channelId: 'sos_alert_channel',
+          sound: 'default',
+          priority: 'high',
+          defaultSound: true,
+          defaultVibrateTimings: true,
+        },
+      },
+      apns: {
+        payload: {
+          aps: {
+            sound: 'default',
+            badge: 1,
+            contentAvailable: true,
+          },
+        },
+      },
     };
 
     try {
+      console.log(`Sending notifications to ${tokens.length} tokens`);
+      console.log(`Title: ${title}`);
+      console.log(`Body: ${body}`);
+      console.log(`Data:`, extraData);
+      
       const response = await admin.messaging().sendEachForMulticast(message);
       console.log("Push notifications sent:", response.successCount, "success,", response.failureCount, "failed");
+      
+      if (response.failureCount > 0) {
+        console.error("Failed tokens:", response.responses
+          .map((resp, idx) => resp.success ? null : { token: tokens[idx], error: resp.error })
+          .filter(Boolean));
+      }
 
       await snapshot.ref.update({
         status: "sent",

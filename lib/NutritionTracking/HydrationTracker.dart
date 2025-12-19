@@ -363,40 +363,49 @@ class _HydrationTrackerPageState extends State<HydrationTrackerPage> {
         content: Row(
           children: [
             Container(
-              padding: EdgeInsets.all(8),
+              padding: EdgeInsets.all(6),
               decoration: BoxDecoration(
                 color: Colors.amber.withOpacity(0.2),
-                borderRadius: BorderRadius.circular(10),
+                borderRadius: BorderRadius.circular(8),
               ),
-              child: Text(badgeIcon, style: TextStyle(fontSize: 24)),
+              child: Text(badgeIcon, style: TextStyle(fontSize: 20)),
             ),
-            SizedBox(width: 12),
+            SizedBox(width: 10),
             Expanded(
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
+                mainAxisSize: MainAxisSize.min,
                 children: [
                   Text(
                     "🌟 ${AppLocalizations.of(context)!.translate('badge_earned')} 🌟",
                     style: TextStyle(
                       fontWeight: FontWeight.bold,
                       color: Colors.amber,
-                      fontSize: 14,
+                      fontSize: 12,
                     ),
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
                   ),
+                  SizedBox(height: 2),
                   Text(
                     badgeName,
                     style: TextStyle(
                       color: Colors.white,
-                      fontSize: 12,
+                      fontSize: 11,
+                      fontWeight: FontWeight.w500,
                     ),
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
                   ),
-                  SizedBox(height: 4),
+                  SizedBox(height: 2),
                   Text(
                     AppLocalizations.of(context)!.translate('badge_forever'),
                     style: TextStyle(
                       color: Colors.white.withOpacity(0.8),
-                      fontSize: 10,
+                      fontSize: 9,
                     ),
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
                   ),
                 ],
               ),
@@ -406,9 +415,9 @@ class _HydrationTrackerPageState extends State<HydrationTrackerPage> {
         backgroundColor: Colors.purple,
         behavior: SnackBarBehavior.floating,
         shape: RoundedRectangleBorder(
-          borderRadius: BorderRadius.circular(12),
+          borderRadius: BorderRadius.circular(10),
         ),
-        duration: Duration(seconds: 5),
+        duration: Duration(seconds: 4),
         action: SnackBarAction(
           label: AppLocalizations.of(context)!.translate('view'),
           textColor: Colors.white,
@@ -484,7 +493,7 @@ class _HydrationTrackerPageState extends State<HydrationTrackerPage> {
         backgroundColor: Colors.green,
         behavior: SnackBarBehavior.floating,
         shape: RoundedRectangleBorder(
-          borderRadius: BorderRadius.circular(12),
+          borderRadius: BorderRadius.circular(10),
         ),
         duration: Duration(seconds: 2),
       ),
@@ -530,42 +539,40 @@ class _HydrationTrackerPageState extends State<HydrationTrackerPage> {
                 ),
                 child: SafeArea(
                   child: Padding(
-                    padding: const EdgeInsets.fromLTRB(20, 20, 20, 30),
+                    padding: const EdgeInsets.fromLTRB(16, 16, 16, 24),
                     child: Column(
                       crossAxisAlignment: CrossAxisAlignment.start,
                       children: [
-                        // Top Bar - NO BACK BUTTON
                         Row(
                           children: [
-                            // Empty space where back button used to be
                             Container(
-                              width: 48,
-                              height: 48,
+                              width: 44,
+                              height: 44,
                             ),
                             Spacer(),
                             Text(
                               AppLocalizations.of(context)!.translate('hydration_tracker'),
                               style: TextStyle(
                                 color: Colors.white,
-                                fontSize: 24,
+                                fontSize: 19,
                                 fontWeight: FontWeight.bold,
-                                letterSpacing: 0.5,
+                                letterSpacing: 0.3,
                               ),
                             ),
                             Spacer(),
                             // Badges Icon Button - MANUAL BUTTON
                             Container(
-                              width: 48,
-                              height: 48,
+                              width: 40,
+                              height: 40,
                               decoration: BoxDecoration(
                                 color: Colors.white.withOpacity(0.2),
-                                borderRadius: BorderRadius.circular(15),
+                                borderRadius: BorderRadius.circular(12),
                               ),
                               child: IconButton(
                                 icon: Icon(
                                   Icons.emoji_events_outlined,
                                   color: Colors.white,
-                                  size: 26,
+                                  size: 22,
                                 ),
                                 onPressed: () {
                                   Navigator.push(
@@ -577,20 +584,20 @@ class _HydrationTrackerPageState extends State<HydrationTrackerPage> {
                                 },
                               ),
                             ),
-                            SizedBox(width: 10),
+                            SizedBox(width: 8),
                             // Goal Settings Icon
                             Container(
-                              width: 48,
-                              height: 48,
+                              width: 40,
+                              height: 40,
                               decoration: BoxDecoration(
                                 color: Colors.white.withOpacity(0.2),
-                                borderRadius: BorderRadius.circular(15),
+                                borderRadius: BorderRadius.circular(12),
                               ),
                               child: IconButton(
                                 icon: Icon(
                                   Icons.settings_outlined,
                                   color: Colors.white,
-                                  size: 26,
+                                  size: 22,
                                 ),
                                 onPressed: () {
                                   Navigator.push(
@@ -616,7 +623,7 @@ class _HydrationTrackerPageState extends State<HydrationTrackerPage> {
                             ),
                           ],
                         ),
-                        SizedBox(height: 24),
+                        SizedBox(height: 20),
 
                         // Statistics Cards
                         Row(
@@ -629,7 +636,7 @@ class _HydrationTrackerPageState extends State<HydrationTrackerPage> {
                                 color: Colors.white,
                               ),
                             ),
-                            SizedBox(width: 12),
+                            SizedBox(width: 10),
                             Expanded(
                               child: _buildStatCard(
                                 icon: goalReached ? Icons.celebration_rounded : Icons.flag_rounded,
@@ -649,19 +656,19 @@ class _HydrationTrackerPageState extends State<HydrationTrackerPage> {
               // main content
               Expanded(
                 child: SingleChildScrollView(
-                  padding: const EdgeInsets.all(20.0),
+                  padding: const EdgeInsets.all(16.0),
                   child: Column(
                     children: [
-                      // Progress Circle with Celebration Badge - LARGER SIZE
+                      // Progress Circle with Celebration Badge
                       Container(
-                        padding: EdgeInsets.all(20),
+                        padding: EdgeInsets.all(16),
                         decoration: BoxDecoration(
                           color: Colors.white,
-                          borderRadius: BorderRadius.circular(24),
+                          borderRadius: BorderRadius.circular(20),
                           boxShadow: [
                             BoxShadow(
                               color: Colors.black.withOpacity(0.05),
-                              blurRadius: 15,
+                              blurRadius: 12,
                               offset: Offset(0, 4),
                             ),
                           ],
@@ -673,11 +680,11 @@ class _HydrationTrackerPageState extends State<HydrationTrackerPage> {
                               children: [
                                 // progress circle
                                 SizedBox(
-                                  width: 220,
-                                  height: 220,
+                                  width: 200,
+                                  height: 200,
                                   child: CircularProgressIndicator(
                                     value: progress,
-                                    strokeWidth: 14,
+                                    strokeWidth: 12,
                                     backgroundColor: Colors.grey.shade200,
                                     color: goalReached ? Colors.green : Color(0xFF2E96B2),
                                   ),
@@ -688,45 +695,45 @@ class _HydrationTrackerPageState extends State<HydrationTrackerPage> {
                                       Icon(
                                         Icons.celebration_rounded,
                                         color: Colors.amber,
-                                        size: 40,
+                                        size: 36,
                                       ),
-                                      SizedBox(height: 8),
+                                      SizedBox(height: 6),
                                     ],
                                     Text(
                                       "$currentIntake ml",
                                       style: TextStyle(
-                                        fontSize: goalReached ? 22 : 26,
+                                        fontSize: goalReached ? 20 : 22,
                                         fontWeight: FontWeight.bold,
                                         color: goalReached ? Colors.green : Color(0xFF2E96B2),
                                       ),
                                     ),
-                                    SizedBox(height: 6),
+                                    SizedBox(height: 4),
                                     Text(
                                       "of $dailyGoal ml",
                                       style: TextStyle(
-                                        fontSize: 15,
+                                        fontSize: 13,
                                         color: Colors.grey.shade600,
                                       ),
                                     ),
-                                    SizedBox(height: 16),
+                                    SizedBox(height: 12),
                                     Container(
-                                      padding: EdgeInsets.symmetric(horizontal: 16, vertical: 8), // Increased padding
+                                      padding: EdgeInsets.symmetric(horizontal: 14, vertical: 6),
                                       decoration: BoxDecoration(
                                         color: goalReached ? Colors.green.withOpacity(0.1) : Color(0xFF2E96B2).withOpacity(0.1),
-                                        borderRadius: BorderRadius.circular(20),
+                                        borderRadius: BorderRadius.circular(16),
                                       ),
                                       child: Row(
                                         mainAxisSize: MainAxisSize.min,
                                         children: [
                                           if (goalReached)
-                                            Icon(Icons.check_circle_rounded, color: Colors.green, size: 18), // Slightly larger icon
-                                          SizedBox(width: goalReached ? 6 : 0),
+                                            Icon(Icons.check_circle_rounded, color: Colors.green, size: 16),
+                                          SizedBox(width: goalReached ? 5 : 0),
                                           Text(
                                             goalReached ? "${AppLocalizations.of(context)!.translate('goal_completed')} 🎉" : "${(progress * 100).toStringAsFixed(1)}% ${AppLocalizations.of(context)!.translate('complete')}",
                                             style: TextStyle(
                                               color: goalReached ? Colors.green : Color(0xFF2E96B2),
                                               fontWeight: FontWeight.w600,
-                                              fontSize: 13, // Increased from 12
+                                              fontSize: 12,
                                             ),
                                           ),
                                         ],
@@ -736,14 +743,14 @@ class _HydrationTrackerPageState extends State<HydrationTrackerPage> {
                                 ),
                               ],
                             ),
-                            SizedBox(height: 20),
+                            SizedBox(height: 16),
 
                             // Glasses Left Info
                             Container(
                               padding: EdgeInsets.all(12),
                               decoration: BoxDecoration(
                                 color: goalReached ? Color(0xFFE8F5E8) : Color(0xFFFFF9E7),
-                                borderRadius: BorderRadius.circular(16),
+                                borderRadius: BorderRadius.circular(14),
                                 border: Border.all(
                                   color: goalReached ? Colors.green.shade200 : Colors.amber.shade200,
                                 ),
@@ -753,9 +760,9 @@ class _HydrationTrackerPageState extends State<HydrationTrackerPage> {
                                   Icon(
                                     goalReached ? Icons.celebration_rounded : Icons.info_rounded,
                                     color: goalReached ? Colors.green : Colors.amber,
-                                    size: 20,
+                                    size: 18,
                                   ),
-                                  SizedBox(width: 10),
+                                  SizedBox(width: 8),
                                   Expanded(
                                     child: Column(
                                       crossAxisAlignment: CrossAxisAlignment.start,
@@ -763,9 +770,9 @@ class _HydrationTrackerPageState extends State<HydrationTrackerPage> {
                                         Text(
                                           goalReached ? AppLocalizations.of(context)!.translate('congratulations') : AppLocalizations.of(context)!.translate('goal_progress'),
                                           style: TextStyle(
-                                              fontWeight: FontWeight.bold,
-                                              color: goalReached ? Colors.green.shade800 : Colors.amber.shade800,
-                                              fontSize: 16
+                                            fontWeight: FontWeight.bold,
+                                            color: goalReached ? Colors.green.shade800 : Colors.amber.shade800,
+                                            fontSize: 14,
                                           ),
                                         ),
                                         SizedBox(height: 2),
@@ -775,7 +782,7 @@ class _HydrationTrackerPageState extends State<HydrationTrackerPage> {
                                               : "$glassesLeft ${AppLocalizations.of(context)!.translate('glasses_left_msg')}",
                                           style: TextStyle(
                                             color: goalReached ? Colors.green.shade800 : Colors.amber.shade800,
-                                            fontSize: 14,
+                                            fontSize: 12,
                                           ),
                                         ),
                                       ],
@@ -788,33 +795,33 @@ class _HydrationTrackerPageState extends State<HydrationTrackerPage> {
                         ),
                       ),
 
-                      SizedBox(height: 24),
+                      SizedBox(height: 20),
 
                       // Achievement Badge Section
                       if (goalReached)
                         Container(
-                          padding: EdgeInsets.all(16),
+                          padding: EdgeInsets.all(14),
                           decoration: BoxDecoration(
                             gradient: LinearGradient(
                               colors: [Colors.amber.shade100, Colors.orange.shade100],
                               begin: Alignment.topLeft,
                               end: Alignment.bottomRight,
                             ),
-                            borderRadius: BorderRadius.circular(24),
+                            borderRadius: BorderRadius.circular(20),
                             border: Border.all(color: Colors.amber.shade300),
                           ),
                           child: Row(
                             children: [
                               Container(
-                                width: 60,
-                                height: 60,
+                                width: 50,
+                                height: 50,
                                 decoration: BoxDecoration(
                                   color: Colors.amber,
                                   shape: BoxShape.circle,
                                   boxShadow: [
                                     BoxShadow(
                                       color: Colors.amber.withOpacity(0.3),
-                                      blurRadius: 10,
+                                      blurRadius: 8,
                                       offset: Offset(0, 4),
                                     ),
                                   ],
@@ -822,10 +829,10 @@ class _HydrationTrackerPageState extends State<HydrationTrackerPage> {
                                 child: Icon(
                                   Icons.emoji_events_rounded,
                                   color: Colors.white,
-                                  size: 32,
+                                  size: 26,
                                 ),
                               ),
-                              SizedBox(width: 16),
+                              SizedBox(width: 12),
                               Expanded(
                                 child: Column(
                                   crossAxisAlignment: CrossAxisAlignment.start,
@@ -833,18 +840,20 @@ class _HydrationTrackerPageState extends State<HydrationTrackerPage> {
                                     Text(
                                       "Hydration Champion!",
                                       style: TextStyle(
-                                        fontSize: 16,
+                                        fontSize: 14,
                                         fontWeight: FontWeight.bold,
                                         color: Colors.orange.shade900,
                                       ),
                                     ),
-                                    SizedBox(height: 4),
+                                    SizedBox(height: 2),
                                     Text(
                                       "You've reached your daily water goal. Keep up the great work!",
                                       style: TextStyle(
-                                        fontSize: 14,
+                                        fontSize: 12,
                                         color: Colors.orange.shade800,
                                       ),
+                                      maxLines: 2,
+                                      overflow: TextOverflow.ellipsis,
                                     ),
                                   ],
                                 ),
@@ -853,18 +862,18 @@ class _HydrationTrackerPageState extends State<HydrationTrackerPage> {
                           ),
                         ),
 
-                      if (goalReached) SizedBox(height: 20),
+                      if (goalReached) SizedBox(height: 16),
 
                       // add water
                       Container(
                         padding: EdgeInsets.all(16),
                         decoration: BoxDecoration(
                           color: Colors.white,
-                          borderRadius: BorderRadius.circular(24),
+                          borderRadius: BorderRadius.circular(20),
                           boxShadow: [
                             BoxShadow(
                               color: Colors.black.withOpacity(0.05),
-                              blurRadius: 15,
+                              blurRadius: 12,
                               offset: Offset(0, 4),
                             ),
                           ],
@@ -875,12 +884,12 @@ class _HydrationTrackerPageState extends State<HydrationTrackerPage> {
                             Text(
                               "Add Water Intake",
                               style: TextStyle(
-                                fontSize: 19,
+                                fontSize: 16,
                                 fontWeight: FontWeight.bold,
                                 color: Colors.grey[800],
                               ),
                             ),
-                            SizedBox(height: 18),
+                            SizedBox(height: 16),
 
                             // Single Row with smaller buttons
                             Row(
@@ -894,7 +903,7 @@ class _HydrationTrackerPageState extends State<HydrationTrackerPage> {
                                     color: Color(0xFF2E96B2),
                                   ),
                                 ),
-                                SizedBox(width: 13),
+                                SizedBox(width: 10),
                                 Expanded(
                                   child: _buildCompactWaterButton(
                                     amount: 500,
@@ -904,7 +913,7 @@ class _HydrationTrackerPageState extends State<HydrationTrackerPage> {
                                     color: Color(0xFF4ECDC4),
                                   ),
                                 ),
-                                SizedBox(width: 13),
+                                SizedBox(width: 10),
                                 Expanded(
                                   child: _buildCustomWaterButton(),
                                 ),
@@ -914,7 +923,7 @@ class _HydrationTrackerPageState extends State<HydrationTrackerPage> {
                         ),
                       ),
 
-                      SizedBox(height: 20),
+                      SizedBox(height: 16),
 
                       // Reset Button
                       Container(
@@ -926,9 +935,9 @@ class _HydrationTrackerPageState extends State<HydrationTrackerPage> {
                           style: ElevatedButton.styleFrom(
                             backgroundColor: Colors.white,
                             foregroundColor: Colors.red,
-                            padding: EdgeInsets.symmetric(vertical: 14),
+                            padding: EdgeInsets.symmetric(vertical: 12),
                             shape: RoundedRectangleBorder(
-                              borderRadius: BorderRadius.circular(16),
+                              borderRadius: BorderRadius.circular(14),
                               side: BorderSide(color: Colors.red.shade300),
                             ),
                             elevation: 0,
@@ -936,12 +945,12 @@ class _HydrationTrackerPageState extends State<HydrationTrackerPage> {
                           child: Row(
                             mainAxisAlignment: MainAxisAlignment.center,
                             children: [
-                              Icon(Icons.refresh_rounded, size: 18),
-                              SizedBox(width: 6),
+                              Icon(Icons.refresh_rounded, size: 16),
+                              SizedBox(width: 5),
                               Text(
                                 "Reset Today's Intake",
                                 style: TextStyle(
-                                  fontSize: 15,
+                                  fontSize: 13,
                                   fontWeight: FontWeight.w600,
                                 ),
                               ),
@@ -971,37 +980,38 @@ class _HydrationTrackerPageState extends State<HydrationTrackerPage> {
     required Color color,
   }) {
     return Container(
-      padding: EdgeInsets.all(12),
+      padding: EdgeInsets.all(10),
       decoration: BoxDecoration(
         color: color,
-        borderRadius: BorderRadius.circular(20),
+        borderRadius: BorderRadius.circular(16),
       ),
       child: Row(
         children: [
           Container(
-            padding: EdgeInsets.all(6),
+            padding: EdgeInsets.all(5),
             decoration: BoxDecoration(
               color: Color(0xFF2E96B2).withOpacity(0.1),
-              borderRadius: BorderRadius.circular(12),
+              borderRadius: BorderRadius.circular(10),
             ),
-            child: Icon(icon, color: Color(0xFF2E96B2), size: 20),
+            child: Icon(icon, color: Color(0xFF2E96B2), size: 18),
           ),
-          SizedBox(width: 10),
+          SizedBox(width: 8),
           Column(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
               Text(
                 count,
                 style: TextStyle(
-                  fontSize: 20,
+                  fontSize: 16,
                   fontWeight: FontWeight.bold,
                   color: Colors.grey[800],
                 ),
               ),
+              SizedBox(height: 2),
               Text(
                 label,
                 style: TextStyle(
-                  fontSize: 11,
+                  fontSize: 10,
                   color: Colors.grey[600],
                   fontWeight: FontWeight.w500,
                 ),
@@ -1024,51 +1034,51 @@ class _HydrationTrackerPageState extends State<HydrationTrackerPage> {
     return Container(
       decoration: BoxDecoration(
         color: color.withOpacity(0.1),
-        borderRadius: BorderRadius.circular(16),
+        borderRadius: BorderRadius.circular(14),
         border: Border.all(color: color.withOpacity(0.3)),
       ),
       child: Material(
         color: Colors.transparent,
         child: InkWell(
-          borderRadius: BorderRadius.circular(16),
+          borderRadius: BorderRadius.circular(14),
           onTap: () {
             _addWater(amount);
           },
           child: Padding(
-            padding: const EdgeInsets.all(12),
+            padding: const EdgeInsets.all(10),
             child: Column(
               mainAxisAlignment: MainAxisAlignment.center,
               children: [
                 Container(
-                  width: 36,
-                  height: 36,
+                  width: 32,
+                  height: 32,
                   decoration: BoxDecoration(
                     color: color,
-                    borderRadius: BorderRadius.circular(10),
+                    borderRadius: BorderRadius.circular(8),
                   ),
                   child: Center(
                     child: Icon(
                       icon,
                       color: Colors.white,
-                      size: 20,
+                      size: 18,
                     ),
                   ),
                 ),
-                SizedBox(height: 6),
+                SizedBox(height: 5),
                 Text(
                   label,
                   style: TextStyle(
                     color: Colors.grey[800],
-                    fontSize: 12,
+                    fontSize: 11,
                     fontWeight: FontWeight.w600,
                   ),
                 ),
-                SizedBox(height: 2),
+                SizedBox(height: 1),
                 Text(
                   subtitle,
                   style: TextStyle(
                     color: Colors.grey[600],
-                    fontSize: 10,
+                    fontSize: 9,
                   ),
                 ),
               ],
@@ -1084,51 +1094,51 @@ class _HydrationTrackerPageState extends State<HydrationTrackerPage> {
     return Container(
       decoration: BoxDecoration(
         color: Color(0xFFFF6B6B).withOpacity(0.1),
-        borderRadius: BorderRadius.circular(16),
+        borderRadius: BorderRadius.circular(14),
         border: Border.all(color: Color(0xFFFF6B6B).withOpacity(0.3)),
       ),
       child: Material(
         color: Colors.transparent,
         child: InkWell(
-          borderRadius: BorderRadius.circular(16),
+          borderRadius: BorderRadius.circular(14),
           onTap: () {
             _showCustomWaterDialog();
           },
           child: Padding(
-            padding: const EdgeInsets.all(12),
+            padding: const EdgeInsets.all(10),
             child: Column(
               mainAxisAlignment: MainAxisAlignment.center,
               children: [
                 Container(
-                  width: 36,
-                  height: 36,
+                  width: 32,
+                  height: 32,
                   decoration: BoxDecoration(
                     color: Color(0xFFFF6B6B),
-                    borderRadius: BorderRadius.circular(10),
+                    borderRadius: BorderRadius.circular(8),
                   ),
                   child: Center(
                     child: Icon(
                       Icons.add_rounded,
                       color: Colors.white,
-                      size: 20,
+                      size: 18,
                     ),
                   ),
                 ),
-                SizedBox(height: 6),
+                SizedBox(height: 5),
                 Text(
                   "Custom",
                   style: TextStyle(
                     color: Colors.grey[800],
-                    fontSize: 12,
+                    fontSize: 11,
                     fontWeight: FontWeight.w600,
                   ),
                 ),
-                SizedBox(height: 2),
+                SizedBox(height: 1),
                 Text(
                   "Other amount",
                   style: TextStyle(
                     color: Colors.grey[600],
-                    fontSize: 10,
+                    fontSize: 9,
                   ),
                 ),
               ],
@@ -1148,44 +1158,51 @@ class _HydrationTrackerPageState extends State<HydrationTrackerPage> {
           mainAxisAlignment: MainAxisAlignment.center,
           children: [
             Container(
-              width: 120,
-              height: 120,
+              width: 100,
+              height: 100,
               decoration: BoxDecoration(
                 color: Colors.amber,
                 shape: BoxShape.circle,
                 boxShadow: [
                   BoxShadow(
                     color: Colors.amber.withOpacity(0.5),
-                    blurRadius: 20,
-                    spreadRadius: 5,
+                    blurRadius: 15,
+                    spreadRadius: 4,
                   ),
                 ],
               ),
               child: Icon(
                 Icons.emoji_events_rounded,
                 color: Colors.white,
-                size: 60,
+                size: 50,
               ),
             ),
-            SizedBox(height: 30),
-            Text(
-              "🎉 Goal Achieved! 🎉",
-              style: TextStyle(
-                fontSize: 28,
-                fontWeight: FontWeight.bold,
-                color: Colors.white,
+            SizedBox(height: 24),
+            Padding(
+              padding: const EdgeInsets.symmetric(horizontal: 20),
+              child: Text(
+                "🎉 Goal Achieved! 🎉",
+                style: TextStyle(
+                  fontSize: 24,
+                  fontWeight: FontWeight.bold,
+                  color: Colors.white,
+                ),
+                textAlign: TextAlign.center,
               ),
             ),
-            SizedBox(height: 16),
-            Text(
-              "You've reached your daily hydration goal!",
-              style: TextStyle(
-                fontSize: 16,
-                color: Colors.white,
+            SizedBox(height: 12),
+            Padding(
+              padding: const EdgeInsets.symmetric(horizontal: 20),
+              child: Text(
+                "You've reached your daily hydration goal!",
+                style: TextStyle(
+                  fontSize: 14,
+                  color: Colors.white,
+                ),
+                textAlign: TextAlign.center,
               ),
-              textAlign: TextAlign.center,
             ),
-            SizedBox(height: 30),
+            SizedBox(height: 24),
             ElevatedButton(
               onPressed: () {
                 setState(() {
@@ -1194,15 +1211,15 @@ class _HydrationTrackerPageState extends State<HydrationTrackerPage> {
               },
               style: ElevatedButton.styleFrom(
                 backgroundColor: Colors.amber,
-                padding: EdgeInsets.symmetric(horizontal: 30, vertical: 12),
+                padding: EdgeInsets.symmetric(horizontal: 24, vertical: 10),
                 shape: RoundedRectangleBorder(
-                  borderRadius: BorderRadius.circular(20),
+                  borderRadius: BorderRadius.circular(16),
                 ),
               ),
               child: Text(
                 "Continue",
                 style: TextStyle(
-                  fontSize: 16,
+                  fontSize: 14,
                   fontWeight: FontWeight.bold,
                   color: Colors.white,
                 ),
@@ -1241,39 +1258,39 @@ class _HydrationTrackerPageState extends State<HydrationTrackerPage> {
         builder: (context, setStateDialog) {
           return Dialog(
             shape: RoundedRectangleBorder(
-              borderRadius: BorderRadius.circular(20),
+              borderRadius: BorderRadius.circular(16),
             ),
             child: Padding(
-              padding: const EdgeInsets.all(20),
+              padding: const EdgeInsets.all(16),
               child: Column(
                 mainAxisSize: MainAxisSize.min,
                 children: [
                   Row(
                     children: [
                       Container(
-                        padding: EdgeInsets.all(8),
+                        padding: EdgeInsets.all(6),
                         decoration: BoxDecoration(
                           color: Color(0xFF2E96B2).withOpacity(0.1),
-                          borderRadius: BorderRadius.circular(12),
+                          borderRadius: BorderRadius.circular(10),
                         ),
                         child: Icon(
                           Icons.water_drop_rounded,
                           color: Color(0xFF2E96B2),
-                          size: 24,
+                          size: 22,
                         ),
                       ),
-                      SizedBox(width: 12),
+                      SizedBox(width: 10),
                       Text(
                         "Add Custom Amount",
                         style: TextStyle(
-                          fontSize: 18,
+                          fontSize: 16,
                           fontWeight: FontWeight.bold,
                           color: Colors.grey[800],
                         ),
                       ),
                     ],
                   ),
-                  SizedBox(height: 20),
+                  SizedBox(height: 16),
                   TextField(
                     controller: _customController,
                     keyboardType: TextInputType.number,
@@ -1281,16 +1298,16 @@ class _HydrationTrackerPageState extends State<HydrationTrackerPage> {
                       labelText: "Water Amount (ml)",
                       hintText: "Enter amount in ml...",
                       border: OutlineInputBorder(
-                        borderRadius: BorderRadius.circular(12),
+                        borderRadius: BorderRadius.circular(10),
                       ),
                       focusedBorder: OutlineInputBorder(
-                        borderRadius: BorderRadius.circular(12),
+                        borderRadius: BorderRadius.circular(10),
                         borderSide: BorderSide(color: Color(0xFF2E96B2)),
                       ),
                       errorText: _errorText,
                       errorStyle: TextStyle(
                         color: Colors.red,
-                        fontSize: 12,
+                        fontSize: 11,
                       ),
                       suffixText: "ml",
                     ),
@@ -1300,21 +1317,25 @@ class _HydrationTrackerPageState extends State<HydrationTrackerPage> {
                       });
                     },
                   ),
-                  SizedBox(height: 20),
+                  SizedBox(height: 16),
                   Row(
                     mainAxisAlignment: MainAxisAlignment.end,
                     children: [
                       TextButton(
                         onPressed: () => Navigator.pop(context),
-                        child: Text("Cancel"),
+                        child: Text(
+                          "Cancel",
+                          style: TextStyle(fontSize: 13),
+                        ),
                       ),
-                      SizedBox(width: 8),
+                      SizedBox(width: 6),
                       ElevatedButton(
                         style: ElevatedButton.styleFrom(
                           backgroundColor: Color(0xFF2E96B2),
                           shape: RoundedRectangleBorder(
-                            borderRadius: BorderRadius.circular(12),
+                            borderRadius: BorderRadius.circular(10),
                           ),
+                          padding: EdgeInsets.symmetric(horizontal: 16, vertical: 8),
                         ),
                         onPressed: _errorText == null && _customController.text.isNotEmpty
                             ? () {
@@ -1329,7 +1350,10 @@ class _HydrationTrackerPageState extends State<HydrationTrackerPage> {
                           }
                         }
                             : null,
-                        child: Text("Add Water"),
+                        child: Text(
+                          "Add Water",
+                          style: TextStyle(fontSize: 13),
+                        ),
                       ),
                     ],
                   ),
@@ -1347,43 +1371,44 @@ class _HydrationTrackerPageState extends State<HydrationTrackerPage> {
       context: context,
       builder: (context) => AlertDialog(
         shape: RoundedRectangleBorder(
-          borderRadius: BorderRadius.circular(20),
+          borderRadius: BorderRadius.circular(16),
         ),
         title: Row(
           children: [
             Container(
-              padding: EdgeInsets.all(8),
+              padding: EdgeInsets.all(6),
               decoration: BoxDecoration(
                 color: Colors.red.withOpacity(0.1),
-                borderRadius: BorderRadius.circular(12),
+                borderRadius: BorderRadius.circular(10),
               ),
-              child: Icon(Icons.refresh_rounded, color: Colors.red),
+              child: Icon(Icons.refresh_rounded, color: Colors.red, size: 20),
             ),
-            SizedBox(width: 12),
+            SizedBox(width: 10),
             Text(
               "Reset Intake",
-              style: TextStyle(fontSize: 18),
+              style: TextStyle(fontSize: 16),
             ),
           ],
         ),
         content: Text(
           "Are you sure you want to reset today's water intake?",
-          style: TextStyle(color: Colors.grey[600]),
+          style: TextStyle(color: Colors.grey[600], fontSize: 13),
         ),
         actions: [
           TextButton(
             onPressed: () => Navigator.pop(context),
             child: Text(
               "Cancel",
-              style: TextStyle(color: Colors.grey[600]),
+              style: TextStyle(color: Colors.grey[600], fontSize: 13),
             ),
           ),
           ElevatedButton(
             style: ElevatedButton.styleFrom(
               backgroundColor: Colors.red,
               shape: RoundedRectangleBorder(
-                borderRadius: BorderRadius.circular(12),
+                borderRadius: BorderRadius.circular(10),
               ),
+              padding: EdgeInsets.symmetric(horizontal: 16, vertical: 8),
             ),
             onPressed: () async {
               setState(() {
@@ -1395,16 +1420,23 @@ class _HydrationTrackerPageState extends State<HydrationTrackerPage> {
               Navigator.pop(context);
               ScaffoldMessenger.of(context).showSnackBar(
                 SnackBar(
-                  content: Text("Reset today's water intake"),
+                  content: Text(
+                    "Reset today's water intake",
+                    style: TextStyle(fontSize: 13),
+                  ),
                   backgroundColor: Colors.green,
                   behavior: SnackBarBehavior.floating,
                   shape: RoundedRectangleBorder(
-                    borderRadius: BorderRadius.circular(12),
+                    borderRadius: BorderRadius.circular(10),
                   ),
+                  duration: Duration(seconds: 2),
                 ),
               );
             },
-            child: Text("Reset"),
+            child: Text(
+              "Reset",
+              style: TextStyle(fontSize: 13),
+            ),
           ),
         ],
       ),

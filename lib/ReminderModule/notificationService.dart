@@ -275,6 +275,7 @@ class NotificationService {
         iOS: iosDetails,
       ),
       payload: alertType,
+      androidScheduleMode: AndroidScheduleMode.exactAllowWhileIdle,
       uiLocalNotificationDateInterpretation:
       UILocalNotificationDateInterpretation.absoluteTime,
     );
