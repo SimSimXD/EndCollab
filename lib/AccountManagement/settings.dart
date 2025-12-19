@@ -2,6 +2,8 @@ import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 import '../services/text_size_provider.dart';
 import '../services/language_provider.dart';
+import '../services/accessibility_provider.dart';
+import '../services/app_localizations.dart';
 
 class SettingsPage extends StatefulWidget {
   const SettingsPage({super.key});
@@ -11,11 +13,31 @@ class SettingsPage extends StatefulWidget {
 }
 
 class _SettingsPageState extends State<SettingsPage> {
-  bool _highContrast = false;
-  bool _eyeProtection = false;
-  String _selectedLanguage = "English";
+  late String _selectedLanguage;
 
-  final List<String> _languages = ["English", "Spanish", "Chinese", "Malay", "Tamil"];
+  final List<String> _languages = ["English", "Chinese", "Malay"];
+
+  @override
+  void initState() {
+    super.initState();
+    // Initialize _selectedLanguage based on the current provider state
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      final languageProvider = Provider.of<LanguageProvider>(context, listen: false);
+      setState(() {
+         _selectedLanguage = _getLanguageFromCode(languageProvider.currentLocale.languageCode);
+      });
+    });
+    // Default fallback locally if needed before frame callback, though late requires assignment
+    _selectedLanguage = "English"; // Temporary initial value
+  }
+
+  String _getLanguageFromCode(String code) {
+    switch (code) {
+      case 'zh': return "Chinese";
+      case 'ms': return "Malay";
+      default: return "English";
+    }
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -28,9 +50,9 @@ class _SettingsPageState extends State<SettingsPage> {
           icon: const Icon(Icons.arrow_back_ios_new, color: Color(0xFF2E96B2)),
           onPressed: () => Navigator.pop(context),
         ),
-        title: const Text(
-          "Settings",
-          style: TextStyle(
+        title: Text(
+          AppLocalizations.of(context)!.translate('settings_title'),
+          style: const TextStyle(
             color: Colors.black,
             fontSize: 22,
             fontWeight: FontWeight.bold,
@@ -53,13 +75,13 @@ class _SettingsPageState extends State<SettingsPage> {
   }
 
   Widget _buildAccessibilitySection(BuildContext context) {
-    return Consumer<TextSizeProvider>(
-      builder: (context, textSizeProvider, child) {
+    return Consumer2<TextSizeProvider, AccessibilityProvider>(
+      builder: (context, textSizeProvider, accessibilityProvider, child) {
         return Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-            const Padding(
-              padding: EdgeInsets.symmetric(vertical: 12, horizontal: 8),
+            Padding(
+              padding: const EdgeInsets.symmetric(vertical: 12, horizontal: 8),
               child: Row(
                 children: [
                   Icon(
@@ -69,8 +91,8 @@ class _SettingsPageState extends State<SettingsPage> {
                   ),
                   SizedBox(width: 12),
                   Text(
-                    "Accessibility",
-                    style: TextStyle(
+                    AppLocalizations.of(context)!.translate('accessibility_section'),
+                    style: const TextStyle(
                       fontSize: 20,
                       fontWeight: FontWeight.w600,
                       color: Colors.black,
@@ -101,9 +123,9 @@ class _SettingsPageState extends State<SettingsPage> {
                   Row(
                     mainAxisAlignment: MainAxisAlignment.spaceBetween,
                     children: [
-                      const Text(
-                        "Font Size",
-                        style: TextStyle(
+                      Text(
+                        AppLocalizations.of(context)!.translate('font_size_title'),
+                        style: const TextStyle(
                           fontSize: 18,
                           fontWeight: FontWeight.w600,
                           color: Color(0xFF1A1A1A),
@@ -178,24 +200,24 @@ class _SettingsPageState extends State<SettingsPage> {
                 contentPadding: const EdgeInsets.symmetric(horizontal: 20, vertical: 8),
                 shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
                 activeColor: const Color(0xFF2E96B2),
-                title: const Text(
-                  "High Contrast Mode",
-                  style: TextStyle(
+                title: Text(
+                  AppLocalizations.of(context)!.translate('high_contrast_title'),
+                  style: const TextStyle(
                     fontSize: 18,
                     fontWeight: FontWeight.w600,
                     color: Color(0xFF1A1A1A),
                   ),
                 ),
-                subtitle: const Text(
-                  "Increase contrast for better readability",
-                  style: TextStyle(fontSize: 14, color: Colors.grey),
+                subtitle: Text(
+                  AppLocalizations.of(context)!.translate('high_contrast_subtitle'),
+                  style: const TextStyle(fontSize: 14, color: Colors.grey),
                 ),
-                value: _highContrast,
+                value: accessibilityProvider.highContrast,
                 onChanged: (val) {
-                  setState(() => _highContrast = val);
+                  accessibilityProvider.setHighContrast(val);
                   ScaffoldMessenger.of(context).showSnackBar(
                     SnackBar(
-                      content: Text("High Contrast Mode ${val ? 'Enabled' : 'Disabled'} (Demo)"),
+                      content: Text("High Contrast Mode ${val ? 'Enabled' : 'Disabled'}"),
                       duration: const Duration(seconds: 1),
                     ),
                   );
@@ -223,24 +245,24 @@ class _SettingsPageState extends State<SettingsPage> {
                 contentPadding: const EdgeInsets.symmetric(horizontal: 20, vertical: 8),
                 shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
                 activeColor: const Color(0xFF2E96B2),
-                title: const Text(
-                  "Eye Protection Mode",
-                  style: TextStyle(
+                title: Text(
+                  AppLocalizations.of(context)!.translate('eye_protection_title'),
+                  style: const TextStyle(
                     fontSize: 18,
                     fontWeight: FontWeight.w600,
                     color: Color(0xFF1A1A1A),
                   ),
                 ),
-                subtitle: const Text(
-                  "Reduces blue light for comfort",
-                  style: TextStyle(fontSize: 14, color: Colors.grey),
+                subtitle: Text(
+                  AppLocalizations.of(context)!.translate('eye_protection_subtitle'),
+                  style: const TextStyle(fontSize: 14, color: Colors.grey),
                 ),
-                value: _eyeProtection,
+                value: accessibilityProvider.eyeProtection,
                 onChanged: (val) {
-                  setState(() => _eyeProtection = val);
+                  accessibilityProvider.setEyeProtection(val);
                   ScaffoldMessenger.of(context).showSnackBar(
                     SnackBar(
-                      content: Text("Eye Protection Mode ${val ? 'Enabled' : 'Disabled'} (Demo)"),
+                      content: Text("Eye Protection Mode ${val ? 'Enabled' : 'Disabled'}"),
                       duration: const Duration(seconds: 1),
                     ),
                   );
@@ -257,8 +279,8 @@ class _SettingsPageState extends State<SettingsPage> {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        const Padding(
-          padding: EdgeInsets.symmetric(vertical: 12, horizontal: 8),
+        Padding(
+          padding: const EdgeInsets.symmetric(vertical: 12, horizontal: 8),
           child: Row(
             children: [
               Icon(
@@ -268,8 +290,8 @@ class _SettingsPageState extends State<SettingsPage> {
               ),
               SizedBox(width: 12),
               Text(
-                "Language",
-                style: TextStyle(
+                AppLocalizations.of(context)!.translate('language_section'),
+                style: const TextStyle(
                   fontSize: 20,
                   fontWeight: FontWeight.w600,
                   color: Colors.black,
@@ -295,9 +317,9 @@ class _SettingsPageState extends State<SettingsPage> {
           ),
           child: ListTile(
             contentPadding: const EdgeInsets.symmetric(horizontal: 20, vertical: 8),
-            title: const Text(
-              "App Language",
-              style: TextStyle(
+            title: Text(
+              AppLocalizations.of(context)!.translate('app_language_title'),
+              style: const TextStyle(
                 fontSize: 18,
                 fontWeight: FontWeight.w600,
                 color: Color(0xFF1A1A1A),
@@ -321,7 +343,7 @@ class _SettingsPageState extends State<SettingsPage> {
       builder: (BuildContext context) {
         return AlertDialog(
           shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
-          title: const Text("Select Language"),
+          title: Text(AppLocalizations.of(context)!.translate('select_language_dialog')),
           content: SizedBox(
             width: double.maxFinite,
             child: ListView.builder(
@@ -348,7 +370,7 @@ class _SettingsPageState extends State<SettingsPage> {
           actions: [
             TextButton(
               onPressed: () => Navigator.pop(context),
-              child: const Text("Cancel"),
+              child: Text(AppLocalizations.of(context)!.translate('cancel')),
             ),
           ],
         );

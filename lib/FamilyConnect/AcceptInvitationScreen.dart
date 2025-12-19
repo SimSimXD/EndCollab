@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:firebase_auth/firebase_auth.dart';
 import 'package:cloud_firestore/cloud_firestore.dart';
+import '../services/app_localizations.dart';
 
 class AcceptInvitationScreen extends StatefulWidget {
   final String invitationId;
@@ -53,13 +54,13 @@ class _AcceptInvitationScreenState extends State<AcceptInvitationScreen> {
         setState(() {
           _isLoading = false;
         });
-        _showError('Invitation not found or expired');
+        _showError(AppLocalizations.of(context)!.translate('invitation_not_found_or_expired'));
       }
     } catch (e) {
       setState(() {
         _isLoading = false;
       });
-      _showError('Error loading invitation');
+      _showError(AppLocalizations.of(context)!.translate('error_loading_invitation'));
     }
   }
 
@@ -215,20 +216,21 @@ class _AcceptInvitationScreenState extends State<AcceptInvitationScreen> {
     try {
       User? currentUser = FirebaseAuth.instance.currentUser;
       if (currentUser == null) {
-        _showError('Please log in to accept invitation');
+        _showError(AppLocalizations.of(context)!.translate('login_to_accept'));
         return;
       }
 
       // Verify current user matches invitation email
       if (currentUser.email?.toLowerCase() != _invitationData!['toEmail']?.toLowerCase()) {
-        _showError('This invitation is for ${_invitationData!['toEmail']}. '
-            'Please log in with that email address.');
+        _showError(AppLocalizations.of(context)!.translate('invitation_wrong_email')
+            .replaceAll('{email}', _invitationData!['toEmail']));
         return;
       }
 
       // Check if invitation is still pending
       if (_invitationData!['status'] != 'pending') {
-        _showError('This invitation has already been ${_invitationData!['status']}');
+        _showError(AppLocalizations.of(context)!.translate('invitation_status_error')
+            .replaceAll('{status}', _invitationData!['status']));
         return;
       }
 
@@ -243,7 +245,7 @@ class _AcceptInvitationScreenState extends State<AcceptInvitationScreen> {
           .get();
 
       if (!currentUserDoc.exists) {
-        _showError('User profile not found. Please complete your profile first.');
+        _showError(AppLocalizations.of(context)!.translate('profile_not_found'));
         return;
       }
 
@@ -253,10 +255,11 @@ class _AcceptInvitationScreenState extends State<AcceptInvitationScreen> {
       String? existingConnectionType = await _checkExistingConnection(currentUserId, fromUserId);
       if (existingConnectionType != null) {
         String connectionType = existingConnectionType == 'elderly' 
-            ? 'elderly connection' 
-            : 'caregiver connection';
-        _showError('You are already connected to ${_inviterData!['UserName'] ?? 'this user'} as a $connectionType. '
-            'Cannot add the same user as both elderly and caregiver.');
+            ? AppLocalizations.of(context)!.translate('elderly_role')
+            : AppLocalizations.of(context)!.translate('caregiver_role');
+        _showError(AppLocalizations.of(context)!.translate('already_connected_error')
+            .replaceAll('{name}', _inviterData!['UserName'] ?? 'this user')
+            .replaceAll('{type}', connectionType));
         setState(() => _isProcessing = false);
         return;
       }
@@ -284,7 +287,7 @@ class _AcceptInvitationScreenState extends State<AcceptInvitationScreen> {
       // Show success message
       ScaffoldMessenger.of(context).showSnackBar(
         SnackBar(
-          content: Text('Invitation accepted successfully!'),
+          content: Text(AppLocalizations.of(context)!.translate('invitation_accepted_success')),
           backgroundColor: Colors.green,
         ),
       );
@@ -294,7 +297,7 @@ class _AcceptInvitationScreenState extends State<AcceptInvitationScreen> {
 
     } catch (e) {
       print("Error accepting invitation: $e");
-      _showError('Failed to accept invitation. Please try again.');
+      _showError(AppLocalizations.of(context)!.translate('invitation_accept_failed'));
     } finally {
       setState(() => _isProcessing = false);
     }
@@ -466,19 +469,21 @@ class _AcceptInvitationScreenState extends State<AcceptInvitationScreen> {
     }
 
     final isElderlyInvitation = _invitationData!['targetUserType'] == 'elderly';
-    final role = isElderlyInvitation ? 'Elderly' : 'Caregiver';
+    final role = isElderlyInvitation 
+        ? AppLocalizations.of(context)!.translate('elderly_role')
+        : AppLocalizations.of(context)!.translate('caregiver_role');
     final inviterName = _inviterData!['UserName'] ?? 'Inviter';
 
     String description;
     if (isElderlyInvitation) {
-      description = '$inviterName is inviting you to join as their elderly family member';
+      description = AppLocalizations.of(context)!.translate('invited_as_elderly').replaceAll('{inviterName}', inviterName);
     } else {
-      description = '$inviterName is inviting you to join as a fellow caregiver\n\n'
-          'You will be able to:'
-          '\n• Collaborate on care plans'
-          '\n• View shared elderly profiles'
-          '\n• ${_invitationData!['accessLevel'] == 'manage' ? 'Manage medication schedules' : 'View medication schedules'}'
-          '\n• Coordinate care activities';
+      description = '${AppLocalizations.of(context)!.translate('invited_as_caregiver').replaceAll('{inviterName}', inviterName)}\n\n'
+          '${AppLocalizations.of(context)!.translate('caregiver_capabilities')}\n'
+          '• ${AppLocalizations.of(context)!.translate('capability_collaborate')}\n'
+          '• ${AppLocalizations.of(context)!.translate('capability_view_profiles')}\n'
+          '• ${(_invitationData!['accessLevel'] == 'manage' ? AppLocalizations.of(context)!.translate('capability_manage_meds') : AppLocalizations.of(context)!.translate('capability_view_meds'))}\n'
+          '• ${AppLocalizations.of(context)!.translate('capability_coordinate')}';
     }
 
     return Column(
@@ -503,15 +508,15 @@ class _AcceptInvitationScreenState extends State<AcceptInvitationScreen> {
         const SizedBox(height: 20),
 
         Text(
-          'Connection Invitation',
+          AppLocalizations.of(context)!.translate('accept_invitation'),
           style: TextStyle(fontSize: 24, fontWeight: FontWeight.bold, color: Colors.grey[800]),
         ),
         const SizedBox(height: 8),
 
         Text(
           isElderlyInvitation
-              ? 'You are being invited by $inviterName to join as elderly'
-              : '$inviterName wants you to join as a caregiver',
+              ? AppLocalizations.of(context)!.translate('invited_as_elderly').replaceAll('{inviterName}', inviterName)
+              : AppLocalizations.of(context)!.translate('invited_as_caregiver').replaceAll('{inviterName}', inviterName),
           style: TextStyle(fontSize: 16, color: Colors.grey[600]),
         ),
         const SizedBox(height: 30),
@@ -526,22 +531,24 @@ class _AcceptInvitationScreenState extends State<AcceptInvitationScreen> {
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
                 Text(
-                  'Invitation Details:',
+                  AppLocalizations.of(context)!.translate('invitation_details') + ':',
                   style: TextStyle(fontSize: 18, fontWeight: FontWeight.bold, color: primaryColor),
                 ),
                 const SizedBox(height: 16),
 
-                _buildDetailRow('Invited By:', inviterName),
-                _buildDetailRow('Your Role:', role),
-                _buildDetailRow('Your Name:', _invitationData!['targetName'] ?? 'Not provided'),
-                _buildDetailRow('Your Email:', _invitationData!['toEmail'] ?? 'Not provided'),
+                _buildDetailRow(AppLocalizations.of(context)!.translate('invited_by') + ':', inviterName),
+                _buildDetailRow(AppLocalizations.of(context)!.translate('your_role') + ':', role),
+                _buildDetailRow(AppLocalizations.of(context)!.translate('name') + ':', _invitationData!['targetName'] ?? AppLocalizations.of(context)!.translate('not_set')),
+                _buildDetailRow(AppLocalizations.of(context)!.translate('email') + ':', _invitationData!['toEmail'] ?? AppLocalizations.of(context)!.translate('not_set')),
                 if (_invitationData!['targetPhone'] != null)
-                  _buildDetailRow('Your Phone:', _invitationData!['targetPhone']),
+                  _buildDetailRow(AppLocalizations.of(context)!.translate('contact') + ':', _invitationData!['targetPhone']),
 
                 if (!isElderlyInvitation) ...[
                   const SizedBox(height: 8),
-                  _buildDetailRow('Access Level:',
-                      _invitationData!['accessLevel'] == 'manage' ? 'Manage Access' : 'View Only'),
+                  _buildDetailRow(AppLocalizations.of(context)!.translate('access_level') + ':',
+                      _invitationData!['accessLevel'] == 'manage' 
+                          ? AppLocalizations.of(context)!.translate('manage_access') 
+                          : AppLocalizations.of(context)!.translate('view_only')),
                 ],
 
                 const SizedBox(height: 12),
@@ -589,7 +596,7 @@ class _AcceptInvitationScreenState extends State<AcceptInvitationScreen> {
     return Scaffold(
       backgroundColor: Colors.white,
       appBar: AppBar(
-        title: const Text('Accept Invitation'),
+        title: Text(AppLocalizations.of(context)!.translate('accept_invitation')),
         backgroundColor: primaryColor,
         foregroundColor: Colors.white,
         elevation: 0,
@@ -604,64 +611,73 @@ class _AcceptInvitationScreenState extends State<AcceptInvitationScreen> {
             Icon(Icons.error_outline, size: 64, color: Colors.grey[400]),
             const SizedBox(height: 16),
             Text(
-              'Invitation Not Found',
+              AppLocalizations.of(context)!.translate('invitation_not_found_title'),
               style: TextStyle(fontSize: 20, fontWeight: FontWeight.bold, color: Colors.grey[600]),
             ),
             const SizedBox(height: 8),
             Text(
-              'This invitation may have expired or been cancelled',
+              AppLocalizations.of(context)!.translate('invitation_expired_msg'),
               style: TextStyle(color: Colors.grey[500]),
               textAlign: TextAlign.center,
             ),
           ],
         ),
       )
-          : Padding(
-        padding: const EdgeInsets.all(20),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            _buildInvitationDetails(),
-            const Spacer(),
-            SizedBox(
-              width: double.infinity,
-              child: ElevatedButton(
-                onPressed: _isProcessing ? null : _acceptInvitation,
-                style: ElevatedButton.styleFrom(
-                  backgroundColor: primaryColor,
-                  foregroundColor: Colors.white,
-                  padding: const EdgeInsets.symmetric(vertical: 16),
-                  shape: RoundedRectangleBorder(
-                    borderRadius: BorderRadius.circular(12),
+          : LayoutBuilder(
+              builder: (context, constraints) {
+                return SingleChildScrollView(
+                  child: ConstrainedBox(
+                    constraints: BoxConstraints(minHeight: constraints.maxHeight),
+                    child: Padding(
+                      padding: const EdgeInsets.all(20),
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          _buildInvitationDetails(),
+                          const Spacer(),
+                          SizedBox(
+                            width: double.infinity,
+                            child: ElevatedButton(
+                              onPressed: _isProcessing ? null : _acceptInvitation,
+                              style: ElevatedButton.styleFrom(
+                                backgroundColor: primaryColor,
+                                foregroundColor: Colors.white,
+                                padding: const EdgeInsets.symmetric(vertical: 16),
+                                shape: RoundedRectangleBorder(
+                                  borderRadius: BorderRadius.circular(12),
+                                ),
+                                elevation: 2,
+                              ),
+                              child: _isProcessing
+                                  ? const SizedBox(
+                                      width: 20,
+                                      height: 20,
+                                      child: CircularProgressIndicator(color: Colors.white),
+                                    )
+                                  : Text(
+                                      AppLocalizations.of(context)!.translate('accept_invitation'),
+                                      style: TextStyle(fontSize: 16, fontWeight: FontWeight.bold),
+                                    ),
+                            ),
+                          ),
+                          const SizedBox(height: 10),
+                          SizedBox(
+                            width: double.infinity,
+                            child: TextButton(
+                              onPressed: _isProcessing ? null : () => Navigator.pop(context),
+                              child: Text(
+                                AppLocalizations.of(context)!.translate('cancel'),
+                                style: TextStyle(fontSize: 16),
+                              ),
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
                   ),
-                  elevation: 2,
-                ),
-                child: _isProcessing
-                    ? const SizedBox(
-                  width: 20,
-                  height: 20,
-                  child: CircularProgressIndicator(color: Colors.white),
-                )
-                    : const Text(
-                  'Accept Invitation',
-                  style: TextStyle(fontSize: 16, fontWeight: FontWeight.bold),
-                ),
-              ),
+                );
+              },
             ),
-            const SizedBox(height: 10),
-            SizedBox(
-              width: double.infinity,
-              child: TextButton(
-                onPressed: _isProcessing ? null : () => Navigator.pop(context),
-                child: const Text(
-                  'Cancel',
-                  style: TextStyle(fontSize: 16),
-                ),
-              ),
-            ),
-          ],
-        ),
-      ),
     );
   }
 }

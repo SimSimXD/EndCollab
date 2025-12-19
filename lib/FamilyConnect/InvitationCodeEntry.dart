@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import 'AcceptInvitationScreen.dart';
+import '../services/app_localizations.dart';
 
 class InvitationCodeEntry extends StatefulWidget {
   const InvitationCodeEntry({super.key});
@@ -65,7 +66,7 @@ class _InvitationCodeEntryState extends State<InvitationCodeEntry> {
         ),
       );
     } else {
-      _showError('Please enter all 6 characters');
+      _showError(AppLocalizations.of(context)!.translate('enter_all_chars'));
     }
   }
 
@@ -95,7 +96,7 @@ class _InvitationCodeEntryState extends State<InvitationCodeEntry> {
     return Scaffold(
       backgroundColor: Colors.white,
       appBar: AppBar(
-        title: const Text('Enter Invitation Code'),
+        title: Text(AppLocalizations.of(context)!.translate('enter_invitation_code')),
         backgroundColor: primaryColor,
         foregroundColor: Colors.white,
       ),
@@ -107,7 +108,7 @@ class _InvitationCodeEntryState extends State<InvitationCodeEntry> {
             children: [
               const SizedBox(height: 40),
               Text(
-                'Enter Invitation Code',
+                AppLocalizations.of(context)!.translate('enter_invitation_code'),
                 style: TextStyle(
                   fontSize: 24,
                   fontWeight: FontWeight.bold,
@@ -116,7 +117,7 @@ class _InvitationCodeEntryState extends State<InvitationCodeEntry> {
               ),
               const SizedBox(height: 8),
               Text(
-                'Enter the 6-digit code you received via WhatsApp',
+                AppLocalizations.of(context)!.translate('enter_code_subtitle'),
                 style: TextStyle(
                   color: Colors.grey[600],
                   fontSize: 16,
@@ -151,8 +152,8 @@ class _InvitationCodeEntryState extends State<InvitationCodeEntry> {
                     ),
                     elevation: 2,
                   ),
-                  child: const Text(
-                    'Continue',
+                  child: Text(
+                    AppLocalizations.of(context)!.translate('continue_btn'),
                     style: TextStyle(fontSize: 16, fontWeight: FontWeight.bold),
                   ),
                 ),
@@ -166,7 +167,7 @@ class _InvitationCodeEntryState extends State<InvitationCodeEntry> {
                     Navigator.pop(context);
                   },
                   child: Text(
-                    "I don't have a code",
+                    AppLocalizations.of(context)!.translate('no_code_btn'),
                     style: TextStyle(fontSize: 16, color: primaryColor),
                   ),
                 ),

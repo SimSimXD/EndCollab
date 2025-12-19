@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'dart:io';
+import '../../services/app_localizations.dart';
 import '../../services/firebase_service.dart';
 import '../medicationHome.dart';
 import '../medicationModel.dart';
@@ -41,8 +42,8 @@ class _MedReviewPageState extends State<MedReviewPage> {
       if (!mounted) return;
 
       ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(
-          content: Text("Medication added successfully!"),
+        SnackBar(
+          content: Text(AppLocalizations.of(context)!.translate('medication_added_success')),
           backgroundColor: Colors.green,
           duration: Duration(seconds: 2),
         ),
@@ -62,7 +63,7 @@ class _MedReviewPageState extends State<MedReviewPage> {
       if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
           SnackBar(
-            content: Text("Error saving medication: $e"),
+            content: Text("${AppLocalizations.of(context)!.translate('error_saving_medication')}$e"),
             backgroundColor: Colors.red,
           ),
         );
@@ -171,8 +172,8 @@ class _MedReviewPageState extends State<MedReviewPage> {
                         ],
                       ),
                       const SizedBox(height: 15),
-                      const Text(
-                        "Confirm Details",
+                      Text(
+                        AppLocalizations.of(context)!.translate('wizard_confirm_title'),
                         style: TextStyle(
                           color: Colors.white,
                           fontSize: 22,
@@ -181,7 +182,7 @@ class _MedReviewPageState extends State<MedReviewPage> {
                       ),
                       const SizedBox(height: 5),
                       Text(
-                        "Please review the details below",
+                        AppLocalizations.of(context)!.translate('wizard_confirm_subtitle'),
                         style: TextStyle(
                           color: Colors.white.withOpacity(0.8),
                           fontSize: 14,
@@ -210,52 +211,53 @@ class _MedReviewPageState extends State<MedReviewPage> {
                         children: [
                           _buildMedicationHeader(themeColor),
                           const SizedBox(height: 30),
-                          _buildSectionTitle("Schedule & Dosage", themeColor),
+                          _buildSectionTitle(AppLocalizations.of(context)!.translate('schedule_dosage_header'), themeColor),
                           const SizedBox(height: 16),
                           _buildInfoRow(
                             Icons.access_time_rounded, 
-                            "Frequency", 
-                            widget.medication.frequency,
+                            AppLocalizations.of(context)!.translate('frequency'), 
+ 
+                            _getLocalizedLabel(widget.medication.frequency),
                             onTap: () => _showEditFrequencyDialog(),
                           ),
                           _buildInfoRow(
                             Icons.restaurant_rounded, 
-                            "Timing", 
-                            widget.medication.mealTiming,
+                            AppLocalizations.of(context)!.translate('timing_label'),
+                            _getLocalizedLabel(widget.medication.mealTiming),
                             onTap: () => _showEditTimingDialog(),
                           ),
                           _buildInfoRow(
                             Icons.medication_rounded, 
-                            "Dosage", 
-                            "${_formatDosageQuantity(widget.medication.dosageQuantity)} ${widget.medication.dosageUnit}",
+                            AppLocalizations.of(context)!.translate('dosage'), 
+                            "${_formatDosageQuantity(widget.medication.dosageQuantity)} ${_getLocalizedLabel(widget.medication.dosageUnit)}",
                             onTap: () => _showEditDosageDialog(),
                           ),
                           _buildInfoRow(
                             Icons.calendar_today_rounded, 
-                            "Duration", 
+                            AppLocalizations.of(context)!.translate('duration_label'), 
                             _formatDuration(widget.medication.duration),
                             onTap: () => _showEditDurationDialog(),
                           ),
                           
                           const SizedBox(height: 30),
-                          _buildSectionTitle("Inventory", themeColor),
+                          _buildSectionTitle(AppLocalizations.of(context)!.translate('inventory'), themeColor),
                           const SizedBox(height: 16),
                           _buildInfoRow(
                             Icons.inventory_2_rounded, 
-                            "Current Stock", 
-                            "${widget.medication.stock} ${widget.medication.dosageUnit}",
+                            AppLocalizations.of(context)!.translate('current_stock'), 
+                            "${widget.medication.stock} ${_getLocalizedLabel(widget.medication.dosageUnit)}",
                             onTap: () => _showEditStockDialog(),
                           ),
                           _buildInfoRow(
                             Icons.notifications_active_rounded, 
-                            "Refill Alert", 
-                            "When below ${widget.medication.refillThreshold} ${widget.medication.dosageUnit}",
+                            AppLocalizations.of(context)!.translate('refill_alert'), 
+                            "${AppLocalizations.of(context)!.translate('refill_alert_desc_prefix')} ${widget.medication.refillThreshold} ${_getLocalizedLabel(widget.medication.dosageUnit)}",
                             onTap: () => _showEditRefillDialog(),
                           ),
                           
                           const SizedBox(height: 30),
                           if (widget.medication.categories.isNotEmpty) ...[
-                            _buildSectionTitle("Categories", themeColor),
+                            _buildSectionTitle(AppLocalizations.of(context)!.translate('categories'), themeColor),
                             const SizedBox(height: 12),
                             GestureDetector(
                               onTap: () => _showEditCategoriesDialog(),
@@ -319,7 +321,7 @@ class _MedReviewPageState extends State<MedReviewPage> {
                           elevation: 0,
                           shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
                         ),
-                        child: const Text("Confirm & Add", style: TextStyle(color: Colors.white, fontSize: 18, fontWeight: FontWeight.bold)),
+                        child: Text(AppLocalizations.of(context)!.translate('confirm_btn'), style: TextStyle(color: Colors.white, fontSize: 18, fontWeight: FontWeight.bold)),
                       ),
                     ),
                   ],
@@ -448,15 +450,15 @@ class _MedReviewPageState extends State<MedReviewPage> {
     showDialog(
       context: context,
       builder: (context) => AlertDialog(
-        title: const Text("Edit Stock"),
+        title: Text(AppLocalizations.of(context)!.translate('edit_stock')),
         content: TextField(
           controller: controller,
           keyboardType: TextInputType.number,
           autofocus: true,
-          decoration: const InputDecoration(labelText: "Current Stock"),
+          decoration: InputDecoration(labelText: AppLocalizations.of(context)!.translate('current_stock')),
         ),
         actions: [
-          TextButton(onPressed: () => Navigator.pop(context), child: const Text("Cancel")),
+          TextButton(onPressed: () => Navigator.pop(context), child: Text(AppLocalizations.of(context)!.translate('cancel'))),
           TextButton(
             onPressed: () {
               setState(() {
@@ -464,7 +466,7 @@ class _MedReviewPageState extends State<MedReviewPage> {
               });
               Navigator.pop(context);
             },
-            child: const Text("Update"),
+            child: Text(AppLocalizations.of(context)!.translate('update')),
           ),
         ],
       ),
@@ -476,15 +478,15 @@ class _MedReviewPageState extends State<MedReviewPage> {
     showDialog(
       context: context,
       builder: (context) => AlertDialog(
-        title: const Text("Edit Refill Threshold"),
+        title: Text(AppLocalizations.of(context)!.translate('edit_refill_threshold')),
         content: TextField(
           controller: controller,
           keyboardType: TextInputType.number,
           autofocus: true,
-          decoration: const InputDecoration(labelText: "Remind me when below"),
+          decoration: InputDecoration(labelText: AppLocalizations.of(context)!.translate('remind_below')),
         ),
         actions: [
-          TextButton(onPressed: () => Navigator.pop(context), child: const Text("Cancel")),
+          TextButton(onPressed: () => Navigator.pop(context), child: Text(AppLocalizations.of(context)!.translate('cancel'))),
           TextButton(
             onPressed: () {
               setState(() {
@@ -492,7 +494,7 @@ class _MedReviewPageState extends State<MedReviewPage> {
               });
               Navigator.pop(context);
             },
-            child: const Text("Update"),
+            child: Text(AppLocalizations.of(context)!.translate('update')),
           ),
         ],
       ),
@@ -509,24 +511,24 @@ class _MedReviewPageState extends State<MedReviewPage> {
       context: context,
       builder: (context) => StatefulBuilder(
         builder: (context, setDialogState) => AlertDialog(
-          title: const Text("Edit Frequency"),
+          title: Text(AppLocalizations.of(context)!.translate('edit_frequency')),
           content: DropdownButtonFormField<String>(
             value: currentFrequency,
             items: frequencyOptions
-                .map((f) => DropdownMenuItem(value: f, child: Text(f)))
+                .map((f) => DropdownMenuItem(value: f, child: Text(_getLocalizedLabel(f))))
                 .toList(),
             onChanged: (val) {
               if (val != null) setDialogState(() => currentFrequency = val);
             },
           ),
           actions: [
-            TextButton(onPressed: () => Navigator.pop(context), child: const Text("Cancel")),
+            TextButton(onPressed: () => Navigator.pop(context), child: Text(AppLocalizations.of(context)!.translate('cancel'))),
             TextButton(
               onPressed: () {
                 setState(() => widget.medication.frequency = currentFrequency);
                 Navigator.pop(context);
               },
-              child: const Text("Save"),
+              child: Text(AppLocalizations.of(context)!.translate('save')),
             ),
           ],
         ),
@@ -544,24 +546,24 @@ class _MedReviewPageState extends State<MedReviewPage> {
       context: context,
       builder: (context) => StatefulBuilder(
         builder: (context, setDialogState) => AlertDialog(
-          title: const Text("Edit Timing"),
+          title: Text(AppLocalizations.of(context)!.translate('edit_timing')),
           content: DropdownButtonFormField<String>(
             value: currentTiming,
             items: mealTimingOptions
-                .map((t) => DropdownMenuItem(value: t, child: Text(t)))
+                .map((t) => DropdownMenuItem(value: t, child: Text(_getLocalizedLabel(t))))
                 .toList(),
             onChanged: (val) {
               if (val != null) setDialogState(() => currentTiming = val);
             },
           ),
           actions: [
-            TextButton(onPressed: () => Navigator.pop(context), child: const Text("Cancel")),
+            TextButton(onPressed: () => Navigator.pop(context), child: Text(AppLocalizations.of(context)!.translate('cancel'))),
             TextButton(
               onPressed: () {
                 setState(() => widget.medication.mealTiming = currentTiming);
                 Navigator.pop(context);
               },
-              child: const Text("Save"),
+              child: Text(AppLocalizations.of(context)!.translate('save')),
             ),
           ],
         ),
@@ -580,20 +582,20 @@ class _MedReviewPageState extends State<MedReviewPage> {
       context: context,
       builder: (context) => StatefulBuilder(
         builder: (context, setDialogState) => AlertDialog(
-          title: const Text("Edit Dosage"),
+          title: Text(AppLocalizations.of(context)!.translate('edit_dosage')),
           content: Column(
             mainAxisSize: MainAxisSize.min,
             children: [
               TextField(
                 controller: qtyController,
                 keyboardType: const TextInputType.numberWithOptions(decimal: true),
-                decoration: const InputDecoration(labelText: "Quantity"),
+                decoration: InputDecoration(labelText: AppLocalizations.of(context)!.translate('quantity_label')),
               ),
               const SizedBox(height: 16),
               DropdownButtonFormField<String>(
                 value: currentUnit,
                 items: unitOptions
-                    .map((u) => DropdownMenuItem(value: u, child: Text(u)))
+                    .map((u) => DropdownMenuItem(value: u, child: Text(_getLocalizedLabel(u))))
                     .toList(),
                 onChanged: (val) {
                   if (val != null) setDialogState(() => currentUnit = val);
@@ -602,7 +604,7 @@ class _MedReviewPageState extends State<MedReviewPage> {
             ],
           ),
           actions: [
-            TextButton(onPressed: () => Navigator.pop(context), child: const Text("Cancel")),
+            TextButton(onPressed: () => Navigator.pop(context), child: Text(AppLocalizations.of(context)!.translate('cancel'))),
             TextButton(
               onPressed: () {
                 setState(() {
@@ -611,7 +613,7 @@ class _MedReviewPageState extends State<MedReviewPage> {
                 });
                 Navigator.pop(context);
               },
-              child: const Text("Save"),
+              child: Text(AppLocalizations.of(context)!.translate('save')),
             ),
           ],
         ),
@@ -628,14 +630,14 @@ class _MedReviewPageState extends State<MedReviewPage> {
       context: context,
       builder: (context) => StatefulBuilder(
         builder: (context, setDialogState) => AlertDialog(
-          title: const Text("Edit Duration"),
+          title: Text(AppLocalizations.of(context)!.translate('edit_duration')),
           content: Column(
             mainAxisSize: MainAxisSize.min,
             children: [
               DropdownButtonFormField<String>(
                 value: type,
                 items: ['Ongoing', 'days', 'weeks', 'months']
-                    .map((t) => DropdownMenuItem(value: t, child: Text(t)))
+                    .map((t) => DropdownMenuItem(value: t, child: Text(_getLocalizedDurationUnit(t))))
                     .toList(),
                 onChanged: (val) {
                   if (val != null) setDialogState(() => type = val);
@@ -646,13 +648,13 @@ class _MedReviewPageState extends State<MedReviewPage> {
                 TextField(
                   controller: valueController,
                   keyboardType: TextInputType.number,
-                  decoration: const InputDecoration(labelText: "Value"),
+                  decoration: InputDecoration(labelText: AppLocalizations.of(context)!.translate('value_label')),
                 ),
               ],
             ],
           ),
           actions: [
-            TextButton(onPressed: () => Navigator.pop(context), child: const Text("Cancel")),
+            TextButton(onPressed: () => Navigator.pop(context), child: Text(AppLocalizations.of(context)!.translate('cancel'))),
             TextButton(
               onPressed: () {
                 setState(() {
@@ -663,7 +665,7 @@ class _MedReviewPageState extends State<MedReviewPage> {
                 });
                 Navigator.pop(context);
               },
-              child: const Text("Save"),
+              child: Text(AppLocalizations.of(context)!.translate('save')),
             ),
           ],
         ),
@@ -678,16 +680,16 @@ class _MedReviewPageState extends State<MedReviewPage> {
     showDialog(
       context: context,
       builder: (context) => AlertDialog(
-        title: const Text("Edit Medication Name"),
+        title: Text(AppLocalizations.of(context)!.translate('edit_medication_name')),
         content: Column(
           mainAxisSize: MainAxisSize.min,
           children: [
-            TextField(controller: nameController, decoration: const InputDecoration(labelText: "Name")),
-            TextField(controller: formController, decoration: const InputDecoration(labelText: "Form (e.g. Tablet)")),
+            TextField(controller: nameController, decoration: InputDecoration(labelText: AppLocalizations.of(context)!.translate('name_label'))),
+            TextField(controller: formController, decoration: InputDecoration(labelText: AppLocalizations.of(context)!.translate('form_label'))),
           ],
         ),
         actions: [
-          TextButton(onPressed: () => Navigator.pop(context), child: const Text("Cancel")),
+          TextButton(onPressed: () => Navigator.pop(context), child: Text(AppLocalizations.of(context)!.translate('cancel'))),
           TextButton(
             onPressed: () {
               setState(() {
@@ -696,7 +698,7 @@ class _MedReviewPageState extends State<MedReviewPage> {
               });
               Navigator.pop(context);
             },
-            child: const Text("Save"),
+            child: Text(AppLocalizations.of(context)!.translate('save')),
           ),
         ],
       ),
@@ -709,7 +711,7 @@ class _MedReviewPageState extends State<MedReviewPage> {
       context: context,
       builder: (context) => StatefulBuilder(
         builder: (context, setDialogState) => AlertDialog(
-          title: const Text("Edit Categories"),
+          title: Text(AppLocalizations.of(context)!.translate('edit_categories')),
           content: Column(
             mainAxisSize: MainAxisSize.min,
             children: [
@@ -727,7 +729,7 @@ class _MedReviewPageState extends State<MedReviewPage> {
               TextField(
                 controller: catController,
                 decoration: InputDecoration(
-                  labelText: "Add Category",
+                  labelText: AppLocalizations.of(context)!.translate('add_category_label'),
                   suffixIcon: IconButton(
                     icon: const Icon(Icons.add),
                     onPressed: () {
@@ -743,7 +745,7 @@ class _MedReviewPageState extends State<MedReviewPage> {
             ],
           ),
           actions: [
-            TextButton(onPressed: () => Navigator.pop(context), child: const Text("Done")),
+            TextButton(onPressed: () => Navigator.pop(context), child: Text(AppLocalizations.of(context)!.translate('done'))),
           ],
         ),
       ),
@@ -756,9 +758,68 @@ class _MedReviewPageState extends State<MedReviewPage> {
 
   String _formatDuration(dynamic duration) {
     if (duration is Map) {
-      if (duration['type'] == 'Ongoing') return 'Ongoing treatment';
-      return "${duration['value']} ${duration['type']}";
+      if (duration['type'] == 'Ongoing') return AppLocalizations.of(context)!.translate('ongoing_treatment');
+      return "${duration['value']} ${_getLocalizedDurationUnit(duration['type'])}";
     }
-    return "Ongoing"; // Fallback
+    return AppLocalizations.of(context)!.translate('ongoing_treatment'); // Fallback
+  }
+
+  String _getLocalizedDurationUnit(String type) {
+    switch (type) {
+      case 'Ongoing': return AppLocalizations.of(context)!.translate('dur_ongoing');
+      case 'days': return AppLocalizations.of(context)!.translate('days_unit');
+      case 'weeks': return AppLocalizations.of(context)!.translate('weeks_unit');
+      case 'months': return AppLocalizations.of(context)!.translate('months_unit');
+      default: return type;
+    }
+  }
+
+  String _getLocalizedLabel(String key) {
+    if (!mounted) return key;
+    final loc = AppLocalizations.of(context);
+    if (loc == null) return key;
+
+    final Map<String, String> map = {
+      // Frequencies
+      'Once daily': loc.translate('freq_once_daily'),
+      'Twice a day': loc.translate('freq_twice_day'),
+      '3 times a day': loc.translate('freq_3_times_day'),
+      '4 times a day': loc.translate('freq_4_times_day'),
+      'Every 4 hours': loc.translate('freq_every_4_hours'),
+      'Every 6 hours': loc.translate('freq_every_6_hours'),
+      'Every 8 hours': loc.translate('freq_every_8_hours'),
+      'Every 12 hours': loc.translate('freq_every_12_hours'),
+      'Weekly': loc.translate('freq_weekly'),
+      'As needed': loc.translate('freq_as_needed'),
+
+      // Meal Timings
+      'Before meal': loc.translate('timing_before_meal'),
+      'After meal': loc.translate('timing_after_meal'),
+      'With meal': loc.translate('timing_with_meal'),
+      'On empty stomach': loc.translate('timing_empty_stomach'),
+      'Before bedtime': loc.translate('timing_before_bedtime'),
+      'Anytime': loc.translate('timing_anytime'),
+
+      // Units
+      'tablet(s)': loc.translate('unit_tablet'),
+      'capsule(s)': loc.translate('unit_capsule'),
+      'ml': loc.translate('unit_ml'),
+      'mg': loc.translate('unit_mg'),
+      'drops': loc.translate('unit_drops'),
+      'puff(s)': loc.translate('unit_puff'),
+      'spray(s)': loc.translate('unit_spray'),
+      'g': loc.translate('unit_g'),
+      'tsp': loc.translate('unit_tsp'),
+      'tbsp': loc.translate('unit_tbsp'),
+      'units': loc.translate('unit_units'),
+      'inhalation(s)': loc.translate('unit_inhalation'),
+      'application(s)': loc.translate('unit_application'),
+      'suppository': loc.translate('unit_suppository'),
+      'piece(s)': loc.translate('unit_piece'),
+      'patch': loc.translate('unit_patch'),
+      'sachet(s)': loc.translate('unit_sachet'),
+    };
+
+    return map[key] ?? key;
   }
 }

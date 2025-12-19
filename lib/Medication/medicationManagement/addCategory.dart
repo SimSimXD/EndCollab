@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import '../../services/app_localizations.dart';
 import '../medicationModel.dart';
 import 'addDosage.dart';
 
@@ -237,7 +238,7 @@ class _MedCategoryPageState extends State<MedCategoryPage> {
                             border: Border.all(color: Colors.green),
                           ),
                           child: Text(
-                            'New',
+                            AppLocalizations.of(context)!.translate('new_label'),
                             style: TextStyle(
                               fontSize: 14,
                               color: Colors.green.shade800,
@@ -248,7 +249,7 @@ class _MedCategoryPageState extends State<MedCategoryPage> {
                       ],
                     ),
                     subtitle: Text(
-                      'Tap to create new category',
+                      AppLocalizations.of(context)!.translate('tap_to_create_category'),
                       style: TextStyle(
                         fontSize: 16,
                         color: Colors.grey.shade600,
@@ -313,7 +314,7 @@ class _MedCategoryPageState extends State<MedCategoryPage> {
                           border: Border.all(color: Colors.amber),
                         ),
                         child: Text(
-                          'Suggested',
+                          AppLocalizations.of(context)!.translate('suggested'),
                           style: TextStyle(
                             fontSize: 14,
                             color: Colors.amber.shade800,
@@ -413,8 +414,8 @@ class _MedCategoryPageState extends State<MedCategoryPage> {
                     ],
                   ),
                   const SizedBox(height: 15),
-                  const Text(
-                    "Taking for?",
+                  Text(
+                    AppLocalizations.of(context)!.translate('taking_for'),
                     style: TextStyle(
                       color: Colors.white,
                       fontSize: 22,
@@ -423,7 +424,7 @@ class _MedCategoryPageState extends State<MedCategoryPage> {
                   ),
                   const SizedBox(height: 5),
                   Text(
-                    "Select one or more categories",
+                    AppLocalizations.of(context)!.translate('select_one_or_more_categories'),
                     style: TextStyle(
                       color: Colors.white.withOpacity(0.9),
                       fontSize: 14,
@@ -475,8 +476,8 @@ class _MedCategoryPageState extends State<MedCategoryPage> {
                               child: TextField(
                                 controller: searchCtrl,
                                 style: const TextStyle(fontSize: 18),
-                                decoration: const InputDecoration(
-                                  hintText: "Search or add category...",
+                                decoration: InputDecoration(
+                                  hintText: AppLocalizations.of(context)!.translate('search_add_custom'),
                                   border: InputBorder.none,
                                 ),
                               ),
@@ -502,8 +503,8 @@ class _MedCategoryPageState extends State<MedCategoryPage> {
                               borderRadius: BorderRadius.circular(10),
                             ),
                           ),
-                          child: const Text(
-                            'Next',
+                          child: Text(
+                            AppLocalizations.of(context)!.translate('next'),
                             style: TextStyle(
                               fontSize: 18,
                               fontWeight: FontWeight.bold,

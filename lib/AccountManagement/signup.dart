@@ -3,6 +3,7 @@ import 'package:firebase_auth/firebase_auth.dart';
 import 'package:flutter/material.dart';
 import '../home.dart';
 import 'login.dart';
+import '../services/app_localizations.dart';
 
 
 class SignUpPage extends StatefulWidget {
@@ -76,8 +77,8 @@ class _SignUpPageState extends State<SignUpPage> {
               ),
 
               // "Sign Up" text below logo
-              const Text(
-                "Sign Up",
+              Text(
+                AppLocalizations.of(context)!.translate('signup'),
                 style: TextStyle(
                   fontSize: 48,
                   fontWeight: FontWeight.w700,
@@ -89,7 +90,7 @@ class _SignUpPageState extends State<SignUpPage> {
 
               // Name Field
               _buildTextField(
-                hintText: "Name",
+                hintText: AppLocalizations.of(context)!.translate('name'),
                 prefixIcon: Icons.person_outline,
                 isPassword: false,
                 controller: _nameController,
@@ -99,7 +100,7 @@ class _SignUpPageState extends State<SignUpPage> {
 
               // Email Field
               _buildTextField(
-                hintText: "Email",
+                hintText: AppLocalizations.of(context)!.translate('email'),
                 prefixIcon: Icons.email_outlined,
                 isPassword: false,
                 controller: _emailController,
@@ -109,7 +110,7 @@ class _SignUpPageState extends State<SignUpPage> {
 
               // Password Field
               _buildTextField(
-                hintText: "Password",
+                hintText: AppLocalizations.of(context)!.translate('password'),
                 prefixIcon: Icons.lock_outline,
                 isPassword: true,
                 controller: _passwordController,
@@ -119,7 +120,7 @@ class _SignUpPageState extends State<SignUpPage> {
 
               // Confirm Password Field
               _buildTextField(
-                hintText: "Confirm Password",
+                hintText: AppLocalizations.of(context)!.translate('confirm_password'),
                 prefixIcon: Icons.lock_outline,
                 isPassword: true,
                 controller: _confirmPasswordController,
@@ -146,8 +147,8 @@ class _SignUpPageState extends State<SignUpPage> {
                   onPressed: () {
                     _signUpUser();
                   },
-                  child: const Text(
-                    "Sign Up",
+                  child: Text(
+                    AppLocalizations.of(context)!.translate('signup'),
                     style: TextStyle(
                       color: Colors.white,
                       fontSize: 20,
@@ -171,7 +172,7 @@ class _SignUpPageState extends State<SignUpPage> {
                   Padding(
                     padding: const EdgeInsets.symmetric(horizontal: 16),
                     child: Text(
-                      "OR",
+                      AppLocalizations.of(context)!.translate('or'),
                       style: TextStyle(
                         color: Colors.grey[600],
                         fontSize: 14,
@@ -210,7 +211,7 @@ class _SignUpPageState extends State<SignUpPage> {
                       ),
                       const SizedBox(width: 8),
                       Text(
-                        "Back to Login",
+                        AppLocalizations.of(context)!.translate('back_to_login'),
                         style: TextStyle(
                           color: const Color(0xFF2E96B2),
                           fontSize: 16,
@@ -282,14 +283,14 @@ class _SignUpPageState extends State<SignUpPage> {
     // Basic validation
     if (name.isEmpty || email.isEmpty || password.isEmpty) {
       ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(content: Text('Please fill all fields')),
+        SnackBar(content: Text(AppLocalizations.of(context)!.translate('fill_all_fields'))),
       );
       return;
     }
 
     if (password != confirmPassword) {
       ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(content: Text('Passwords do not match')),
+        SnackBar(content: Text(AppLocalizations.of(context)!.translate('passwords_mismatch'))),
       );
       return;
     }
@@ -297,7 +298,7 @@ class _SignUpPageState extends State<SignUpPage> {
     // Validate password strength
     if (password.length < 6) {
       ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(content: Text('Password must be at least 6 characters')),
+        SnackBar(content: Text(AppLocalizations.of(context)!.translate('password_short'))),
       );
       return;
     }
@@ -337,7 +338,7 @@ class _SignUpPageState extends State<SignUpPage> {
 
       // Navigate to home page or show success message
       ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(content: Text('Account created successfully!')),
+        SnackBar(content: Text(AppLocalizations.of(context)!.translate('account_created'))),
       );
 
       // Navigate to home page with user session
@@ -350,15 +351,15 @@ class _SignUpPageState extends State<SignUpPage> {
       // Close loading dialog if still showing
       if (Navigator.canPop(context)) Navigator.pop(context);
 
-      String errorMessage = 'An error occurred';
+      String errorMessage = AppLocalizations.of(context)!.translate('error_occurred');
       if (e.code == 'weak-password') {
-        errorMessage = 'The password provided is too weak.';
+        errorMessage = AppLocalizations.of(context)!.translate('weak_password');
       } else if (e.code == 'email-already-in-use') {
-        errorMessage = 'The account already exists for that email.';
+        errorMessage = AppLocalizations.of(context)!.translate('email_in_use');
       } else if (e.code == 'invalid-email') {
-        errorMessage = 'The email address is not valid.';
+        errorMessage = AppLocalizations.of(context)!.translate('invalid_email');
       } else if (e.code == 'operation-not-allowed') {
-        errorMessage = 'Email/password accounts are not enabled.';
+        errorMessage = AppLocalizations.of(context)!.translate('operation_not_allowed');
       }
 
       ScaffoldMessenger.of(context).showSnackBar(

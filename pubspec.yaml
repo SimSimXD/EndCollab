@@ -69,6 +69,8 @@ dependencies:
   flutter_map: ^7.0.2
   google_generative_ai: ^0.4.6
   latlong2: ^0.9.1
+  flutter_localizations:
+    sdk: flutter
 
 dev_dependencies:
   flutter_test:

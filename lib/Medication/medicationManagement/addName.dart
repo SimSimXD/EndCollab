@@ -4,10 +4,13 @@ import 'package:flutter/material.dart';
 import 'package:flutter/foundation.dart';
 import '../../database/medication_database.dart';
 import '../../services/ai_medication_service.dart';
+import '../../services/app_localizations.dart';
 import '../../services/enhanced_medication_service.dart';
 import '../medicationModel.dart';
 import 'addCategory.dart';
 import 'addForm.dart';
+import 'package:provider/provider.dart';
+import '../../services/text_size_provider.dart';
 import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:firebase_auth/firebase_auth.dart';
 
@@ -110,24 +113,24 @@ class _AddMedicationNamePageState extends State<AddMedicationNamePage> {
     } catch (e) {
       setState(() {
         isLoading = false;
-        errorMessage = 'Failed to load medications';
+        errorMessage = AppLocalizations.of(context)!.translate('failed_load_meds');
       });
     }
   }
 
   Future<void> _performSearch(String query) async {
     _lastSearchQuery = query;
-    
+
     setState(() {
       isLoading = true;
       errorMessage = '';
-      searchResults = []; 
+      searchResults = [];
     });
 
     try {
       // Use local database for INSTANT relevant results when typing
       final results = await EnhancedMedicationService.searchMedications(query);
-      
+
       if (query != _lastSearchQuery) return;
 
       final databaseEntries = results.map((map) => MedicationDatabaseEntry.fromMap(map)).toList();
@@ -142,7 +145,7 @@ class _AddMedicationNamePageState extends State<AddMedicationNamePage> {
       setState(() {
         searchResults = [];
         isLoading = false;
-        errorMessage = 'Search failed. Try again.';
+        errorMessage = AppLocalizations.of(context)!.translate('search_failed');
         showManualAddOption = true;
       });
     }
@@ -159,11 +162,11 @@ class _AddMedicationNamePageState extends State<AddMedicationNamePage> {
 
     try {
       final results = await AiMedicationService.smartSearch(query);
-      
+
       if (results.isEmpty) {
         setState(() {
           isLoading = false;
-          errorMessage = 'AI could not find information for "$query".';
+          errorMessage = AppLocalizations.of(context)!.translate('med_not_found_format').replaceFirst('{searchQuery}', query);
         });
         return;
       }
@@ -178,7 +181,7 @@ class _AddMedicationNamePageState extends State<AddMedicationNamePage> {
     } catch (e) {
       setState(() {
         isLoading = false;
-        errorMessage = 'AI service is busy or not configured. Try manual add.';
+        errorMessage = AppLocalizations.of(context)!.translate('ai_service_busy');
       });
     }
   }
@@ -212,18 +215,20 @@ class _AddMedicationNamePageState extends State<AddMedicationNamePage> {
         builder: (context) => AlertDialog(
           title: Row(
             children: [
-              CircularProgressIndicator(color: Color(0xFF2E96B2)),
-              SizedBox(width: 15),
-              Text('Processing Image...'),
+              const CircularProgressIndicator(color: Color(0xFF2E96B2)),
+              const SizedBox(width: 15),
+              Expanded(
+                child: Text(AppLocalizations.of(context)!.translate('processing_image')),
+              ),
             ],
           ),
           content: Column(
             mainAxisSize: MainAxisSize.min,
             children: [
-              Text('Analyzing medication label...'),
+              Text(AppLocalizations.of(context)!.translate('analyzing_label')),
               SizedBox(height: 10),
               Text(
-                'Point camera at medication name',
+                AppLocalizations.of(context)!.translate('scan_instruction'),
                 style: TextStyle(fontSize: 12, color: Colors.grey),
               ),
             ],
@@ -253,12 +258,12 @@ class _AddMedicationNamePageState extends State<AddMedicationNamePage> {
         _showNoResultsDialog();
       } else {
         print("AI detected ${results.length} medications - auto-selecting first result");
-        
+
         // Automatically select the first (highest confidence) result
         final firstResult = results[0];
         final entry = MedicationDatabaseEntry.fromMap(firstResult);
         final category = firstResult['category']?.toString() ?? 'Other';
-        
+
         // Navigate directly to add form with the detected medication
         _navigateToAddForm(entry, null, ocrResults: results, suggestedCategory: category);
       }
@@ -270,31 +275,31 @@ class _AddMedicationNamePageState extends State<AddMedicationNamePage> {
         Navigator.of(context).pop();
 
         final errorString = e.toString();
-        
+
         // Check for specific error types
         if (errorString.contains('AI_QUOTA_EXCEEDED')) {
           _showErrorDialog(
-            'Daily Limit Reached', 
-            'Scan successful, but daily usage limit reached.\n\nPlease try again tomorrow or add manually.'
+            AppLocalizations.of(context)!.translate('camera_error_daily_limit'),
+            AppLocalizations.of(context)!.translate('camera_error_daily_limit_desc')
           );
         } else if (errorString.contains('AI_NETWORK_ERROR')) {
           _showErrorDialog(
-            'Connection Error', 
-            'No internet connection. Please check and try again.'
+            AppLocalizations.of(context)!.translate('camera_error_connection'),
+            AppLocalizations.of(context)!.translate('camera_error_connection_desc')
           );
         } else if (errorString.contains('AI_AUTH_ERROR')) {
           _showErrorDialog(
-            'Service Error', 
-            'Unable to connect to service. Please add medication manually.'
+            AppLocalizations.of(context)!.translate('camera_error_service'),
+            AppLocalizations.of(context)!.translate('camera_error_service_desc')
           );
         } else if (errorString.contains('AI_GENERIC_ERROR')) {
           _showErrorDialog(
-            'Scan Failed', 
-            'Could not read the label.\n\nTry again with:\n• Better lighting\n• Clearer focus on medication name\n\nOr add manually.'
+            AppLocalizations.of(context)!.translate('camera_error_scan_failed'),
+            AppLocalizations.of(context)!.translate('camera_error_scan_failed_desc')
           );
         } else if (!errorString.toLowerCase().contains('cancel')) {
           // Unknown error that's not a cancellation
-          _showErrorDialog('Error', 'Scan failed. Please try again or add manually.');
+          _showErrorDialog(AppLocalizations.of(context)!.translate('unknown_error'), AppLocalizations.of(context)!.translate('scan_failed_generic'));
         } else {
           // Cancellation - just log it
           print("Camera operation was cancelled: $e");
@@ -321,11 +326,11 @@ class _AddMedicationNamePageState extends State<AddMedicationNamePage> {
             SizedBox(height: 20),
             Row(
               children: [
-                Icon(Icons.camera_alt, color: Color(0xFF2E96B2), size: 24),
+                const Icon(Icons.camera_alt, color: Color(0xFF2E96B2), size: 24),
                 SizedBox(width: 10),
                 Text(
-                  'Detected Medications',
-                  style: TextStyle(
+                  AppLocalizations.of(context)!.translate('detected_meds'),
+                  style: const TextStyle(
                     fontSize: 20,
                     fontWeight: FontWeight.w600,
                   ),
@@ -342,9 +347,9 @@ class _AddMedicationNamePageState extends State<AddMedicationNamePage> {
                   borderRadius: BorderRadius.circular(12),
                 ),
                 child: Text(
-                  '${results.length} found',
+                  AppLocalizations.of(context)!.translate('found_count').replaceFirst('{count}', '${results.length}'),
                   style: TextStyle(
-                    color: Color(0xFF2E96B2),
+                    color: const Color(0xFF2E96B2),
                     fontWeight: FontWeight.w600,
                     fontSize: 12,
                   ),
@@ -365,8 +370,8 @@ class _AddMedicationNamePageState extends State<AddMedicationNamePage> {
                 Icon(Icons.error_outline, size: 60, color: Colors.grey[400]),
                 SizedBox(height: 16),
                 Text(
-                  'No medications detected',
-                  style: TextStyle(fontSize: 16),
+                  AppLocalizations.of(context)!.translate('no_meds_detected'),
+                  style: const TextStyle(fontSize: 16),
                 ),
               ],
             ),
@@ -397,16 +402,16 @@ class _AddMedicationNamePageState extends State<AddMedicationNamePage> {
                   ),
                   title: Text(
                     med['name']?.toString() ?? 'Unknown',
-                    style: TextStyle(fontWeight: FontWeight.bold),
+                    style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 18),
                   ),
                   subtitle: Column(
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
-                      SizedBox(height: 2),
+                      const SizedBox(height: 2),
                       if ((med['genericName']?.toString() ?? '') != '')
                         Text(
                           med['genericName']?.toString() ?? '',
-                          style: TextStyle(fontSize: 12),
+                          style: const TextStyle(fontSize: 14),
                         ),
                       SizedBox(height: 4),
                       Row(
@@ -432,7 +437,7 @@ class _AddMedicationNamePageState extends State<AddMedicationNamePage> {
         actions: [
           TextButton(
             onPressed: () => Navigator.pop(context),
-            child: Text('Cancel'),
+            child: Text(AppLocalizations.of(context)!.translate('cancel')),
           ),
           if (results.isNotEmpty)
             TextButton(
@@ -440,7 +445,7 @@ class _AddMedicationNamePageState extends State<AddMedicationNamePage> {
                 Navigator.pop(context);
                 _showManualAddDialog();
               },
-              child: Text('Add Manually'),
+              child: Text(AppLocalizations.of(context)!.translate('add_manually')),
             ),
         ],
       ),
@@ -453,16 +458,16 @@ class _AddMedicationNamePageState extends State<AddMedicationNamePage> {
 
     if (confidence >= 0.9) {
       color = Colors.green;
-      text = 'High';
+      text = AppLocalizations.of(context)!.translate('match_high');
     } else if (confidence >= 0.7) {
       color = Colors.orange;
-      text = 'Medium';
+      text = AppLocalizations.of(context)!.translate('match_medium');
     } else if (confidence >= 0.5) {
       color = Colors.blue;
-      text = 'Low';
+      text = AppLocalizations.of(context)!.translate('match_low');
     } else {
       color = Colors.grey;
-      text = 'Very Low';
+      text = AppLocalizations.of(context)!.translate('match_very_low');
     }
 
     return Container(
@@ -485,13 +490,13 @@ class _AddMedicationNamePageState extends State<AddMedicationNamePage> {
 
   Widget _buildMatchTypeBadge(String matchType) {
     final Map<String, Map<String, dynamic>> matchTypeConfig = {
-      'exact': {'label': 'Exact', 'color': Colors.green},
-      'contains': {'label': 'Partial', 'color': Colors.blue},
-      'partial': {'label': 'Partial', 'color': Colors.blue},
-      'fuzzy': {'label': 'Similar', 'color': Colors.orange},
-      'fallback': {'label': 'Fallback', 'color': Colors.grey},
+      'exact': {'label': AppLocalizations.of(context)!.translate('match_exact'), 'color': Colors.green},
+      'contains': {'label': AppLocalizations.of(context)!.translate('match_partial'), 'color': Colors.blue},
+      'partial': {'label': AppLocalizations.of(context)!.translate('match_partial'), 'color': Colors.blue},
+      'fuzzy': {'label': AppLocalizations.of(context)!.translate('match_similar'), 'color': Colors.orange},
+      'fallback': {'label': AppLocalizations.of(context)!.translate('match_fallback'), 'color': Colors.grey},
       'test': {'label': 'Test', 'color': Colors.purple},
-      'unknown': {'label': 'Unknown', 'color': Colors.grey},
+      'unknown': {'label': AppLocalizations.of(context)!.translate('match_unknown'), 'color': Colors.grey},
     };
 
     final config = matchTypeConfig[matchType] ?? matchTypeConfig['unknown']!;
@@ -546,9 +551,9 @@ class _AddMedicationNamePageState extends State<AddMedicationNamePage> {
 
               // Title
               Text(
-                'No Medications Found',
+                AppLocalizations.of(context)!.translate('no_meds_found_title'),
                 style: TextStyle(
-                  fontSize: 20,
+                  fontSize: 18,
                   fontWeight: FontWeight.bold,
                   color: Colors.grey[800],
                 ),
@@ -559,7 +564,7 @@ class _AddMedicationNamePageState extends State<AddMedicationNamePage> {
 
               // Description
               Text(
-                'Try these options to find or add your medication:',
+                AppLocalizations.of(context)!.translate('no_meds_found_desc'),
                 style: TextStyle(
                   fontSize: 14,
                   color: Colors.grey[600],
@@ -597,7 +602,7 @@ class _AddMedicationNamePageState extends State<AddMedicationNamePage> {
                           Icon(Icons.add_circle_outline, size: 20),
                           SizedBox(width: 10),
                           Text(
-                            'Add Manually',
+                            AppLocalizations.of(context)!.translate('add_manually'),
                             style: TextStyle(
                               fontSize: 15,
                               fontWeight: FontWeight.w600,
@@ -629,7 +634,7 @@ class _AddMedicationNamePageState extends State<AddMedicationNamePage> {
                       ),
                       icon: Icon(Icons.camera_alt, size: 20),
                       label: Text(
-                        'Try Camera Again',
+                        AppLocalizations.of(context)!.translate('try_camera_again'),
                         style: TextStyle(
                           fontSize: 15,
                           fontWeight: FontWeight.w600,
@@ -655,7 +660,7 @@ class _AddMedicationNamePageState extends State<AddMedicationNamePage> {
                             Icon(Icons.tips_and_updates_outlined, size: 16, color: Colors.orange[700]),
                             SizedBox(width: 8),
                             Text(
-                              "Scanning Tips",
+                              AppLocalizations.of(context)!.translate('scanning_tips'),
                               style: TextStyle(
                                 fontSize: 13,
                                 fontWeight: FontWeight.bold,
@@ -665,11 +670,11 @@ class _AddMedicationNamePageState extends State<AddMedicationNamePage> {
                           ],
                         ),
                         SizedBox(height: 8),
-                        _buildTipItem(Icons.wb_sunny_outlined, "Ensure bright lighting"),
+                        _buildTipItem(Icons.wb_sunny_outlined, AppLocalizations.of(context)!.translate('tip_lighting')),
                         SizedBox(height: 4),
-                        _buildTipItem(Icons.crop_free, "Keep text inside frame"),
+                        _buildTipItem(Icons.crop_free, AppLocalizations.of(context)!.translate('tip_frame')),
                         SizedBox(height: 4),
-                        _buildTipItem(Icons.blur_off, "Hold camera steady"),
+                        _buildTipItem(Icons.blur_off, AppLocalizations.of(context)!.translate('tip_steady')),
                       ],
                     ),
                   ),
@@ -682,7 +687,7 @@ class _AddMedicationNamePageState extends State<AddMedicationNamePage> {
               TextButton(
                 onPressed: () => Navigator.pop(context),
                 child: Text(
-                  'Cancel',
+                  AppLocalizations.of(context)!.translate('cancel'),
                   style: TextStyle(
                     color: Colors.grey[600],
                     fontSize: 14,
@@ -727,7 +732,7 @@ class _AddMedicationNamePageState extends State<AddMedicationNamePage> {
       ),
       child: Text(
         text,
-        style: TextStyle(fontSize: 12),
+        style: const TextStyle(fontSize: 12),
       ),
     );
   }
@@ -740,8 +745,8 @@ class _AddMedicationNamePageState extends State<AddMedicationNamePage> {
         context: context,
         barrierDismissible: false,
         builder: (context) => AlertDialog(
-          title: Text('Testing OCR...'),
-          content: Text('Testing with text: "$text"'),
+          title: Text(AppLocalizations.of(context)!.translate('test_ocr_title'), style: const TextStyle(fontSize: 20)),
+          content: Text(AppLocalizations.of(context)!.translate('test_ocr_content').replaceFirst('{text}', text), style: const TextStyle(fontSize: 16)),
         ),
       );
 
@@ -751,13 +756,19 @@ class _AddMedicationNamePageState extends State<AddMedicationNamePage> {
       Navigator.of(context).pop(); // Close test dialog
 
       if (results.isEmpty) {
-        _showErrorDialog('Test Failed', 'No matches found for "$text".\nCheck if it\'s in the database.');
+        _showErrorDialog(
+          AppLocalizations.of(context)!.translate('test_failed_title'),
+          AppLocalizations.of(context)!.translate('test_failed_content').replaceFirst('{text}', text)
+        );
       } else {
         _showOCRResultsDialog(results);
       }
     } catch (e) {
       Navigator.of(context).pop();
-      _showErrorDialog('Test Error', 'Test failed: $e');
+      _showErrorDialog(
+        AppLocalizations.of(context)!.translate('test_error_title'),
+        AppLocalizations.of(context)!.translate('test_error_content').replaceFirst('{error}', e.toString())
+      );
     } finally {
       setState(() => _isProcessingImage = false);
     }
@@ -787,7 +798,7 @@ class _AddMedicationNamePageState extends State<AddMedicationNamePage> {
             mainAxisSize: MainAxisSize.min,
             children: [
               SizedBox(height: 28),
-              
+
               // Icon with background
               Container(
                 padding: EdgeInsets.all(16),
@@ -801,34 +812,34 @@ class _AddMedicationNamePageState extends State<AddMedicationNamePage> {
                   size: 48,
                 ),
               ),
-              
+
               SizedBox(height: 20),
-              
+
               // Title
               Padding(
-                padding: EdgeInsets.symmetric(horizontal: 24),
+                padding: const EdgeInsets.symmetric(horizontal: 24),
                 child: Text(
                   title,
                   textAlign: TextAlign.center,
                   style: TextStyle(
-                    fontSize: 22,
+                    fontSize: 24,
                     fontWeight: FontWeight.bold,
                     color: Colors.grey[900],
                     letterSpacing: -0.5,
                   ),
                 ),
               ),
-              
+
               SizedBox(height: 16),
-              
+
               // Message
               Padding(
-                padding: EdgeInsets.symmetric(horizontal: 24),
+                padding: const EdgeInsets.symmetric(horizontal: 24),
                 child: RichText(
                   textAlign: TextAlign.center,
                   text: TextSpan(
                     style: TextStyle(
-                      fontSize: 15,
+                      fontSize: 18,
                       color: Colors.grey[700],
                       height: 1.6,
                     ),
@@ -836,9 +847,9 @@ class _AddMedicationNamePageState extends State<AddMedicationNamePage> {
                   ),
                 ),
               ),
-              
+
               SizedBox(height: 28),
-              
+
               // Button
               Padding(
                 padding: EdgeInsets.symmetric(horizontal: 24),
@@ -856,8 +867,8 @@ class _AddMedicationNamePageState extends State<AddMedicationNamePage> {
                       elevation: 0,
                     ),
                     child: Text(
-                      'Got It',
-                      style: TextStyle(
+                      AppLocalizations.of(context)!.translate('got_it'),
+                      style: const TextStyle(
                         fontSize: 16,
                         fontWeight: FontWeight.w600,
                         letterSpacing: 0.5,
@@ -866,7 +877,7 @@ class _AddMedicationNamePageState extends State<AddMedicationNamePage> {
                   ),
                 ),
               ),
-              
+
               SizedBox(height: 24),
             ],
           ),
@@ -877,16 +888,24 @@ class _AddMedicationNamePageState extends State<AddMedicationNamePage> {
 
   List<TextSpan> _buildMessageSpans(String message) {
     final spans = <TextSpan>[];
-    
+
     // Split by newlines and handle each line
     final lines = message.split('\n');
-    
+
     for (int i = 0; i < lines.length; i++) {
       final line = lines[i];
-      
+
       // Check for phrases to make bold
-      if (line.contains('daily usage limit reached') || 
-          line.contains('Daily Limit Reached')) {
+      final limitReachedEn = 'Daily Limit Reached';
+      final limitReachedLocal = AppLocalizations.of(context)!.translate('camera_error_daily_limit');
+      final connectionErrorEn = 'Connection Error';
+      final connectionErrorLocal = AppLocalizations.of(context)!.translate('camera_error_connection');
+      final scanFailedEn = 'Could not read the label';
+      final scanFailedLocal = AppLocalizations.of(context)!.translate('camera_error_scan_failed');
+
+      if (line.contains('daily usage limit reached') ||
+          line.contains(limitReachedEn) ||
+          line.contains(limitReachedLocal)) {
         spans.add(TextSpan(
           text: line,
           style: TextStyle(
@@ -895,7 +914,8 @@ class _AddMedicationNamePageState extends State<AddMedicationNamePage> {
           ),
         ));
       } else if (line.contains('No internet connection') ||
-                 line.contains('Connection Error')) {
+                 line.contains(connectionErrorEn) ||
+                 line.contains(connectionErrorLocal)) {
         spans.add(TextSpan(
           text: line,
           style: TextStyle(
@@ -903,7 +923,9 @@ class _AddMedicationNamePageState extends State<AddMedicationNamePage> {
             color: Colors.grey[900],
           ),
         ));
-      } else if (line.contains('Could not read the label')) {
+      } else if (line.contains(scanFailedEn) ||
+                 line.contains(scanFailedLocal) ||
+                 line.contains(AppLocalizations.of(context)!.translate('camera_error_scan_failed_desc'))) {
         spans.add(TextSpan(
           text: line,
           style: TextStyle(
@@ -914,21 +936,21 @@ class _AddMedicationNamePageState extends State<AddMedicationNamePage> {
       } else {
         spans.add(TextSpan(text: line));
       }
-      
+
       // Add newline if not last line
       if (i < lines.length - 1) {
         spans.add(TextSpan(text: '\n'));
       }
     }
-    
+
     return spans;
   }
 
   // ==================== EXISTING METHODS ====================
 
   Future<void> _navigateToAddForm(
-    MedicationDatabaseEntry? entry, 
-    String? customName, 
+    MedicationDatabaseEntry? entry,
+    String? customName,
     {List<Map<String, dynamic>>? ocrResults, String? suggestedCategory}
   ) async {
     Medication medication;
@@ -1024,20 +1046,21 @@ class _AddMedicationNamePageState extends State<AddMedicationNamePage> {
         shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(20)),
         title: Row(
           children: [
-            SizedBox(width: 10),
-            Text('Add Custom Medication', style: TextStyle(fontSize: 22, fontWeight: FontWeight.bold)),
+            const SizedBox(width: 10),
+            Text(AppLocalizations.of(context)!.translate('add_custom_med_title'), style: const TextStyle(fontSize: 22, fontWeight: FontWeight.bold)),
           ],
         ),
         content: Column(
           mainAxisSize: MainAxisSize.min,
           children: [
-            Text('Enter medication name:'),
-            SizedBox(height: 17),
+            Text(AppLocalizations.of(context)!.translate('enter_med_name'), style: const TextStyle(fontSize: 16)),
+            const SizedBox(height: 17),
             TextField(
               controller: controller,
               autofocus: true,
+              style: const TextStyle(fontSize: 16),
               decoration: InputDecoration(
-                hintText: 'e.g., My Custom Medicine',
+                hintText: AppLocalizations.of(context)!.translate('custom_med_hint'),
                 border: OutlineInputBorder(borderRadius: BorderRadius.circular(12)),
               ),
             ),
@@ -1046,7 +1069,7 @@ class _AddMedicationNamePageState extends State<AddMedicationNamePage> {
         actions: [
           TextButton(
             onPressed: () => Navigator.pop(context),
-            child: Text('Cancel'),
+            child: Text(AppLocalizations.of(context)!.translate('cancel'), style: const TextStyle(fontSize: 16)),
           ),
           ElevatedButton(
             onPressed: () {
@@ -1055,8 +1078,8 @@ class _AddMedicationNamePageState extends State<AddMedicationNamePage> {
                 _navigateToAddForm(null, controller.text.trim());
               }
             },
-            style: ElevatedButton.styleFrom(backgroundColor: Color(0xFF2E96B2)),
-            child: Text('Add', style: TextStyle(color: Colors.white, fontSize: 18)),
+            style: ElevatedButton.styleFrom(backgroundColor: const Color(0xFF2E96B2)),
+            child: Text(AppLocalizations.of(context)!.translate('add'), style: const TextStyle(color: Colors.white, fontSize: 18)),
           ),
         ],
       ),
@@ -1096,16 +1119,16 @@ class _AddMedicationNamePageState extends State<AddMedicationNamePage> {
       builder: (context) => AlertDialog(
         title: Row(
           children: [
-            Icon(Icons.warning_amber_rounded, color: Colors.orange),
-            SizedBox(width: 10),
-            Text("Medication Exists"),
+            Icon(Icons.warning_amber_rounded, color: Colors.orange, size: 24),
+            const SizedBox(width: 10),
+            Text(AppLocalizations.of(context)!.translate('medication_exists_title'), style: const TextStyle(fontSize: 20)),
           ],
         ),
-        content: Text("The medication '$name' is already in your list."),
+        content: Text(AppLocalizations.of(context)!.translate('medication_exists_msg').replaceFirst('{name}', name), style: const TextStyle(fontSize: 16)),
         actions: [
           TextButton(
             onPressed: () => Navigator.pop(context),
-            child: Text("OK"),
+            child: Text(AppLocalizations.of(context)!.translate('ok'), style: const TextStyle(fontSize: 16)),
           ),
         ],
       ),
@@ -1128,32 +1151,39 @@ class _AddMedicationNamePageState extends State<AddMedicationNamePage> {
                 crossAxisAlignment: CrossAxisAlignment.start,
                 mainAxisSize: MainAxisSize.min,
                 children: [
-                  Row(
+                  Stack(
+                    alignment: Alignment.center,
                     children: [
-                      Container(
-                        padding: const EdgeInsets.all(5),
-                        decoration: BoxDecoration(
-                          color: Colors.white,
-                          borderRadius: BorderRadius.circular(15),
-                          boxShadow: [BoxShadow(color: Colors.black.withOpacity(0.1), blurRadius: 4, offset: const Offset(0, 2))],
-                        ),
-                        child: IconButton(
-                          onPressed: () => Navigator.pop(context),
-                          icon: const Icon(Icons.arrow_back_ios_new, color: Color(0xFF2E96B2), size: 28),
+                      // Back Button (Aligned Left)
+                      Align(
+                        alignment: Alignment.centerLeft,
+                        child: Container(
+                          padding: const EdgeInsets.all(5),
+                          decoration: BoxDecoration(
+                            color: Colors.white,
+                            borderRadius: BorderRadius.circular(15),
+                            boxShadow: [BoxShadow(color: Colors.black.withOpacity(0.1), blurRadius: 4, offset: const Offset(0, 2))],
+                          ),
+                          child: IconButton(
+                            onPressed: () => Navigator.pop(context),
+                            icon: const Icon(Icons.arrow_back_ios_new, color: Color(0xFF2E96B2), size: 28),
+                          ),
                         ),
                       ),
-                      const SizedBox(width: 20),
-                      Flexible(
-                        child: const Text(
-                          "Add Medication",
-                          style: TextStyle(color: Colors.white, fontSize: 27, fontWeight: FontWeight.bold),
+                      // Title (Centered)
+                      Padding(
+                        padding: const EdgeInsets.symmetric(horizontal: 48.0), // Prevent overlap with back button
+                        child: Text(
+                          AppLocalizations.of(context)!.translate('add_medication_title'),
+                          style: const TextStyle(color: Colors.white, fontSize: 25, fontWeight: FontWeight.bold),
+                          textAlign: TextAlign.center,
                           overflow: TextOverflow.visible,
                         ),
                       ),
                     ],
                   ),
                   const SizedBox(height: 15),
-                  const Text("What med would you like to add?", style: TextStyle(color: Colors.white, fontSize: 22, fontWeight: FontWeight.w600)),
+                   Text(AppLocalizations.of(context)!.translate('what_med_to_add'), style: const TextStyle(color: Colors.white, fontSize: 22, fontWeight: FontWeight.w600)),
                   const SizedBox(height: 5),
                 ],
               ),
@@ -1184,14 +1214,14 @@ class _AddMedicationNamePageState extends State<AddMedicationNamePage> {
                         ),
                         child: Row(
                           children: [
-                            const Icon(Icons.search, color: Colors.grey),
+                             const Icon(Icons.search, color: Colors.grey, size: 27),
                             const SizedBox(width: 8),
                             Expanded(
                               child: TextField(
                                 controller: searchCtrl,
                                 style: const TextStyle(fontSize: 18),
-                                decoration: const InputDecoration(
-                                  hintText: "Search medication name...",
+                                decoration: InputDecoration(
+                                  hintText: AppLocalizations.of(context)!.translate('search_med_hint'),
                                   border: InputBorder.none,
                                 ),
                               ),
@@ -1202,17 +1232,17 @@ class _AddMedicationNamePageState extends State<AddMedicationNamePage> {
                                   searchCtrl.clear();
                                   _loadPopularMedications();
                                 },
-                                icon: const Icon(Icons.clear, color: Colors.grey),
+                                icon: const Icon(Icons.clear, color: Colors.grey, size: 24),
                               ),
                             IconButton(
                               onPressed: _isProcessingImage ? null : _handleCameraScan,
                               icon: _isProcessingImage
-                                  ? SizedBox(
+                                  ? const SizedBox(
                                       width: 20,
                                       height: 20,
                                       child: CircularProgressIndicator(strokeWidth: 2),
                                     )
-                                  : Icon(Icons.camera_alt, color: Color(0xFF2E96B2)),
+                                  : const Icon(Icons.camera_alt, color: Color(0xFF2E96B2), size: 24),
                             ),
                           ],
                         ),
@@ -1228,13 +1258,13 @@ class _AddMedicationNamePageState extends State<AddMedicationNamePage> {
                             mainAxisAlignment: MainAxisAlignment.center,
                             children: [
                               Icon(Icons.error_outline, size: 60, color: Colors.grey[400]),
-                              SizedBox(height: 16),
+                              const SizedBox(height: 16),
                               Text(errorMessage, style: TextStyle(color: Colors.grey[600], fontSize: 18)),
-                              SizedBox(height: 20),
+                              const SizedBox(height: 20),
                               ElevatedButton(
                                 onPressed: _showManualAddDialog,
-                                style: ElevatedButton.styleFrom(backgroundColor: Color(0xFF2E96B2)),
-                                child: Text('Add Manually', style: TextStyle(fontSize: 18)),
+                                style: ElevatedButton.styleFrom(backgroundColor: const Color(0xFF2E96B2)),
+                                 child: Text(AppLocalizations.of(context)!.translate('add_manually'), style: const TextStyle(fontSize: 18)),
                               ),
                             ],
                           ),
@@ -1306,23 +1336,23 @@ class _AddMedicationNamePageState extends State<AddMedicationNamePage> {
       ),
       title: RichText(
         text: TextSpan(
-          style: TextStyle(color: Colors.black, fontSize: 22),
+          style: const TextStyle(color: Colors.black, fontSize: 22),
           children: [
-            TextSpan(text: entry.name, style: TextStyle(fontWeight: FontWeight.bold)),
+            TextSpan(text: entry.name, style: const TextStyle(fontWeight: FontWeight.bold)),
             if (entry.genericName.isNotEmpty && entry.genericName.toLowerCase() != entry.name.toLowerCase())
               TextSpan(
                 text: ' (${entry.genericName})',
                 style: TextStyle(
                   fontWeight: FontWeight.w500,
                   color: Colors.grey[600],
-                  fontSize: 18,
+                   fontSize: 16,
                 ),
               ),
           ],
         ),
       ),
 
-      trailing: Icon(Icons.arrow_forward_ios, size: 16),
+      trailing: const Icon(Icons.arrow_forward_ios, size: 16),
       onTap: () => _navigateToAddForm(entry, null),
     );
   }
@@ -1339,22 +1369,22 @@ class _AddMedicationNamePageState extends State<AddMedicationNamePage> {
           borderRadius: BorderRadius.circular(10),
           border: Border.all(color: Colors.grey[200]!),
         ),
-        child: Icon(
+        child: const Icon(
           Icons.add_circle_outline,
           color: Color(0xFF2E96B2),
           size: 24,
         ),
       ),
       title: Text(
-        'Add "$query" manually',
-        style: TextStyle(
+        AppLocalizations.of(context)!.translate('add_manually_option').replaceFirst('{query}', query),
+        style: const TextStyle(
           fontWeight: FontWeight.w600,
-          fontSize: 20,
+          fontSize: 18,
           color: Color(0xFF2E96B2),
         ),
       ),
-      subtitle: Text('Click here if you can\'t find the right one', style: TextStyle(fontSize: 16)),
-      trailing: Icon(Icons.arrow_forward_ios, size: 14, color: Color(0xFF2E96B2)),
+      subtitle: Text(AppLocalizations.of(context)!.translate('manual_add_hint'), style: const TextStyle(fontSize: 14)),
+      trailing: const Icon(Icons.arrow_forward_ios, size: 14, color: Color(0xFF2E96B2)),
       onTap: _showManualAddDialog,
     );
   }
@@ -1381,29 +1411,29 @@ class _AddMedicationNamePageState extends State<AddMedicationNamePage> {
             ),
           ),
 
-          SizedBox(height: 24),
+          const SizedBox(height: 24),
 
           // Title Section
           Text(
-            'No Results Found',
+            AppLocalizations.of(context)!.translate('no_results_found'),
             textAlign: TextAlign.center,
             style: TextStyle(
-              fontSize: 24,
+              fontSize: 22,
               fontWeight: FontWeight.w700,
               color: Colors.grey[800],
             ),
           ),
 
-          SizedBox(height: 12),
+          const SizedBox(height: 12),
 
           // Description Section
           Padding(
             padding: const EdgeInsets.symmetric(horizontal: 20),
             child: Text(
-              '"${searchCtrl.text}" is not founded',
+              AppLocalizations.of(context)!.translate('med_not_found_format').replaceFirst('{searchQuery}', searchCtrl.text),
               textAlign: TextAlign.center,
               style: TextStyle(
-                fontSize: 18,
+                fontSize: 14,
                 height: 1.4,
                 color: Colors.grey[600],
               ),
@@ -1435,12 +1465,12 @@ class _AddMedicationNamePageState extends State<AddMedicationNamePage> {
                       mainAxisAlignment: MainAxisAlignment.center,
                       children: [
                         Icon(Icons.add, size: 20),
-                        SizedBox(width: 10),
+                        const SizedBox(width: 10),
                         Flexible(
                           child: Text(
-                            'Add "${searchCtrl.text}"',
-                            style: TextStyle(
-                              fontSize: 18,
+                            AppLocalizations.of(context)!.translate('add_custom_med_format').replaceFirst('{searchQuery}', searchCtrl.text),
+                            style: const TextStyle(
+                              fontSize: 16,
                               fontWeight: FontWeight.w600,
                             ),
                             overflow: TextOverflow.ellipsis,
@@ -1459,50 +1489,51 @@ class _AddMedicationNamePageState extends State<AddMedicationNamePage> {
               Container(
                 width: double.infinity,
                 margin: EdgeInsets.only(bottom: 12),
-                child: ElevatedButton.icon(
+                child: ElevatedButton(
                   onPressed: _isProcessingImage ? null : _handleCameraScan,
                   style: ElevatedButton.styleFrom(
                     backgroundColor: Colors.white,
-                    foregroundColor: Color(0xFF2E96B2),
+                    foregroundColor: const Color(0xFF2E96B2),
                     shape: RoundedRectangleBorder(
                       borderRadius: BorderRadius.circular(12),
-                      side: BorderSide(color: Color(0xFF2E96B2), width: 1.5),
+                      side: const BorderSide(color: Color(0xFF2E96B2), width: 1.5),
                     ),
-                    padding: EdgeInsets.symmetric(vertical: 16),
+                    padding: const EdgeInsets.symmetric(vertical: 16, horizontal: 16),
                     elevation: 0,
                   ),
-                  icon: Icon(
-                    _isProcessingImage ? Icons.camera_outlined : Icons.camera_alt,
-                    size: 22,
-                  ),
-                  label: _isProcessingImage
-                      ? Row(
+                  child: Row(
+                    mainAxisAlignment: MainAxisAlignment.center,
                     mainAxisSize: MainAxisSize.min,
                     children: [
-                      SizedBox(
-                        width: 16,
-                        height: 16,
-                        child: CircularProgressIndicator(
-                          strokeWidth: 2,
-                          color: Color(0xFF2E96B2),
+                      if (_isProcessingImage)
+                        const SizedBox(
+                          width: 20,
+                          height: 20,
+                          child: CircularProgressIndicator(
+                            strokeWidth: 2,
+                            color: Color(0xFF2E96B2),
+                          ),
+                        )
+                      else
+                        const Icon(
+                          Icons.camera_alt,
+                          size: 22,
                         ),
-                      ),
-                      SizedBox(width: 10),
-                      Text(
-                        'Processing...',
-                        style: TextStyle(
-                          fontSize: 18,
-                          fontWeight: FontWeight.w600,
+                      const SizedBox(width: 10),
+                      Flexible(
+                        child: Text(
+                          _isProcessingImage
+                              ? AppLocalizations.of(context)!.translate('processing')
+                              : AppLocalizations.of(context)!.translate('scan_medication'),
+                          style: const TextStyle(
+                            fontSize: 16,
+                            fontWeight: FontWeight.w600,
+                          ),
+                          overflow: TextOverflow.ellipsis,
+                          maxLines: 1,
                         ),
                       ),
                     ],
-                  )
-                      : Text(
-                    'Scan Medication',
-                    style: TextStyle(
-                      fontSize: 18,
-                      fontWeight: FontWeight.w600,
-                    ),
                   ),
                 ),
               ),

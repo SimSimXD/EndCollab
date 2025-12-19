@@ -4,6 +4,7 @@ import 'package:cloud_firestore/cloud_firestore.dart';
 import '../../../services/firebase_service.dart';
 import '../database/food_database.dart';
 import '../ReminderModule/notificationEntry.dart';
+import '../../services/app_localizations.dart';
 
 // Export this class to be used by HomePage
 class NutritionMealPage extends StatefulWidget {
@@ -43,9 +44,11 @@ class _NutritionMealPageState extends State<NutritionMealPage> {
         .doc(user.uid)
         .get();
 
-    setState(() {
-      userName = doc.data()?["userName"] ?? "User";
-    });
+    if (mounted) {
+      setState(() {
+        userName = doc.data()?["userName"] ?? "User";
+      });
+    }
   }
 
   // ---------------- MODERN HEADER ----------------
@@ -114,7 +117,7 @@ class _NutritionMealPageState extends State<NutritionMealPage> {
 
       final snapshot = await mealsCollection.get();
 
-      if (snapshot.docs.isNotEmpty) {
+      if (snapshot.docs.isNotEmpty && mounted) {
         setState(() {
           // Reset meal logs
           mealLogs = {
@@ -359,7 +362,7 @@ class _NutritionMealPageState extends State<NutritionMealPage> {
                     child: _buildStatCard(
                       icon: Icons.today_rounded,
                       count: todayMeals.toString(),
-                      label: "Today's Meals",
+                      label: AppLocalizations.of(context)!.translate('todays_meals'),
                       color: Colors.white,
                     ),
                   ),
@@ -368,7 +371,7 @@ class _NutritionMealPageState extends State<NutritionMealPage> {
                     child: _buildStatCard(
                       icon: Icons.history_rounded,
                       count: totalMeals.toString(),
-                      label: "Total Logged",
+                      label: AppLocalizations.of(context)!.translate('total_logged'),
                       color: Colors.white,
                     ),
                   ),
@@ -383,7 +386,7 @@ class _NutritionMealPageState extends State<NutritionMealPage> {
                 mainAxisAlignment: MainAxisAlignment.spaceBetween,
                 children: [
                   Text(
-                    "Track Your Meals",
+                    AppLocalizations.of(context)!.translate('track_meals'),
                     style: TextStyle(
                       fontSize: 20, // Smaller font
                       fontWeight: FontWeight.bold,
@@ -397,7 +400,7 @@ class _NutritionMealPageState extends State<NutritionMealPage> {
                       borderRadius: BorderRadius.circular(12),
                     ),
                     child: Text(
-                      "4 Categories",
+                      AppLocalizations.of(context)!.translate('categories').replaceFirst('4 ', '4 '), // Maintaining '4 ' for design match or assuming translation includes number place
                       style: TextStyle(
                         color: Color(0xFF2E96B2),
                         fontSize: 14, // Smaller font
@@ -419,7 +422,7 @@ class _NutritionMealPageState extends State<NutritionMealPage> {
                   mainAxisSpacing: 12, // Reduced spacing
                   children: [
                     _buildMealCard(
-                      mealType: "Breakfast",
+                      mealType: AppLocalizations.of(context)!.translate('breakfast'),
                       iconPath: "assets/icons/breakfast.png",
                       color: Color(0xFFFF6B6B),
                       gradient: LinearGradient(
@@ -429,7 +432,7 @@ class _NutritionMealPageState extends State<NutritionMealPage> {
                       ),
                     ),
                     _buildMealCard(
-                      mealType: "Lunch",
+                      mealType: AppLocalizations.of(context)!.translate('lunch'),
                       iconPath: "assets/icons/lunch.png",
                       color: Color(0xFF4EAFA4),
                       gradient: LinearGradient(
@@ -439,7 +442,7 @@ class _NutritionMealPageState extends State<NutritionMealPage> {
                       ),
                     ),
                     _buildMealCard(
-                      mealType: "Dinner",
+                      mealType: AppLocalizations.of(context)!.translate('dinner'),
                       iconPath: "assets/icons/dinner.png",
                       color: Color(0xFFFF6B9D),
                       gradient: LinearGradient(
@@ -449,7 +452,7 @@ class _NutritionMealPageState extends State<NutritionMealPage> {
                       ),
                     ),
                     _buildMealCard(
-                      mealType: "Snacks",
+                      mealType: AppLocalizations.of(context)!.translate('snacks'),
                       iconPath: "assets/icons/snacks.png",
                       color: Color(0xFF5AC8FF),
                       gradient: LinearGradient(
@@ -740,7 +743,9 @@ class _NutritionMealPageState extends State<NutritionMealPage> {
                             ),
                             SizedBox(width: 10), // Reduced spacing
                             Text(
-                              existingMeal == null ? "Add $mealType" : "Edit $mealType",
+                              existingMeal == null 
+                                ? "${AppLocalizations.of(context)!.translate('add')} $mealType" 
+                                : "${AppLocalizations.of(context)!.translate('edit')} $mealType",
                               style: const TextStyle(
                                 fontSize: 18, // Smaller font
                                 fontWeight: FontWeight.bold,
@@ -759,8 +764,8 @@ class _NutritionMealPageState extends State<NutritionMealPage> {
                                 TextFormField(
                                   controller: foodController,
                                   decoration: InputDecoration(
-                                    labelText: "Food Name *",
-                                    hintText: "Type food name...",
+                                    labelText: "${AppLocalizations.of(context)!.translate('food_name')} *",
+                                    hintText: AppLocalizations.of(context)!.translate('type_food_name'),
                                     border: OutlineInputBorder(
                                       borderRadius: BorderRadius.circular(12), // Smaller radius
                                       borderSide: BorderSide(color: Colors.grey[300]!),
@@ -778,7 +783,7 @@ class _NutritionMealPageState extends State<NutritionMealPage> {
                                   style: TextStyle(fontSize: 14), // Smaller font
                                   validator: (value) {
                                     if (value == null || value.trim().isEmpty) {
-                                      return 'Please enter a food name';
+                                      return AppLocalizations.of(context)!.translate('enter_food_name');
                                     }
                                     return null;
                                   },

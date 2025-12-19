@@ -4,6 +4,7 @@ import 'package:flutter/material.dart';
 import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:firebase_auth/firebase_auth.dart';
 import 'package:image_picker/image_picker.dart';
+import 'package:care_companion/services/app_localizations.dart';
 import 'medicationModel.dart';
 
 class MedicationDetailPage extends StatefulWidget {
@@ -321,8 +322,8 @@ class _MedicationDetailPageState extends State<MedicationDetailPage> {
         SnackBar(
           content: Text(
             _medication.suspended
-                ? "${_medication.name} has been suspended"
-                : "${_medication.name} has been recovered",
+                ? "${_medication.name} ${AppLocalizations.of(context)!.translate('medication_suspended_msg')}"
+                : "${_medication.name} ${AppLocalizations.of(context)!.translate('medication_recovered_msg')}",
           ),
           backgroundColor: _medication.suspended ? Colors.orange : Colors.green,
           duration: const Duration(seconds: 3),
@@ -370,8 +371,8 @@ class _MedicationDetailPageState extends State<MedicationDetailPage> {
   void _toggleEditMode() {
     if (_medication.suspended) {
       ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(
-          content: Text("Cannot edit while medication is suspended"),
+        SnackBar(
+          content: Text(AppLocalizations.of(context)!.translate('cannot_edit_suspended')),
           backgroundColor: Colors.orange,
         ),
       );
@@ -394,7 +395,7 @@ class _MedicationDetailPageState extends State<MedicationDetailPage> {
     });
     ScaffoldMessenger.of(context).showSnackBar(
       SnackBar(
-        content: Text("${_medication.name} updated successfully"),
+        content: Text("${_medication.name} ${AppLocalizations.of(context)!.translate('medication_updated_success')}"),
         backgroundColor: Colors.green,
       ),
     );
@@ -434,7 +435,7 @@ class _MedicationDetailPageState extends State<MedicationDetailPage> {
 
   // Simplified: Just retrieve and format dates directly
   String _formatDuration(Map<String, dynamic> duration) {
-    if (duration.isEmpty) return "Not set";
+    if (duration.isEmpty) return AppLocalizations.of(context)!.translate('not_set_date');
 
     final String type = duration['type']?.toString() ?? '';
     final dynamic value = duration['value'];
@@ -494,10 +495,10 @@ class _MedicationDetailPageState extends State<MedicationDetailPage> {
     if (startDate != null && endDate != null) {
       return "${_formatDate(startDate)} - ${_formatDate(endDate)}";
     } else if (startDate != null) {
-      return "From ${_formatDate(startDate)}";
+      return "${AppLocalizations.of(context)!.translate('from_date')} ${_formatDate(startDate)}";
     }
 
-    return "Not set";
+    return AppLocalizations.of(context)!.translate('not_set_date');
   }
 
   // Helper to normalize frequency
@@ -639,7 +640,7 @@ class _MedicationDetailPageState extends State<MedicationDetailPage> {
       }
     } catch (e) {
       print("Error picking image: $e");
-      _showErrorSnackbar("Failed to pick image: ${e.toString()}");
+      _showErrorSnackbar("${AppLocalizations.of(context)!.translate('failed_pick_image')}: ${e.toString()}");
     }
   }
 
@@ -667,7 +668,7 @@ class _MedicationDetailPageState extends State<MedicationDetailPage> {
       }
     } catch (e) {
       print("Error taking photo: $e");
-      _showErrorSnackbar("Failed to take photo: ${e.toString()}");
+      _showErrorSnackbar("${AppLocalizations.of(context)!.translate('failed_take_photo')}: ${e.toString()}");
     }
   }
 
@@ -679,12 +680,12 @@ class _MedicationDetailPageState extends State<MedicationDetailPage> {
 
       // Show loading indicator
       ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(
+        SnackBar(
           content: Row(
             children: [
               CircularProgressIndicator(color: Colors.white),
               SizedBox(width: 16),
-              Text("Uploading image..."),
+              Text(AppLocalizations.of(context)!.translate('uploading_image')),
             ],
           ),
         ),
@@ -731,7 +732,7 @@ class _MedicationDetailPageState extends State<MedicationDetailPage> {
     } catch (e) {
       print("Error uploading image: $e");
       ScaffoldMessenger.of(context).hideCurrentSnackBar();
-      _showErrorSnackbar("Failed to upload image: ${e.toString()}");
+      _showErrorSnackbar("${AppLocalizations.of(context)!.translate('failed_upload_image')}: ${e.toString()}");
 
       // Reset temporary image on error
       setState(() {
@@ -755,11 +756,11 @@ class _MedicationDetailPageState extends State<MedicationDetailPage> {
 
       if (!_isEditing) {
         await _updateMedicationInFirebase();
-        _showSuccessSnackbar("Image removed");
+        _showSuccessSnackbar(AppLocalizations.of(context)!.translate('image_removed'));
       }
     } catch (e) {
       print("Error removing image: $e");
-      _showErrorSnackbar("Failed to remove image: ${e.toString()}");
+      _showErrorSnackbar("${AppLocalizations.of(context)!.translate('failed_remove_image')}: ${e.toString()}");
     }
   }
 
@@ -776,11 +777,11 @@ class _MedicationDetailPageState extends State<MedicationDetailPage> {
 
       if (!_isEditing) {
         await _updateMedicationInFirebase();
-        _showSuccessSnackbar("Image restored");
+        _showSuccessSnackbar(AppLocalizations.of(context)!.translate('image_restored'));
       }
     } catch (e) {
       print("Error restoring image: $e");
-      _showErrorSnackbar("Failed to restore image: ${e.toString()}");
+      _showErrorSnackbar("${AppLocalizations.of(context)!.translate('failed_restore_image')}: ${e.toString()}");
     }
   }
 
@@ -790,7 +791,7 @@ class _MedicationDetailPageState extends State<MedicationDetailPage> {
       context: context,
       builder: (context) => AlertDialog(
         shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(20)),
-        title: const Text("Upload this image?"),
+        title: Text(AppLocalizations.of(context)!.translate('upload_image_title')),
         content: Column(
           mainAxisSize: MainAxisSize.min,
           children: [
@@ -806,8 +807,8 @@ class _MedicationDetailPageState extends State<MedicationDetailPage> {
               ),
             ),
             const SizedBox(height: 16),
-            const Text(
-              "This will replace the current image/icon.",
+            Text(
+              AppLocalizations.of(context)!.translate('upload_image_desc'),
               textAlign: TextAlign.center,
               style: TextStyle(color: Colors.grey),
             ),
@@ -821,7 +822,7 @@ class _MedicationDetailPageState extends State<MedicationDetailPage> {
                 _tempImagePath = null; // Clear temp image if canceled
               });
             },
-            child: const Text("Cancel"),
+            child: Text(AppLocalizations.of(context)!.translate('cancel')),
           ),
           ElevatedButton(
             onPressed: () {
@@ -832,7 +833,7 @@ class _MedicationDetailPageState extends State<MedicationDetailPage> {
               backgroundColor: const Color(0xFF2E96B2),
               foregroundColor: Colors.white,
             ),
-            child: const Text("Upload"),
+            child: Text(AppLocalizations.of(context)!.translate('upload')),
           ),
         ],
       ),
@@ -845,13 +846,13 @@ class _MedicationDetailPageState extends State<MedicationDetailPage> {
       context: context,
       builder: (context) => AlertDialog(
         shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(20)),
-        title: const Text("Select Image Source"),
+        title: Text(AppLocalizations.of(context)!.translate('select_image_source')),
         content: Column(
           mainAxisSize: MainAxisSize.min,
           children: [
             ListTile(
               leading: const Icon(Icons.photo_library, color: Color(0xFF2E96B2)),
-              title: const Text("Gallery"),
+              title: Text(AppLocalizations.of(context)!.translate('gallery')),
               onTap: () {
                 Navigator.pop(context);
                 _pickImageFromGallery();
@@ -859,7 +860,7 @@ class _MedicationDetailPageState extends State<MedicationDetailPage> {
             ),
             ListTile(
               leading: const Icon(Icons.camera_alt, color: Color(0xFF2E96B2)),
-              title: const Text("Camera"),
+              title: Text(AppLocalizations.of(context)!.translate('camera')),
               onTap: () {
                 Navigator.pop(context);
                 _takePhotoWithCamera();
@@ -870,7 +871,7 @@ class _MedicationDetailPageState extends State<MedicationDetailPage> {
         actions: [
           TextButton(
             onPressed: () => Navigator.pop(context),
-            child: const Text("Cancel"),
+            child: Text(AppLocalizations.of(context)!.translate('cancel')),
           ),
         ],
       ),
@@ -883,14 +884,14 @@ class _MedicationDetailPageState extends State<MedicationDetailPage> {
       context: context,
       builder: (context) => AlertDialog(
         shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(20)),
-        title: const Text("Edit Image/Icon", style: TextStyle(fontWeight: FontWeight.bold)),
+        title: Text(AppLocalizations.of(context)!.translate('edit_image_icon'), style: TextStyle(fontWeight: FontWeight.bold)),
         content: Column(
           mainAxisSize: MainAxisSize.min,
           children: [
             ListTile(
               leading: const Icon(Icons.photo_library, color: Color(0xFF2E96B2)),
-              title: const Text("Change Image"),
-              subtitle: const Text("Choose from gallery or camera"),
+              title: Text(AppLocalizations.of(context)!.translate('change_image')),
+              subtitle: Text(AppLocalizations.of(context)!.translate('change_image_subtitle')),
               onTap: () {
                 Navigator.pop(context);
                 _showImageSourceDialog(context);
@@ -898,8 +899,8 @@ class _MedicationDetailPageState extends State<MedicationDetailPage> {
             ),
             ListTile(
               leading: const Icon(Icons.emoji_objects, color: Color(0xFF2E96B2)),
-              title: const Text("Change Icon"),
-              subtitle: const Text("Select from available icons"),
+              title: Text(AppLocalizations.of(context)!.translate('change_icon')),
+              subtitle: Text(AppLocalizations.of(context)!.translate('change_icon_subtitle')),
               onTap: () {
                 Navigator.pop(context);
                 _showIconSelectionDialog(context);
@@ -907,8 +908,8 @@ class _MedicationDetailPageState extends State<MedicationDetailPage> {
             ),
             ListTile(
               leading: const Icon(Icons.color_lens, color: Color(0xFF2E96B2)),
-              title: const Text("Change Color"),
-              subtitle: const Text("Choose icon color"),
+              title: Text(AppLocalizations.of(context)!.translate('change_color')),
+              subtitle: Text(AppLocalizations.of(context)!.translate('change_color_subtitle')),
               onTap: () {
                 Navigator.pop(context);
                 _showColorSelectionDialog(context);
@@ -917,8 +918,8 @@ class _MedicationDetailPageState extends State<MedicationDetailPage> {
             if (_medication.imagePath.isNotEmpty || _tempImagePath != null)
               ListTile(
                 leading: const Icon(Icons.delete, color: Colors.red),
-                title: const Text("Remove Image", style: TextStyle(color: Colors.red)),
-                subtitle: const Text("Use icon instead (image remains in storage)"),
+                title: Text(AppLocalizations.of(context)!.translate('remove_image'), style: TextStyle(color: Colors.red)),
+                subtitle: Text(AppLocalizations.of(context)!.translate('remove_image_subtitle')),
                 onTap: () {
                   Navigator.pop(context);
                   _markImageForRemoval();
@@ -927,8 +928,8 @@ class _MedicationDetailPageState extends State<MedicationDetailPage> {
             if (_medication.previousImagePath != null && _medication.previousImagePath!.isNotEmpty && _medication.previousImagePath != _medication.imagePath)
               ListTile(
                 leading: const Icon(Icons.restore, color: Color(0xFF2E96B2)),
-                title: const Text("Use Previous Image"),
-                subtitle: const Text("Restore the last removed image"),
+                title: Text(AppLocalizations.of(context)!.translate('use_previous_image')),
+                subtitle: Text(AppLocalizations.of(context)!.translate('use_previous_image_subtitle')),
                 onTap: () {
                   Navigator.pop(context);
                   _restorePreviousImage();
@@ -939,7 +940,7 @@ class _MedicationDetailPageState extends State<MedicationDetailPage> {
         actions: [
           TextButton(
             onPressed: () => Navigator.pop(context),
-            child: const Text("Cancel"),
+            child: Text(AppLocalizations.of(context)!.translate('cancel')),
           ),
         ],
       ),
@@ -1069,12 +1070,12 @@ class _MedicationDetailPageState extends State<MedicationDetailPage> {
                       Column(
                         crossAxisAlignment: CrossAxisAlignment.center,
                         children: [
-                          _buildEditableField(
+                            _buildEditableField(
                             value: _medication.name,
                             onChanged: (value) =>
                                 setState(() => _medication.name = value),
                             isEditing: _isEditing && !isSuspended,
-                            hintText: "Medication Name",
+                            hintText: AppLocalizations.of(context)!.translate('medication_name'),
                             style: TextStyle(
                               fontSize: 28,
                               fontWeight: FontWeight.w700,
@@ -1101,7 +1102,7 @@ class _MedicationDetailPageState extends State<MedicationDetailPage> {
                                       color: Colors.orange[700]),
                                   const SizedBox(width: 6),
                                   Text(
-                                    "SUSPENDED",
+                                    AppLocalizations.of(context)!.translate('suspended_caps'),
                                     style: TextStyle(
                                       color: Colors.orange[700],
                                       fontSize: 12,
@@ -1129,7 +1130,7 @@ class _MedicationDetailPageState extends State<MedicationDetailPage> {
                         children: [
                           Expanded(
                             child: _buildEditableInfoCard(
-                              title: "Dosage",
+                              title: AppLocalizations.of(context)!.translate('dosage'),
                               value:
                               "${_medication.dosageQuantity == _medication.dosageQuantity.toInt() ? _medication.dosageQuantity.toInt() : _medication.dosageQuantity} ${_medication.dosageUnit}",
                               icon: Icons.water_drop_outlined,
@@ -1142,7 +1143,7 @@ class _MedicationDetailPageState extends State<MedicationDetailPage> {
                           const SizedBox(width: 16),
                           Expanded(
                             child: _buildEditableInfoCard(
-                              title: "Stock",
+                              title: AppLocalizations.of(context)!.translate('stock'),
                               value: _medication.stock.toString(),
                               icon: Icons.inventory_2_outlined,
                               accentColor: isSuspended ? Colors.grey[600]! : const Color(0xFF8B5CF6),
@@ -1174,10 +1175,10 @@ class _MedicationDetailPageState extends State<MedicationDetailPage> {
                                                 const Icon(Icons.add_shopping_cart_rounded, size: 14),
                                                 if (showFullLabel) ...[
                                                   const SizedBox(width: 4),
-                                                  const Text("Update Stock", style: TextStyle(fontSize: 11, fontWeight: FontWeight.w600)),
+                                                  Text(AppLocalizations.of(context)!.translate('update_stock'), style: TextStyle(fontSize: 11, fontWeight: FontWeight.w600)),
                                                 ] else ...[
                                                   const SizedBox(width: 4),
-                                                  const Text("Update", style: TextStyle(fontSize: 11, fontWeight: FontWeight.w600)),
+                                                  Text(AppLocalizations.of(context)!.translate('update'), style: TextStyle(fontSize: 11, fontWeight: FontWeight.w600)),
                                                 ],
                                               ],
                                             ),
@@ -1197,7 +1198,7 @@ class _MedicationDetailPageState extends State<MedicationDetailPage> {
                         children: [
                           Expanded(
                             child: _buildEditableInfoCard(
-                              title: "Frequency",
+                              title: AppLocalizations.of(context)!.translate('frequency'),
                               value: _medication.frequency,
                               icon: Icons.access_time_rounded,
                               accentColor: isSuspended ? Colors.grey[600]! : const Color(0xFF10B981),
@@ -1209,7 +1210,7 @@ class _MedicationDetailPageState extends State<MedicationDetailPage> {
                           const SizedBox(width: 16),
                           Expanded(
                             child: _buildEditableInfoCard(
-                              title: "Refill At",
+                              title: AppLocalizations.of(context)!.translate('refill_at'),
                               value: _medication.refillThreshold.toString(),
                               icon: Icons.refresh_rounded,
                               accentColor: isSuspended ? Colors.grey[600]! : const Color(0xFFEC4899),
@@ -1231,8 +1232,8 @@ class _MedicationDetailPageState extends State<MedicationDetailPage> {
                             if (_medication.mealTiming != null && _medication.mealTiming!.isNotEmpty || _isEditing)
                               Expanded(
                                 child: _buildEditableInfoCard(
-                                  title: "Meal Timing",
-                                  value: _medication.mealTiming ?? "Not set",
+                                  title: AppLocalizations.of(context)!.translate('meal_timing'),
+                                  value: _medication.mealTiming ?? AppLocalizations.of(context)!.translate('not_set'),
                                   icon: Icons.restaurant_rounded,
                                   accentColor: isSuspended ? Colors.grey[600]! : const Color(0xFF8B5CF6),
                                   onTap: _isEditing && !isSuspended ? () => _showMealTimingEditDialog(context) : null,
@@ -1243,7 +1244,7 @@ class _MedicationDetailPageState extends State<MedicationDetailPage> {
                             if (_medication.duration != null && _medication.duration!.isNotEmpty || _isEditing)
                               Expanded(
                                 child: _buildEditableInfoCard(
-                                  title: "Duration",
+                                  title: AppLocalizations.of(context)!.translate('duration'),
                                   value: _formatDuration(_medication.duration ?? {}),
                                   icon: Icons.calendar_today_rounded,
                                   accentColor: isSuspended ? Colors.grey[600]! : const Color(0xFFF59E0B),
@@ -1275,7 +1276,7 @@ class _MedicationDetailPageState extends State<MedicationDetailPage> {
                             ),
                             const SizedBox(width: 12),
                             Text(
-                              "Description",
+                              AppLocalizations.of(context)!.translate('description_section'),
                               style: TextStyle(
                                 fontSize: 22,
                                 fontWeight: FontWeight.w700,
@@ -1315,7 +1316,7 @@ class _MedicationDetailPageState extends State<MedicationDetailPage> {
                             onChanged: (value) => setState(() => _medication.description = value),
                             maxLines: 4,
                             decoration: const InputDecoration(
-                              hintText: "Enter medication description...",
+                              hintText: "Enter medication description...", // Keeping english for now or add localized string for hint
                               border: InputBorder.none,
                             ),
                             style: TextStyle(
@@ -1325,7 +1326,7 @@ class _MedicationDetailPageState extends State<MedicationDetailPage> {
                             ),
                           )
                               : Text(
-                            _medication.description ?? "No description",
+                            _medication.description ?? AppLocalizations.of(context)!.translate('no_description'),
                             style: TextStyle(
                               fontSize: 16,
                               color: isSuspended ? Colors.grey[600]! : Colors.grey[700],
@@ -1349,7 +1350,7 @@ class _MedicationDetailPageState extends State<MedicationDetailPage> {
                           ),
                           const SizedBox(width: 12),
                           Text(
-                            "Intake History",
+                            AppLocalizations.of(context)!.translate('intake_history'),
                             style: TextStyle(
                               fontSize: 22,
                               fontWeight: FontWeight.w700,
@@ -1407,7 +1408,7 @@ class _MedicationDetailPageState extends State<MedicationDetailPage> {
                             ),
                             const SizedBox(width: 12),
                             Text(
-                              "Inventory History",
+                              AppLocalizations.of(context)!.translate('inventory_history'),
                               style: TextStyle(
                                 fontSize: 22,
                                 fontWeight: FontWeight.w700,
@@ -1470,8 +1471,8 @@ class _MedicationDetailPageState extends State<MedicationDetailPage> {
                                         ),
                                         label: Text(
                                           _showAllInventoryHistory 
-                                              ? "Show Less" 
-                                              : "View all ${history.length} updates",
+                                              ? AppLocalizations.of(context)!.translate('show_less')
+                                              : "${AppLocalizations.of(context)!.translate('view_all_updates')} (${history.length})",
                                           style: const TextStyle(
                                             color: Color(0xFF2E96B2),
                                             fontWeight: FontWeight.w600,
@@ -1501,7 +1502,7 @@ class _MedicationDetailPageState extends State<MedicationDetailPage> {
                             ),
                             const SizedBox(width: 12),
                             Text(
-                              "Status History",
+                              AppLocalizations.of(context)!.translate('status_history'),
                               style: TextStyle(
                                 fontSize: 22,
                                 fontWeight: FontWeight.w700,
@@ -1563,8 +1564,8 @@ class _MedicationDetailPageState extends State<MedicationDetailPage> {
                                         ),
                                         label: Text(
                                           _showAllHistory 
-                                              ? "Show Less" 
-                                              : "View all ${history.length} updates",
+                                              ? AppLocalizations.of(context)!.translate('show_less')
+                                              : "${AppLocalizations.of(context)!.translate('view_all_updates')} (${history.length})",
                                           style: const TextStyle(
                                             color: Color(0xFF2E96B2),
                                             fontWeight: FontWeight.w600,
@@ -1602,7 +1603,7 @@ class _MedicationDetailPageState extends State<MedicationDetailPage> {
                             ),
                           ),
                           child: Text(
-                            isSuspended ? "Recover" : "Suspend",
+                            isSuspended ? AppLocalizations.of(context)!.translate('recover') : AppLocalizations.of(context)!.translate('suspend'),
                             style: const TextStyle(
                               fontSize: 18,
                               fontWeight: FontWeight.w600,
@@ -1708,8 +1709,9 @@ class _MedicationDetailPageState extends State<MedicationDetailPage> {
               children: [
                 Icon(Icons.category_rounded, color: const Color(0xFF2E96B2)),
                 const SizedBox(width: 12),
-                const Text(
-                  "Select Categories",
+                const SizedBox(width: 12),
+                Text(
+                  AppLocalizations.of(context)!.translate('select_categories'),
                   style: TextStyle(fontWeight: FontWeight.bold),
                 ),
               ],
@@ -1725,8 +1727,8 @@ class _MedicationDetailPageState extends State<MedicationDetailPage> {
                       Expanded(
                         child: TextField(
                           controller: customCategoryController,
-                          decoration: const InputDecoration(
-                            labelText: "Add custom category",
+                          decoration: InputDecoration(
+                            labelText: AppLocalizations.of(context)!.translate('add_custom_category'),
                             border: OutlineInputBorder(),
                             contentPadding: EdgeInsets.symmetric(horizontal: 12, vertical: 8),
                           ),
@@ -1777,7 +1779,7 @@ class _MedicationDetailPageState extends State<MedicationDetailPage> {
 
                   // Categories list
                   Text(
-                    "Available Categories:",
+                    AppLocalizations.of(context)!.translate('select_categories'), // Reusing select categories or maybe add "Available Categories" key if needed, but "Select Categories" is fine contextually
                     style: TextStyle(
                       fontWeight: FontWeight.w600,
                       color: Colors.grey[700],
@@ -1846,10 +1848,11 @@ class _MedicationDetailPageState extends State<MedicationDetailPage> {
                   backgroundColor: const Color(0xFF2E96B2),
                   foregroundColor: Colors.white,
                 ),
-                child: const Text("Save Categories"),
+                child: Text(AppLocalizations.of(context)!.translate('save_categories')),
               ),
             ],
           );
+
         },
       ),
     );
@@ -1866,14 +1869,15 @@ class _MedicationDetailPageState extends State<MedicationDetailPage> {
           children: [
             Icon(Icons.medication_rounded, color: const Color(0xFF2E96B2)),
             const SizedBox(width: 12),
-            const Text("Edit Medication Name", style: TextStyle(fontWeight: FontWeight.bold)),
+
+            Text(AppLocalizations.of(context)!.translate('edit_name'), style: TextStyle(fontWeight: FontWeight.bold)),
           ],
         ),
         content: TextField(
           controller: nameController,
           autofocus: true,
-          decoration: const InputDecoration(
-            labelText: "Medication Name",
+          decoration: InputDecoration(
+            labelText: AppLocalizations.of(context)!.translate('medication_name'),
             border: OutlineInputBorder(),
             contentPadding: EdgeInsets.symmetric(horizontal: 12, vertical: 8),
           ),
@@ -1915,7 +1919,7 @@ class _MedicationDetailPageState extends State<MedicationDetailPage> {
                 borderRadius: BorderRadius.circular(12),
               ),
             ),
-            child: const Text("Save Name"),
+            child: Text(AppLocalizations.of(context)!.translate('save_name')),
           ),
         ],
       ),
@@ -2005,7 +2009,7 @@ class _MedicationDetailPageState extends State<MedicationDetailPage> {
               children: [
                 Icon(Icons.water_drop_outlined, color: const Color(0xFF2E96B2)),
                 const SizedBox(width: 12),
-                const Text("Edit Dosage", style: TextStyle(fontWeight: FontWeight.bold)),
+                Text(AppLocalizations.of(context)!.translate('edit_dosage'), style: TextStyle(fontWeight: FontWeight.bold)),
               ],
             ),
             content: Column(
@@ -2023,7 +2027,7 @@ class _MedicationDetailPageState extends State<MedicationDetailPage> {
                       ? TextInputType.number
                       : TextInputType.numberWithOptions(decimal: true),
                   decoration: InputDecoration(
-                    labelText: "Dosage Quantity *",
+                    labelText: "${AppLocalizations.of(context)!.translate('dosage_quantity')} *",
                     errorText: dosageQuantityError,
                     hintText: currentUnit.toLowerCase().contains('tablet') ||
                         currentUnit.toLowerCase().contains('capsule') ||
@@ -2168,7 +2172,7 @@ class _MedicationDetailPageState extends State<MedicationDetailPage> {
               children: [
                 Icon(Icons.access_time_rounded, color: const Color(0xFF2E96B2)),
                 const SizedBox(width: 12),
-                const Text("Edit Frequency", style: TextStyle(fontWeight: FontWeight.bold)),
+                Text(AppLocalizations.of(context)!.translate('edit_frequency'), style: TextStyle(fontWeight: FontWeight.bold)),
               ],
             ),
             content: Container(
@@ -2263,8 +2267,8 @@ class _MedicationDetailPageState extends State<MedicationDetailPage> {
               children: [
                 Icon(Icons.restaurant_rounded, color: const Color(0xFF2E96B2)),
                 const SizedBox(width: 12),
-                const Text(
-                  "Edit Meal Timing",
+                Text(
+                  AppLocalizations.of(context)!.translate('edit_meal_timing'),
                   style: TextStyle(fontWeight: FontWeight.bold),
                 ),
               ],
@@ -2370,7 +2374,8 @@ class _MedicationDetailPageState extends State<MedicationDetailPage> {
                   ),
                 ),
                 const SizedBox(width: 12),
-                const Text("Refill Threshold", style: TextStyle(fontSize: 20, fontWeight: FontWeight.bold)),
+                const SizedBox(width: 12),
+                Text(AppLocalizations.of(context)!.translate('refill_threshold'), style: TextStyle(fontSize: 20, fontWeight: FontWeight.bold)),
               ],
             ),
             content: Column(
@@ -2378,7 +2383,7 @@ class _MedicationDetailPageState extends State<MedicationDetailPage> {
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
                 Text(
-                  "Alert me when stock falls to or below:",
+                  AppLocalizations.of(context)!.translate('alert_stock'),
                   style: TextStyle(color: Colors.grey[600], fontSize: 13),
                 ),
                 const SizedBox(height: 12),
@@ -2480,8 +2485,8 @@ class _MedicationDetailPageState extends State<MedicationDetailPage> {
               children: [
                 Icon(Icons.calendar_today_rounded, color: const Color(0xFF2E96B2)),
                 const SizedBox(width: 12),
-                const Text(
-                  "Edit Duration",
+                Text(
+                  AppLocalizations.of(context)!.translate('edit_duration'),
                   style: TextStyle(fontWeight: FontWeight.bold),
                 ),
               ],
@@ -2814,13 +2819,13 @@ class _MedicationDetailPageState extends State<MedicationDetailPage> {
       context: context,
       builder: (context) => AlertDialog(
         shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(20)),
-        title: const Row(
+        title: Row(
           children: [
             Icon(Icons.description, color: Color(0xFF2E96B2)),
             SizedBox(width: 12),
             Expanded(
               child: Text(
-                "Edit Description",
+                AppLocalizations.of(context)!.translate('edit_description'),
                 style: TextStyle(fontWeight: FontWeight.bold),
               ),
             ),
@@ -2895,11 +2900,9 @@ class _MedicationDetailPageState extends State<MedicationDetailPage> {
                   ),
                 ),
                 const SizedBox(width: 12),
-                const Expanded(
-                  child: Text(
-                    "Edit Stock Level",
-                    style: TextStyle(fontSize: 20, fontWeight: FontWeight.bold),
-                  ),
+                Text(
+                  AppLocalizations.of(context)!.translate('edit_stock_level'),
+                  style: TextStyle(fontSize: 20, fontWeight: FontWeight.bold),
                 ),
               ],
             ),
@@ -2908,7 +2911,7 @@ class _MedicationDetailPageState extends State<MedicationDetailPage> {
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
                 Text(
-                  "Set current total stock quantity:",
+                  AppLocalizations.of(context)!.translate('set_total_stock'),
                   style: TextStyle(color: Colors.grey[600], fontSize: 13),
                 ),
                 const SizedBox(height: 12),
@@ -2962,7 +2965,7 @@ class _MedicationDetailPageState extends State<MedicationDetailPage> {
                         _showSuccessSnackbar("Stock updated to $newStock");
                       }
                     : null,
-                child: const Text("Save"),
+                child: Text(AppLocalizations.of(context)!.translate('save')),
               ),
             ],
           );
@@ -3001,9 +3004,9 @@ class _MedicationDetailPageState extends State<MedicationDetailPage> {
                   ),
                 ),
                 const SizedBox(width: 12),
-                const Expanded(
+                Expanded(
                   child: Text(
-                    "Quick Refill",
+                    AppLocalizations.of(context)!.translate('quick_refill'),
                     style: TextStyle(fontSize: 20, fontWeight: FontWeight.bold),
                   ),
                 ),
@@ -3014,7 +3017,7 @@ class _MedicationDetailPageState extends State<MedicationDetailPage> {
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
                 Text(
-                  "Quantity added to current stock:",
+                  AppLocalizations.of(context)!.translate('quantity_added'),
                   style: TextStyle(color: Colors.grey[600], fontSize: 13),
                 ),
                 const SizedBox(height: 12),
@@ -3065,7 +3068,7 @@ class _MedicationDetailPageState extends State<MedicationDetailPage> {
                       Row(
                         mainAxisAlignment: MainAxisAlignment.spaceBetween,
                         children: [
-                          Text("Current Stock", style: TextStyle(color: Colors.grey[600])),
+                          Text(AppLocalizations.of(context)!.translate('current_stock'), style: TextStyle(color: Colors.grey[600])),
                           Text("${_medication.stock}", style: const TextStyle(fontWeight: FontWeight.bold)),
                         ],
                       ),
@@ -3073,7 +3076,7 @@ class _MedicationDetailPageState extends State<MedicationDetailPage> {
                       Row(
                         mainAxisAlignment: MainAxisAlignment.spaceBetween,
                         children: [
-                          const Text("New Total Stock", style: TextStyle(fontWeight: FontWeight.w600)),
+                          Text(AppLocalizations.of(context)!.translate('new_total_stock'), style: TextStyle(fontWeight: FontWeight.w600)),
                           Text(
                             "$previewStock",
                             style: const TextStyle(
@@ -3136,7 +3139,7 @@ class _MedicationDetailPageState extends State<MedicationDetailPage> {
                         _showSuccessSnackbar("Stock updated to $previewStock");
                       }
                     : null,
-                child: const Text("Refill Stock"),
+                child: Text(AppLocalizations.of(context)!.translate('refill_stock')),
               ),
             ],
           );
@@ -3153,7 +3156,7 @@ class _MedicationDetailPageState extends State<MedicationDetailPage> {
           final currentIcon = _getIconFromCodePoint(_medication.icon);
           return AlertDialog(
             shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(20)),
-            title: const Text("Select Icon", style: TextStyle(fontWeight: FontWeight.bold)),
+            title: Text(AppLocalizations.of(context)!.translate('select_icon'), style: TextStyle(fontWeight: FontWeight.bold)),
             content: SizedBox(
               width: double.maxFinite,
               child: GridView.builder(
@@ -3246,7 +3249,7 @@ class _MedicationDetailPageState extends State<MedicationDetailPage> {
         builder: (context, setDialogState) {
           return AlertDialog(
             shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(20)),
-            title: const Text("Select Color", style: TextStyle(fontWeight: FontWeight.bold)),
+            title: Text(AppLocalizations.of(context)!.translate('select_color'), style: TextStyle(fontWeight: FontWeight.bold)),
             content: SizedBox(
               width: double.maxFinite,
               child: GridView.builder(
@@ -3334,7 +3337,7 @@ class _MedicationDetailPageState extends State<MedicationDetailPage> {
               ),
               const SizedBox(height: 16),
               Text(
-                isSuspended ? "Recover Medication?" : "Suspend Medication?",
+                isSuspended ? AppLocalizations.of(context)!.translate('recover_medication') : AppLocalizations.of(context)!.translate('suspend_medication'),
                 style: const TextStyle(
                   fontSize: 20,
                   fontWeight: FontWeight.w700,
@@ -3346,8 +3349,8 @@ class _MedicationDetailPageState extends State<MedicationDetailPage> {
           ),
           content: Text(
             isSuspended
-                ? "This will resume all reminders and tracking for this medication."
-                : "This will temporarily pause all reminders and tracking for this medication. You can resume it anytime.",
+                ? AppLocalizations.of(context)!.translate('recover_desc')
+                : AppLocalizations.of(context)!.translate('suspend_desc'),
             textAlign: TextAlign.center,
             style: TextStyle(color: Colors.grey[600]),
           ),
@@ -3364,7 +3367,7 @@ class _MedicationDetailPageState extends State<MedicationDetailPage> {
                         borderRadius: BorderRadius.circular(12),
                       ),
                     ),
-                    child: const Text("Cancel"),
+                    child: Text(AppLocalizations.of(context)!.translate('cancel')),
                   ),
                 ),
                 const SizedBox(width: 12),
@@ -3384,7 +3387,7 @@ class _MedicationDetailPageState extends State<MedicationDetailPage> {
                         borderRadius: BorderRadius.circular(12),
                       ),
                     ),
-                    child: Text(isSuspended ? "Recover" : "Suspend"),
+                    child: Text(isSuspended ? AppLocalizations.of(context)!.translate('recover') : AppLocalizations.of(context)!.translate('suspend')),
                   ),
                 ),
               ],

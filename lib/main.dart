@@ -1,6 +1,7 @@
 import 'package:care_companion/services/enhanced_medication_service.dart';
 import 'package:firebase_auth/firebase_auth.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter_localizations/flutter_localizations.dart';
 import 'package:firebase_core/firebase_core.dart';
 import 'AccountManagement/StartPage.dart';
 import 'firebase_options.dart'; // <-- IMPORTANT
@@ -12,6 +13,8 @@ import 'FamilyConnect/firebase_messaging_service.dart';
 
 import 'package:care_companion/services/text_size_provider.dart';
 import 'package:care_companion/services/language_provider.dart';
+import 'package:care_companion/services/accessibility_provider.dart';
+import 'package:care_companion/services/app_localizations.dart';
 import 'package:provider/provider.dart';
 
 void main() async {
@@ -52,6 +55,7 @@ void main() async {
       providers: [
         ChangeNotifierProvider(create: (_) => TextSizeProvider()),
         ChangeNotifierProvider(create: (_) => LanguageProvider()),
+        ChangeNotifierProvider(create: (_) => AccessibilityProvider()),
       ],
       child: const MyApp(),
     ),
@@ -63,8 +67,8 @@ class MyApp extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return Consumer2<TextSizeProvider, LanguageProvider>(
-      builder: (context, textSizeProvider, languageProvider, child) {
+    return Consumer3<TextSizeProvider, LanguageProvider, AccessibilityProvider>(
+      builder: (context, textSizeProvider, languageProvider, accessibilityProvider, child) {
         return MaterialApp(
           title: 'CareCompanion',
           theme: ThemeData(
@@ -80,16 +84,33 @@ class MyApp extends StatelessWidget {
             Locale('ta', 'IN'),
           ],
           localizationsDelegates: const [
-            // Add localization delegates here if using intl
+            AppLocalizations.delegate,
+            GlobalMaterialLocalizations.delegate,
+            GlobalWidgetsLocalizations.delegate,
+            GlobalCupertinoLocalizations.delegate,
           ],
           builder: (context, child) {
             final mediaQueryData = MediaQuery.of(context);
-            return MediaQuery(
+            Widget wrappedChild = MediaQuery(
               data: mediaQueryData.copyWith(
                 textScaler: TextScaler.linear(textSizeProvider.textScaleFactor),
               ),
               child: child!,
             );
+
+            if (accessibilityProvider.eyeProtection) {
+               return Stack(
+                 children: [
+                   wrappedChild,
+                   IgnorePointer(
+                     child: Container(
+                       color: Colors.amber.withOpacity(0.15),
+                     ),
+                   ),
+                 ],
+               );
+            }
+            return wrappedChild;
           },
           home: StreamBuilder<User?>(
             stream: FirebaseAuth.instance.authStateChanges(),
