@@ -1,6 +1,8 @@
 import 'package:flutter/material.dart';
 import 'package:syncfusion_flutter_charts/charts.dart';
 import 'package:intl/intl.dart';
+import 'package:firebase_auth/firebase_auth.dart';
+import 'package:cloud_firestore/cloud_firestore.dart';
 import '../NutritionTracking/NutritionTrackingAndMealLogging.dart';
 
 // Nutrition Analytics and Suggestion Page
@@ -31,8 +33,13 @@ class _NutritionAnalyticsPageState extends State<NutritionAnalyticsPage> {
   double _totalCarbs = 0;
   double _totalFat = 0;
 
-  // User goals (can be fetched from user profile later)
-  final double _dailyCalorieGoal = 2000.0;
+  // User data from profile
+  int? _userAge;
+  String? _userName;
+  bool _isLoadingUserData = true;
+
+  // Age-based calorie goals
+  late double _dailyCalorieGoal;
   final double _dailyProteinGoal = 50.0;
   final double _dailyCarbsGoal = 250.0;
   final double _dailyFatGoal = 65.0;
@@ -40,8 +47,84 @@ class _NutritionAnalyticsPageState extends State<NutritionAnalyticsPage> {
   @override
   void initState() {
     super.initState();
+    _fetchUserData();
+  }
+
+  Future<void> _fetchUserData() async {
+    try {
+      final user = FirebaseAuth.instance.currentUser;
+      if (user == null) {
+        setState(() {
+          _isLoadingUserData = false;
+          _dailyCalorieGoal = 2000.0; // Default goal
+        });
+        return;
+      }
+
+      final userDoc = await FirebaseFirestore.instance
+          .collection('users')
+          .doc(user.uid)
+          .get();
+
+      if (userDoc.exists) {
+        final userData = userDoc.data() as Map<String, dynamic>;
+
+        setState(() {
+          _userName = userData['UserName'] ?? 'User';
+
+          // Parse age from string
+          final ageString = userData['UserAge']?.toString() ?? '';
+          _userAge = int.tryParse(ageString);
+
+          // Set age-appropriate calorie goal
+          _dailyCalorieGoal = _calculateAgeBasedCalorieGoal(_userAge);
+
+          _isLoadingUserData = false;
+        });
+      } else {
+        setState(() {
+          _isLoadingUserData = false;
+          _dailyCalorieGoal = 2000.0; // Default goal
+        });
+      }
+    } catch (e) {
+      print('Error fetching user data: $e');
+      setState(() {
+        _isLoadingUserData = false;
+        _dailyCalorieGoal = 2000.0; // Default goal
+      });
+    }
+
+    // Calculate statistics after getting user data
     _calculateStatistics();
     _prepareChartData();
+  }
+
+  double _calculateAgeBasedCalorieGoal(int? age) {
+    if (age == null) return 2000.0; // Default if age not set
+
+    // Age-based calorie recommendations (approximate daily needs for sedentary adults)
+    if (age <= 2) return 1000.0; // Toddlers
+    if (age <= 8) return 1400.0; // Children
+    if (age <= 13) return 2000.0; // Pre-teens
+    if (age <= 18) return 2400.0; // Teenagers
+    if (age <= 30) return 2200.0; // Young adults
+    if (age <= 50) return 2000.0; // Middle-aged adults
+    if (age <= 65) return 1800.0; // Older adults
+    return 1600.0; // Elderly (65+)
+  }
+
+  String _getAgeGroupDescription(int? age) {
+    if (age == null) return "adult";
+
+    if (age <= 2) return "toddler";
+    if (age <= 8) return "child";
+    if (age <= 13) return "pre-teen";
+    if (age <= 18) return "teenager";
+    if (age <= 30) return "young adult";
+    if (age <= 50) return "middle-aged adult";
+    if (age <= 65) return "older adult";
+    return "elderly";
   }
 
   void _calculateStatistics() {
@@ -215,7 +298,7 @@ class _NutritionAnalyticsPageState extends State<NutritionAnalyticsPage> {
     return trendData;
   }
 
-  // Get calorie-based suggestions
+  // Get age-specific calorie suggestions
   List<NutritionSuggestion> _getCalorieSuggestions() {
     final suggestions = <NutritionSuggestion>[];
 
@@ -223,49 +306,131 @@ class _NutritionAnalyticsPageState extends State<NutritionAnalyticsPage> {
 
     // Calculate percentage of goal
     final caloriePercentage = (_totalCalories / _dailyCalorieGoal) * 100;
+    final ageGroup = _getAgeGroupDescription(_userAge);
 
-    // Calorie level suggestions
-    if (caloriePercentage < 50) {
+    // Get age-specific messages
+    final (title, message, recommendations) = _getAgeSpecificCalorieAdvice(
+        caloriePercentage,
+        _totalCalories,
+        ageGroup,
+        _userAge
+    );
+
+    if (title.isNotEmpty) {
       suggestions.add(NutritionSuggestion(
-        title: "Calorie Intake Too Low",
-        message: "You've only consumed ${_totalCalories.toInt()} calories (${caloriePercentage.toInt()}% of goal). This may not provide enough energy for your daily activities.",
-        type: SuggestionType.warning,
-        icon: Icons.warning_rounded,
-        recommendations: [
-          "Add a nutrient-dense snack like nuts or avocado",
-          "Include healthy fats in your next meal",
-          "Consider increasing portion sizes slightly",
-          "Add a protein shake or smoothie"
-        ],
-      ));
-    } else if (caloriePercentage > 150) {
-      suggestions.add(NutritionSuggestion(
-        title: "Calorie Intake Too High",
-        message: "You've consumed ${_totalCalories.toInt()} calories (${caloriePercentage.toInt()}% of goal). Consider balancing your intake throughout the day.",
-        type: SuggestionType.warning,
-        icon: Icons.warning_rounded,
-        recommendations: [
-          "Focus on high-volume, low-calorie foods (vegetables)",
-          "Increase physical activity to balance intake",
-          "Consider smaller, more frequent meals",
-          "Drink water before meals to help with fullness"
-        ],
-      ));
-    } else if (caloriePercentage >= 80 && caloriePercentage <= 120) {
-      suggestions.add(NutritionSuggestion(
-        title: "Great Calorie Balance",
-        message: "Your calorie intake is well-balanced at ${_totalCalories.toInt()} calories.",
-        type: SuggestionType.success,
-        icon: Icons.check_circle_rounded,
-        recommendations: [
-          "Maintain this balanced approach",
-          "Continue focusing on nutrient-dense foods",
-          "Keep tracking to maintain consistency"
-        ],
+        title: title,
+        message: message,
+        type: caloriePercentage < 50 || caloriePercentage > 150 ? SuggestionType.warning : SuggestionType.info,
+        icon: caloriePercentage < 50 || caloriePercentage > 150 ? Icons.warning_rounded : Icons.info_rounded,
+        recommendations: recommendations,
       ));
     }
 
     return suggestions;
+  }
+
+  (String, String, List<String>) _getAgeSpecificCalorieAdvice(
+      double caloriePercentage,
+      double totalCalories,
+      String ageGroup,
+      int? age
+      ) {
+    String title = "";
+    String message = "";
+    List<String> recommendations = [];
+
+    if (age == null || age < 18) {
+      // For children and teenagers
+      if (caloriePercentage < 50) {
+        title = "Growing Bodies Need Energy";
+        message = "As a $ageGroup, you've only consumed ${totalCalories.toInt()} kcal (${caloriePercentage.toInt()}% of recommended). Adequate calories are crucial for growth and development.";
+        recommendations = [
+          "Include energy-dense snacks like nut butter on whole grain toast",
+          "Add healthy fats like avocado to meals",
+          "Drink milk or fortified plant-based alternatives",
+          "Include protein-rich foods for muscle development"
+        ];
+      } else if (caloriePercentage > 150) {
+        title = "Monitor Energy Intake";
+        message = "You've consumed ${totalCalories.toInt()} kcal (${caloriePercentage.toInt()}% of recommended). While active growth requires energy, balance is important.";
+        recommendations = [
+          "Focus on nutrient-dense rather than empty-calorie foods",
+          "Include plenty of fruits and vegetables",
+          "Stay active with age-appropriate exercise",
+          "Limit sugary drinks and snacks"
+        ];
+      } else if (caloriePercentage >= 80 && caloriePercentage <= 120) {
+        title = "Excellent Nutrition for Growth";
+        message = "Perfect! Your ${totalCalories.toInt()} kcal intake supports healthy growth and development for a $ageGroup.";
+        recommendations = [
+          "Maintain this balanced approach",
+          "Continue with regular physical activity",
+          "Include calcium-rich foods for bone health",
+          "Eat a variety of colorful fruits and vegetables"
+        ];
+      }
+    } else if (age >= 65) {
+      // For elderly users
+      if (caloriePercentage < 50) {
+        title = "Important: Maintain Adequate Nutrition";
+        message = "You've consumed ${totalCalories.toInt()} kcal (${caloriePercentage.toInt()}% of recommended). As an older adult, maintaining nutrition is crucial for health and vitality.";
+        recommendations = [
+          "Add nutrient-dense but easy-to-digest foods like eggs and yogurt",
+          "Consider smaller, more frequent meals",
+          "Include protein at every meal to maintain muscle mass",
+          "Stay hydrated - drink water throughout the day"
+        ];
+      } else if (caloriePercentage > 150) {
+        title = "Moderate Calorie Intake for Healthy Aging";
+        message = "You've consumed ${totalCalories.toInt()} kcal (${caloriePercentage.toInt()}% of recommended). Balanced nutrition supports healthy aging.";
+        recommendations = [
+          "Focus on nutrient density over quantity",
+          "Include fiber-rich foods for digestive health",
+          "Choose lean proteins and healthy fats",
+          "Stay active with gentle exercise"
+        ];
+      } else if (caloriePercentage >= 80 && caloriePercentage <= 120) {
+        title = "Perfect for Healthy Aging";
+        message = "Excellent! Your ${totalCalories.toInt()} kcal intake is ideal for maintaining health as an older adult.";
+        recommendations = [
+          "Continue with this balanced approach",
+          "Include antioxidant-rich foods like berries",
+          "Prioritize calcium and vitamin D for bone health",
+          "Stay socially active during meals"
+        ];
+      }
+    } else {
+      // For adults (18-64)
+      if (caloriePercentage < 50) {
+        title = "Calorie Intake Too Low";
+        message = "You've only consumed ${totalCalories.toInt()} kcal (${caloriePercentage.toInt()}% of goal). This may lead to low energy and nutrient deficiencies.";
+        recommendations = [
+          "Add a nutrient-dense snack like nuts or avocado",
+          "Include healthy fats in your next meal",
+          "Consider increasing portion sizes slightly",
+          "Add a protein shake or smoothie"
+        ];
+      } else if (caloriePercentage > 150) {
+        title = "Calorie Intake Too High";
+        message = "You've consumed ${totalCalories.toInt()} kcal (${caloriePercentage.toInt()}% of goal). Consider balancing your intake throughout the day.";
+        recommendations = [
+          "Focus on high-volume, low-calorie foods (vegetables)",
+          "Increase physical activity to balance intake",
+          "Consider smaller, more frequent meals",
+          "Drink water before meals to help with fullness"
+        ];
+      } else if (caloriePercentage >= 80 && caloriePercentage <= 120) {
+        title = "Great Calorie Balance";
+        message = "Your calorie intake is well-balanced at ${totalCalories.toInt()} kcal.";
+        recommendations = [
+          "Maintain this balanced approach",
+          "Continue focusing on nutrient-dense foods",
+          "Keep tracking to maintain consistency"
+        ];
+      }
+    }
+
+    return (title, message, recommendations);
   }
 
   // Get macronutrient balance suggestions
@@ -279,21 +444,50 @@ class _NutritionAnalyticsPageState extends State<NutritionAnalyticsPage> {
     final carbsPercentage = ((_totalCarbs * 4) / _totalCalories) * 100;
     final fatPercentage = ((_totalFat * 9) / _totalCalories) * 100;
 
+    // Age-specific protein recommendations
+    double minProteinPct = 15.0;
+    double maxProteinPct = 25.0;
+
+    if (_userAge != null) {
+      if (_userAge! >= 65) {
+        // Elderly need more protein to prevent sarcopenia
+        minProteinPct = 20.0;
+        maxProteinPct = 30.0;
+      } else if (_userAge! < 18) {
+        // Children/teens need adequate protein for growth
+        minProteinPct = 15.0;
+        maxProteinPct = 25.0;
+      }
+    }
+
     // Protein suggestions
-    if (proteinPercentage < 10) {
+    if (proteinPercentage < minProteinPct) {
+      final message = _userAge != null && _userAge! >= 65
+          ? "As an older adult, protein is crucial to maintain muscle mass. Currently it's ${proteinPercentage.toStringAsFixed(1)}% of your calories."
+          : "Protein is only ${proteinPercentage.toStringAsFixed(1)}% of your calories (recommended: ${minProteinPct.toInt()}-${maxProteinPct.toInt()}%).";
+
       suggestions.add(NutritionSuggestion(
-        title: "Increase Protein Intake",
-        message: "Protein is only ${proteinPercentage.toStringAsFixed(1)}% of your calories (recommended: 15-25%).",
+        title: _userAge != null && _userAge! >= 65
+            ? "Increase Protein for Healthy Aging"
+            : "Increase Protein Intake",
+        message: message,
         type: SuggestionType.info,
         icon: Icons.fitness_center_rounded,
-        recommendations: [
+        recommendations: _userAge != null && _userAge! >= 65
+            ? [
+          "Include easy-to-chew proteins like eggs, yogurt, and ground meat",
+          "Add protein powder to soups or smoothies",
+          "Try cottage cheese or Greek yogurt as snacks",
+          "Include fish or poultry in meals"
+        ]
+            : [
           "Add lean protein sources like chicken, fish, or tofu",
           "Include Greek yogurt or cottage cheese as snacks",
           "Add protein powder to smoothies or oatmeal",
           "Try eggs, beans, or lentils in your meals"
         ],
       ));
-    } else if (proteinPercentage > 35) {
+    } else if (proteinPercentage > maxProteinPct) {
       suggestions.add(NutritionSuggestion(
         title: "High Protein Intake",
         message: "Protein is ${proteinPercentage.toStringAsFixed(1)}% of your calories. Consider balancing with other macros.",
@@ -341,12 +535,20 @@ class _NutritionAnalyticsPageState extends State<NutritionAnalyticsPage> {
     }
 
     // Overall balance suggestion
-    if (proteinPercentage >= 15 && proteinPercentage <= 25 &&
+    if (proteinPercentage >= minProteinPct && proteinPercentage <= maxProteinPct &&
         carbsPercentage >= 45 && carbsPercentage <= 65 &&
         fatPercentage >= 20 && fatPercentage <= 35) {
+
+      String ageSpecificMessage = "";
+      if (_userAge != null && _userAge! >= 65) {
+        ageSpecificMessage = " Excellent macronutrient balance for healthy aging!";
+      } else if (_userAge != null && _userAge! < 18) {
+        ageSpecificMessage = " Perfect balance for growth and development!";
+      }
+
       suggestions.add(NutritionSuggestion(
         title: "Excellent Macronutrient Balance",
-        message: "Your macronutrient distribution is well-balanced!",
+        message: "Your macronutrient distribution is well-balanced!$ageSpecificMessage",
         type: SuggestionType.success,
         icon: Icons.star_rounded,
         recommendations: [
@@ -377,16 +579,22 @@ class _NutritionAnalyticsPageState extends State<NutritionAnalyticsPage> {
       final timeSpan = mealHours.last - mealHours.first;
 
       if (timeSpan < 8 && filteredMeals.length >= 2) {
+        String recommendation = _userAge != null && _userAge! >= 65
+            ? "Consider smaller, more frequent meals for better digestion"
+            : "Aim for 3-4 hours between meals";
+
         suggestions.add(NutritionSuggestion(
           title: "Consider Meal Timing",
           message: "Your meals are clustered within $timeSpan hours. Spreading them out can help maintain energy levels.",
           type: SuggestionType.info,
           icon: Icons.access_time_rounded,
           recommendations: [
-            "Aim for 3-4 hours between meals",
+            recommendation,
             "Add a small snack between main meals",
             "Don't skip breakfast to start metabolism",
-            "Finish eating 2-3 hours before bedtime"
+            _userAge != null && _userAge! >= 65
+                ? "Finish eating 2-3 hours before bedtime for better sleep"
+                : "Finish eating 2-3 hours before bedtime"
           ],
         ));
       }
@@ -406,12 +614,23 @@ class _NutritionAnalyticsPageState extends State<NutritionAnalyticsPage> {
     final uniqueFoods = filteredMeals.map((meal) => meal.foodName.toLowerCase()).toSet();
 
     if (uniqueFoods.length <= 3 && filteredMeals.length > 3) {
+      String message = _userAge != null && _userAge! >= 65
+          ? "You've eaten ${uniqueFoods.length} different foods. Variety ensures you get all necessary nutrients for healthy aging."
+          : "You've eaten ${uniqueFoods.length} different foods. Variety ensures a wider range of nutrients.";
+
       suggestions.add(NutritionSuggestion(
         title: "Increase Food Variety",
-        message: "You've eaten ${uniqueFoods.length} different foods. Variety ensures a wider range of nutrients.",
+        message: message,
         type: SuggestionType.info,
         icon: Icons.diversity_3_rounded,
-        recommendations: [
+        recommendations: _userAge != null && _userAge! >= 65
+            ? [
+          "Include a variety of colorful vegetables",
+          "Rotate protein sources (fish, poultry, eggs, legumes)",
+          "Try different whole grains like quinoa or barley",
+          "Include berries and citrus fruits for antioxidants"
+        ]
+            : [
           "Try a new vegetable each week",
           "Rotate protein sources",
           "Experiment with different grains",
@@ -435,6 +654,15 @@ class _NutritionAnalyticsPageState extends State<NutritionAnalyticsPage> {
 
   @override
   Widget build(BuildContext context) {
+    if (_isLoadingUserData) {
+      return Scaffold(
+        backgroundColor: Color(0xFFF8FAFB),
+        body: Center(
+          child: CircularProgressIndicator(color: Color(0xFF2E96B2)),
+        ),
+      );
+    }
+
     final allSuggestions = _getAllSuggestions();
     final isTimeBasedFilter = widget.filterType == 'Last 7 Days' ||
         widget.filterType == 'This Month' ||
@@ -456,6 +684,10 @@ class _NutritionAnalyticsPageState extends State<NutritionAnalyticsPage> {
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
+            // Personalization Header
+            if (_userName != null || _userAge != null)
+              _buildPersonalizedHeader(),
+
             // Summary Card
             _buildSummaryCard(),
             const SizedBox(height: 16),
@@ -469,6 +701,67 @@ class _NutritionAnalyticsPageState extends State<NutritionAnalyticsPage> {
             const SizedBox(height: 20),
           ],
         ),
+      ),
+    );
+  }
+
+  Widget _buildPersonalizedHeader() {
+    String ageInfo = "";
+    if (_userAge != null) {
+      final ageGroup = _getAgeGroupDescription(_userAge);
+      ageInfo = " • ${_userAge} years old ($ageGroup)";
+    }
+
+    return Container(
+      padding: const EdgeInsets.all(16),
+      margin: const EdgeInsets.only(bottom: 16),
+      decoration: BoxDecoration(
+        color: Colors.white,
+        borderRadius: BorderRadius.circular(16),
+        boxShadow: [
+          BoxShadow(
+            color: Colors.black.withOpacity(0.05),
+            blurRadius: 12,
+            offset: const Offset(0, 4),
+          ),
+        ],
+      ),
+      child: Row(
+        children: [
+          Icon(Icons.person_rounded, color: Color(0xFF2E96B2), size: 24),
+          const SizedBox(width: 12),
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(
+                  "Personalized Analysis${_userName != null ? ' for: $_userName' : ''}",
+                  style: TextStyle(
+                    fontSize: 15,
+                    fontWeight: FontWeight.bold,
+                    color: Colors.grey[800],
+                  ),
+                ),
+                if (ageInfo.isNotEmpty)
+                  Text(
+                    "Age-based recommendations$ageInfo",
+                    style: TextStyle(
+                      fontSize: 12,
+                      color: Colors.grey[600],
+                    ),
+                  ),
+                if (_userAge == null)
+                  Text(
+                    "⚠️ Set your age in profile for better recommendations",
+                    style: TextStyle(
+                      fontSize: 12,
+                      color: Colors.orange,
+                    ),
+                  ),
+              ],
+            ),
+          ),
+        ],
       ),
     );
   }
@@ -494,7 +787,7 @@ class _NutritionAnalyticsPageState extends State<NutritionAnalyticsPage> {
       ),
       child: Column(
         children: [
-          // Header
+          // Header with age-specific goal
           Row(
             children: [
               Container(
@@ -525,6 +818,15 @@ class _NutritionAnalyticsPageState extends State<NutritionAnalyticsPage> {
                         color: Colors.grey[600],
                       ),
                     ),
+                    if (_userAge != null)
+                      Text(
+                        "Daily goal: ${_dailyCalorieGoal.toInt()} kcal (age-adjusted)",
+                        style: TextStyle(
+                          fontSize: 11,
+                          color: Color(0xFF2E96B2),
+                          fontWeight: FontWeight.w500,
+                        ),
+                      ),
                   ],
                 ),
               ),
@@ -537,7 +839,7 @@ class _NutritionAnalyticsPageState extends State<NutritionAnalyticsPage> {
             label: "Calories",
             value: _totalCalories,
             goal: _dailyCalorieGoal,
-            unit: "cal",
+            unit: "kcal",
             color: Colors.red,
             percentage: caloriePercentage,
           ),
@@ -671,7 +973,7 @@ class _NutritionAnalyticsPageState extends State<NutritionAnalyticsPage> {
               ),
             ),
             Text(
-              "${value.toInt()}g",
+              "${value.toInt()}$unit",
               style: TextStyle(
                 fontSize: 12,
                 fontWeight: FontWeight.bold,
@@ -819,7 +1121,7 @@ class _NutritionAnalyticsPageState extends State<NutritionAnalyticsPage> {
                     primaryXAxis: CategoryAxis(),
                     primaryYAxis: NumericAxis(
                       title: AxisTitle(text: 'Calories'),
-                      labelFormat: '{value} cal',
+                      labelFormat: '{value} kcal',
                     ),
                     series: <CartesianSeries>[
                       LineSeries<CalorieTrendData, String>(
@@ -872,7 +1174,9 @@ class _NutritionAnalyticsPageState extends State<NutritionAnalyticsPage> {
             ),
             const SizedBox(height: 12),
             Text(
-              "Great Nutrition Balance!",
+              _userAge != null && _userAge! >= 65
+                  ? "Perfect Nutrition for Healthy Aging!"
+                  : "Great Nutrition Balance!",
               style: TextStyle(
                 fontSize: 18,
                 fontWeight: FontWeight.bold,
@@ -881,7 +1185,9 @@ class _NutritionAnalyticsPageState extends State<NutritionAnalyticsPage> {
             ),
             const SizedBox(height: 8),
             Text(
-              "Your nutrition looks well-balanced. Keep up the good work!",
+              _userAge != null && _userAge! >= 65
+                  ? "Your nutrition looks excellent for maintaining health and vitality as you age!"
+                  : "Your nutrition looks well-balanced. Keep up the good work!",
               textAlign: TextAlign.center,
               style: TextStyle(
                 fontSize: 14,
@@ -932,7 +1238,9 @@ class _NutritionAnalyticsPageState extends State<NutritionAnalyticsPage> {
           ),
           const SizedBox(height: 12),
           Text(
-            "Based on your nutrition data, here are some recommendations:",
+            _userAge != null
+                ? "Based on your age and nutrition data, here are personalized recommendations:"
+                : "Based on your nutrition data, here are some recommendations:",
             style: TextStyle(
               fontSize: 14,
               color: Colors.grey[600],

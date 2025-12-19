@@ -28,11 +28,55 @@ class _HydrationTrackerPageState extends State<HydrationTrackerPage> {
   void initState() {
     super.initState();
     _loadHydrationData();
+
+    // Set up a listener for midnight reset
+    _scheduleMidnightCheck();
   }
 
   @override
   void dispose() {
     super.dispose();
+  }
+
+  // Schedule check for midnight reset
+  void _scheduleMidnightCheck() {
+    // Check every minute if day has changed
+    Future.delayed(Duration(minutes: 1), () {
+      if (mounted) {
+        _checkForDayChange();
+        _scheduleMidnightCheck(); // Reschedule
+      }
+    });
+  }
+
+  // Check if day has changed
+  Future<void> _checkForDayChange() async {
+    try {
+      final User? user = _auth.currentUser;
+      if (user == null) return;
+
+      final today = DateTime.now();
+      final todayStr = DateFormat('yyyy-MM-dd').format(today);
+
+      final hydrationDoc = await _firestore
+          .collection('users')
+          .doc(user.uid)
+          .collection('hydrationLogs')
+          .doc(todayStr)
+          .get();
+
+      if (!hydrationDoc.exists) {
+        // Day has changed, reset locally
+        if (mounted) {
+          setState(() {
+            currentIntake = 0;
+            _showCelebration = false;
+          });
+        }
+      }
+    } catch (e) {
+      print('Error checking day change: $e');
+    }
   }
 
   // Load hydration data from Firebase
@@ -71,8 +115,8 @@ class _HydrationTrackerPageState extends State<HydrationTrackerPage> {
       }
 
       // Get today's hydration log
-      final today = DateTime.now();
-      final todayStr = DateFormat('yyyy-MM-dd').format(today);
+      final now = DateTime.now();
+      final todayStr = DateFormat('yyyy-MM-dd').format(now);
 
       final hydrationDoc = await _firestore
           .collection('users')
@@ -84,20 +128,25 @@ class _HydrationTrackerPageState extends State<HydrationTrackerPage> {
       if (hydrationDoc.exists) {
         final data = hydrationDoc.data()!;
         final lastUpdated = (data['lastUpdated'] as Timestamp).toDate();
+        final logDate = DateFormat('yyyy-MM-dd').parse(data['date'] as String);
 
-        // Check if we need to reset (if last update was before today)
-        if (_isDifferentDay(lastUpdated, today)) {
-          print("Day changed, resetting hydration...");
-          // Reset for new day
+        // Check if the log is for today
+        final today = DateTime(now.year, now.month, now.day);
+        final loggedDay = DateTime(logDate.year, logDate.month, logDate.day);
+
+        if (loggedDay.isBefore(today)) {
+          // Log is from a previous day, reset
+          print("Found old log from ${loggedDay}, resetting for today $today");
           await _resetHydrationForNewDay();
         } else {
+          // Log is for today
           if (mounted) {
             setState(() {
               currentIntake = data['intake'] as int;
               _showCelebration = data['goalReached'] as bool? ?? false;
             });
           }
-          print("Loaded hydration data: $currentIntake ml");
+          print("Loaded today's hydration data: $currentIntake ml");
         }
       } else {
         // No log for today, create one
@@ -120,7 +169,7 @@ class _HydrationTrackerPageState extends State<HydrationTrackerPage> {
     }
   }
 
-  // Helper method to check if two dates are different days
+  // Improved helper method to check if two dates are different days
   bool _isDifferentDay(DateTime date1, DateTime date2) {
     return date1.year != date2.year ||
         date1.month != date2.month ||
@@ -135,8 +184,26 @@ class _HydrationTrackerPageState extends State<HydrationTrackerPage> {
         throw Exception("No user logged in");
       }
 
-      final today = DateTime.now();
-      final todayStr = DateFormat('yyyy-MM-dd').format(today);
+      final now = DateTime.now();
+      final todayStr = DateFormat('yyyy-MM-dd').format(now);
+
+      // Double-check we're saving for today
+      final existingDoc = await _firestore
+          .collection('users')
+          .doc(user.uid)
+          .collection('hydrationLogs')
+          .doc(todayStr)
+          .get();
+
+      // If there's an existing doc from a different day, we should check
+      if (existingDoc.exists) {
+        final existingData = existingDoc.data()!;
+        final existingDateStr = existingData['date'] as String?;
+        if (existingDateStr != null && existingDateStr != todayStr) {
+          // This shouldn't happen with our current logic, but just in case
+          print("Warning: Found mismatch in dates. Expected $todayStr, found $existingDateStr");
+        }
+      }
 
       final hydrationData = {
         'userId': user.uid,
@@ -155,7 +222,7 @@ class _HydrationTrackerPageState extends State<HydrationTrackerPage> {
           .doc(todayStr)
           .set(hydrationData, SetOptions(merge: true));
 
-      print("Hydration saved to Firebase: $currentIntake ml");
+      print("Hydration saved to Firebase for $todayStr: $currentIntake ml");
 
       // Check for permanent badges
       await _checkForPermanentBadgeUnlocks(user.uid);
@@ -1435,7 +1502,7 @@ class _HydrationTrackerPageState extends State<HydrationTrackerPage> {
             },
             child: Text(
               "Reset",
-              style: TextStyle(fontSize: 13),
+              style: TextStyle(fontSize: 14),
             ),
           ),
         ],
