@@ -14,6 +14,7 @@ class Reminder {
   bool isCritical;
   bool isActive;
   String? notes;
+  String? medicationId; // Link to medication in Firebase
   DateTime createdAt;
   DateTime updatedAt;
 
@@ -30,6 +31,7 @@ class Reminder {
     this.isCritical = false,
     this.isActive = true,
     this.notes,
+    this.medicationId,
     required this.createdAt,
     required this.updatedAt,
   });
@@ -48,6 +50,7 @@ class Reminder {
       'isCritical': isCritical,
       'isActive': isActive,
       'notes': notes,
+      'medicationId': medicationId,
       'createdAt': Timestamp.fromDate(createdAt),
       'updatedAt': Timestamp.fromDate(updatedAt),
     };
@@ -69,8 +72,45 @@ class Reminder {
       isCritical: map['isCritical'] ?? false,
       isActive: map['isActive'] ?? true,
       notes: map['notes'],
+      medicationId: map['medicationId'],
       createdAt: (map['createdAt'] as Timestamp?)?.toDate() ?? DateTime.now(),
       updatedAt: (map['updatedAt'] as Timestamp?)?.toDate() ?? DateTime.now(),
+    );
+  }
+
+  Reminder copyWith({
+    String? id,
+    String? name,
+    String? dosage,
+    String? type,
+    List<String>? times,
+    String? frequency,
+    List<int>? specificDays,
+    DateTime? startDate,
+    DateTime? endDate,
+    bool? isCritical,
+    bool? isActive,
+    String? notes,
+    String? medicationId,
+    DateTime? createdAt,
+    DateTime? updatedAt,
+  }) {
+    return Reminder(
+      id: id ?? this.id,
+      name: name ?? this.name,
+      dosage: dosage ?? this.dosage,
+      type: type ?? this.type,
+      times: times ?? this.times,
+      frequency: frequency ?? this.frequency,
+      specificDays: specificDays ?? this.specificDays,
+      startDate: startDate ?? this.startDate,
+      endDate: endDate ?? this.endDate,
+      isCritical: isCritical ?? this.isCritical,
+      isActive: isActive ?? this.isActive,
+      notes: notes ?? this.notes,
+      medicationId: medicationId ?? this.medicationId,
+      createdAt: createdAt ?? this.createdAt,
+      updatedAt: updatedAt ?? this.updatedAt,
     );
   }
 }
