@@ -613,47 +613,23 @@ class _FamilyConnectScreenState extends State<FamilyConnectScreen> with SingleTi
 
   @override
   Widget build(BuildContext context) {
-    final accessibilityProvider = Provider.of<AccessibilityProvider>(context);
-    final bool isHighContrast = accessibilityProvider.highContrast;
-
-    // Define colors based on high contrast mode
-    final Color backgroundColor = isHighContrast ? Colors.black : const Color(0xFFF8FAFB);
-    final Color surfaceColor = isHighContrast ? const Color(0xFF1E1E1E) : Colors.white;
-    final Color textColor = isHighContrast ? Colors.white : const Color(0xFF1A1A1A);
-    final Color subtitleColor = isHighContrast ? Colors.white70 : Colors.grey[600]!;
-    final Color iconColor = isHighContrast ? Colors.white : primaryColor;
-
     return Scaffold(
       key: _scaffoldKey,
-      backgroundColor: backgroundColor,
+      backgroundColor: const Color(0xFFF8FAFB),
       drawer: _buildDrawer(),
-      body: _familyConnectContent(
-        isHighContrast: isHighContrast,
-        backgroundColor: backgroundColor,
-        surfaceColor: surfaceColor,
-        textColor: textColor,
-        subtitleColor: subtitleColor,
-        iconColor: iconColor,
-      ),
+      body: _familyConnectContent(),
     );
   }
 
   // ---------------- FAMILY CONNECT CONTENT ----------------
-  Widget _familyConnectContent({
-    required bool isHighContrast,
-    required Color backgroundColor,
-    required Color surfaceColor,
-    required Color textColor,
-    required Color subtitleColor,
-    required Color iconColor,
-  }) {
+  Widget _familyConnectContent() {
     return SafeArea(
       child: Column(
         children: [
           // Fixed height header section
           Container(
             padding: const EdgeInsets.all(20),
-            child: _modernHeader(isHighContrast, textColor, iconColor),
+            child: _modernHeader(),
           ),
           // Scrollable content section
           Expanded(
@@ -663,9 +639,9 @@ class _FamilyConnectScreenState extends State<FamilyConnectScreen> with SingleTi
                 padding: const EdgeInsets.fromLTRB(20, 0, 20, 20),
                 child: Column(
                   children: [
-                    _buildSOSSection(isHighContrast, textColor),
+                    _buildSOSSection(),
                     const SizedBox(height: 40),
-                    _buildMenuOptionsContent(isHighContrast, surfaceColor, textColor, subtitleColor, iconColor),
+                    _buildMenuOptionsContent(),
                   ],
                 ),
               ),
@@ -677,7 +653,7 @@ class _FamilyConnectScreenState extends State<FamilyConnectScreen> with SingleTi
   }
 
   // ---------------- MODERN HEADER ----------------
-  Widget _modernHeader(bool isHighContrast, Color textColor, Color iconColor) {
+  Widget _modernHeader() {
     return Row(
       mainAxisAlignment: MainAxisAlignment.spaceBetween,
       children: [
@@ -722,7 +698,7 @@ class _FamilyConnectScreenState extends State<FamilyConnectScreen> with SingleTi
                   style: TextStyle(
                     fontSize: 24,
                     fontWeight: FontWeight.bold,
-                    color: textColor,
+                    color: const Color(0xFF1A1A1A),
                   ),
                 ),
                 SizedBox(height: 2),
@@ -739,9 +715,7 @@ class _FamilyConnectScreenState extends State<FamilyConnectScreen> with SingleTi
 
   // ---------------- NOTIFICATION BELL WITH BADGE ----------------
   Widget _buildNotificationBell() {
-    final accessibilityProvider = Provider.of<AccessibilityProvider>(context);
-    final bool isHighContrast = accessibilityProvider.highContrast;
-    final Color iconColor = isHighContrast ? Colors.white : const Color(0xFF2E96B2);
+    final Color iconColor = const Color(0xFF2E96B2);
 
     final user = FirebaseAuth.instance.currentUser;
     if (user == null) {
@@ -1193,6 +1167,7 @@ class _FamilyConnectScreenState extends State<FamilyConnectScreen> with SingleTi
                       builder: (context) => ElderlyMedicationDashboard(
                         elderlyId: elderlyConnection['elderlyId'] ?? '',
                         elderlyName: item,
+                        accessLevel: elderlyConnection['accessLevel'] ?? 'view',
                       ),
                     ),
                   );
@@ -1254,7 +1229,7 @@ class _FamilyConnectScreenState extends State<FamilyConnectScreen> with SingleTi
     );
   }
 
-  Widget _buildMenuOptionsContent(bool isHighContrast, Color surfaceColor, Color textColor, Color subtitleColor, Color iconColor) {
+  Widget _buildMenuOptionsContent() {
     return Padding(
       padding: const EdgeInsets.symmetric(horizontal: 0),
       child: Column(
@@ -1265,11 +1240,6 @@ class _FamilyConnectScreenState extends State<FamilyConnectScreen> with SingleTi
             subtitle: AppLocalizations.of(context)!.translate('manage_connections_desc'),
             iconWidth: 51,
             iconHeight: 51,
-            isHighContrast: isHighContrast,
-            surfaceColor: surfaceColor,
-            textColor: textColor,
-            subtitleColor: subtitleColor,
-            iconColor: iconColor,
             onTap: () {
               Navigator.push(
                 context,
@@ -1294,9 +1264,9 @@ class _FamilyConnectScreenState extends State<FamilyConnectScreen> with SingleTi
               constraints: const BoxConstraints(minHeight: 80),
               padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
               decoration: BoxDecoration(
-                color: surfaceColor,
+                color: Colors.white,
                 borderRadius: BorderRadius.circular(15),
-                border: Border.all(color: isHighContrast ? Colors.white : const Color(0xFFE5E5E5), width: 1),
+                border: Border.all(color: const Color(0xFFE5E5E5), width: 1),
                 boxShadow: [
                   BoxShadow(
                     color: Colors.black.withOpacity(0.1),
@@ -1312,13 +1282,13 @@ class _FamilyConnectScreenState extends State<FamilyConnectScreen> with SingleTi
                     width: 50,
                     height: 50,
                     decoration: BoxDecoration(
-                      color: isHighContrast ? Colors.white24 : primaryColor.withOpacity(0.1),
+                      color: primaryColor.withOpacity(0.1),
                       borderRadius: BorderRadius.circular(12),
                     ),
                     child: Center(
                       child: Icon(
                         Icons.qr_code,
-                        color: isHighContrast ? Colors.white : primaryColor,
+                        color: primaryColor,
                         size: 28,
                       ),
                     ),
@@ -1337,7 +1307,7 @@ class _FamilyConnectScreenState extends State<FamilyConnectScreen> with SingleTi
                           style: TextStyle(
                             fontSize: 15, // Reduced from 16 to 15
                             fontWeight: FontWeight.w700,
-                            color: textColor,
+                            color: const Color(0xFF1A1A1A),
                             height: 1.2, // Adjusted line height
                           ),
                           maxLines: 2, // Allow wrapping to 2 lines
@@ -1349,14 +1319,14 @@ class _FamilyConnectScreenState extends State<FamilyConnectScreen> with SingleTi
                           AppLocalizations.of(context)!.translate('join_as_caregiver_btn'),
                           style: TextStyle(
                             fontSize: 13, // Reduced from 14 to 13
-                            color: subtitleColor,
+                            color: Colors.grey[600],
                           ),
                         ),
                       ],
                     ),
                   ),
 
-                  Icon(Icons.chevron_right, color: isHighContrast ? Colors.white : Colors.grey, size: 24),
+                  Icon(Icons.chevron_right, color: Colors.grey, size: 24),
                 ],
               ),
             ),
@@ -1368,7 +1338,7 @@ class _FamilyConnectScreenState extends State<FamilyConnectScreen> with SingleTi
   }
 
   // ---------------- SOS SECTION ----------------
-  Widget _buildSOSSection(bool isHighContrast, Color textColor) {
+  Widget _buildSOSSection() {
     return Column(
       children: [
         // SOS Circle Button
@@ -1463,7 +1433,7 @@ class _FamilyConnectScreenState extends State<FamilyConnectScreen> with SingleTi
                 ? AppLocalizations.of(context)!.translate('location_sharing_active')
                 : AppLocalizations.of(context)!.translate('tap_to_activate_sos'),
             style: TextStyle(
-              color: _isSOSLoading ? Colors.orange : (_isSOSActive ? Colors.green : textColor.withOpacity(0.7)),
+              color: _isSOSLoading ? Colors.orange : (_isSOSActive ? Colors.green : const Color(0xFF1A1A1A).withOpacity(0.7)),
               fontSize: 14,
               fontWeight: FontWeight.w500,
             ),
@@ -1480,11 +1450,6 @@ class _FamilyConnectScreenState extends State<FamilyConnectScreen> with SingleTi
     String? subtitle,
     double iconWidth = 51,
     double iconHeight = 51,
-    required bool isHighContrast,
-    required Color surfaceColor,
-    required Color textColor,
-    required Color subtitleColor,
-    required Color iconColor,
   }) {
     return GestureDetector(
       onTap: onTap,
@@ -1492,10 +1457,10 @@ class _FamilyConnectScreenState extends State<FamilyConnectScreen> with SingleTi
         constraints: const BoxConstraints(minHeight: 80),
         padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 12),
         decoration: BoxDecoration(
-          color: surfaceColor,
+          color: Colors.white,
           borderRadius: BorderRadius.circular(15),
           border: Border.all(
-            color: isHighContrast ? Colors.white : const Color(0xFFE5E5E5),
+            color: const Color(0xFFE5E5E5),
             width: 1,
           ),
           boxShadow: [
@@ -1513,7 +1478,7 @@ class _FamilyConnectScreenState extends State<FamilyConnectScreen> with SingleTi
               width: 50,
               height: 50,
               decoration: BoxDecoration(
-                color: isHighContrast ? Colors.white24 : primaryColor.withOpacity(0.1),
+                color: primaryColor.withOpacity(0.1),
                 borderRadius: BorderRadius.circular(12),
               ),
               child: Center(
@@ -1521,7 +1486,7 @@ class _FamilyConnectScreenState extends State<FamilyConnectScreen> with SingleTi
                   iconPath,
                   width: iconWidth * 0.6,
                   height: iconHeight * 0.6,
-                  color: isHighContrast ? Colors.white : primaryColor,
+                  color: primaryColor,
                 ),
               ),
             ),
@@ -1538,7 +1503,7 @@ class _FamilyConnectScreenState extends State<FamilyConnectScreen> with SingleTi
                     style: TextStyle(
                       fontSize: 18,
                       fontWeight: FontWeight.w700,
-                      color: textColor,
+                      color: const Color(0xFF1A1A1A),
                     ),
                   ),
                   if (subtitle != null) ...[
@@ -1547,7 +1512,7 @@ class _FamilyConnectScreenState extends State<FamilyConnectScreen> with SingleTi
                       subtitle,
                       style: TextStyle(
                         fontSize: 14,
-                        color: subtitleColor,
+                        color: Colors.grey[600],
                       ),
                     ),
                   ],
@@ -1556,7 +1521,7 @@ class _FamilyConnectScreenState extends State<FamilyConnectScreen> with SingleTi
             ),
 
             // Chevron icon
-            Icon(Icons.chevron_right, color: isHighContrast ? Colors.white : Colors.grey[400], size: 24),
+            Icon(Icons.chevron_right, color: Colors.grey[400], size: 24),
           ],
         ),
       ),

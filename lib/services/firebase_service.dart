@@ -6,14 +6,17 @@ import 'package:geolocator/geolocator.dart';
 import 'package:geocoding/geocoding.dart';
 
 class FirebaseService {
-  static Future<void> saveMedicationToFirebase(Medication med) async {
+  static Future<void> saveMedicationToFirebase(Medication med, {String? targetUserId}) async {
     try {
       final User? user = FirebaseAuth.instance.currentUser;
       if (user == null) throw Exception("No user logged in");
 
+      // Use targetUserId if available, otherwise use current user's UID
+      final userId = targetUserId ?? user.uid;
+
       final medsCollection = FirebaseFirestore.instance
           .collection('users')
-          .doc(user.uid)
+          .doc(userId)
           .collection('medications');
 
       // Convert medication to map
@@ -33,14 +36,16 @@ class FirebaseService {
     }
   }
 
-  static Future<List<Medication>> getMedicationsFromFirebase() async {
+  static Future<List<Medication>> getMedicationsFromFirebase({String? userId}) async {
     try {
       final User? user = FirebaseAuth.instance.currentUser;
       if (user == null) throw Exception("No user logged in");
+      
+      final targetId = userId ?? user.uid;
 
       final medsCollection = FirebaseFirestore.instance
           .collection('users')
-          .doc(user.uid)
+          .doc(targetId)
           .collection('medications');
 
       final snapshot = await medsCollection.get();

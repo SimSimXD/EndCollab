@@ -10,9 +10,14 @@ import 'medicationModel.dart';
 class MedicationDetailPage extends StatefulWidget {
   final Medication medication;
   final VoidCallback onMedicationUpdated;
+  final String accessLevel;
+  final String? targetUserId;
+
   const MedicationDetailPage({
     required this.medication,
     required this.onMedicationUpdated,
+    this.accessLevel = 'manage',
+    this.targetUserId,
     Key? key,
   }) : super(key: key);
 
@@ -248,9 +253,11 @@ class _MedicationDetailPageState extends State<MedicationDetailPage> {
       final User? user = FirebaseAuth.instance.currentUser;
       if (user == null) throw Exception("No user logged in");
 
+      final userId = widget.targetUserId ?? user.uid;
+
       final medsCollection = FirebaseFirestore.instance
           .collection('users')
-          .doc(user.uid)
+          .doc(userId)
           .collection('medications');
 
       final medMap = _medication.toMap();
@@ -433,6 +440,66 @@ class _MedicationDetailPageState extends State<MedicationDetailPage> {
     return "${date.day.toString().padLeft(2, '0')}/${date.month.toString().padLeft(2, '0')}/${date.year}";
   }
 
+  // Localization Helpers
+  String _getLocalizedDisplayValue(String text) {
+    // Try to find a direct translation first
+    String? key;
+    
+    // Frequency
+    if (text == 'Once daily') key = 'freq_once_daily';
+    else if (text == 'Twice a day') key = 'freq_twice_day';
+    else if (text == '3 times a day') key = 'freq_3_times_day';
+    else if (text == '4 times a day') key = 'freq_4_times_day';
+    else if (text == 'Every 4 hours') key = 'freq_every_4_hours';
+    else if (text == 'Every 6 hours') key = 'freq_every_6_hours';
+    else if (text == 'Every 8 hours') key = 'freq_every_8_hours';
+    else if (text == 'Every 12 hours') key = 'freq_every_12_hours';
+    else if (text == 'Weekly') key = 'freq_weekly';
+    else if (text == 'As needed') key = 'freq_as_needed';
+    
+    // Meal Timing
+    else if (text == 'Before meal') key = 'timing_before_meal';
+    else if (text == 'After meal') key = 'timing_after_meal';
+    else if (text == 'With meal') key = 'timing_with_meal';
+    else if (text == 'On empty stomach') key = 'timing_empty_stomach';
+    else if (text == 'Before bedtime') key = 'timing_before_bedtime';
+    else if (text == 'Anytime') key = 'timing_anytime';
+    
+    // Units (handling "7 tablet(s)" -> localized "tablet(s)")
+    // This helper is for exact string matches. For dosage "X unit", handle separately.
+
+    if (key != null) {
+      return AppLocalizations.of(context)!.translate(key);
+    }
+    return text;
+  }
+
+  String _getLocalizedUnit(String unit) {
+    String key = '';
+    if (unit.contains('tablet')) key = 'unit_tablet';
+    else if (unit.contains('capsule')) key = 'unit_capsule';
+    else if (unit.contains('ml')) key = 'unit_ml';
+    else if (unit.contains('mg')) key = 'unit_mg';
+    else if (unit.contains('drops')) key = 'unit_drops';
+    else if (unit.contains('puff')) key = 'unit_puff';
+    else if (unit.contains('spray')) key = 'unit_spray';
+    else if (unit.contains('tsp')) key = 'unit_tsp';
+    else if (unit.contains('tbsp')) key = 'unit_tbsp';
+    else if (unit.contains('units')) key = 'unit_units';
+    else if (unit.contains('inhalation')) key = 'unit_inhalation';
+    else if (unit.contains('application')) key = 'unit_application';
+    else if (unit.contains('suppository')) key = 'unit_suppository';
+    else if (unit.contains('piece')) key = 'unit_piece';
+    else if (unit.contains('patch')) key = 'unit_patch';
+    else if (unit.contains('sachet')) key = 'unit_sachet';
+    else if (unit == 'g') key = 'unit_g';
+    
+    if (key.isNotEmpty) {
+      return AppLocalizations.of(context)!.translate(key);
+    }
+    return unit;
+  }
+
   // Simplified: Just retrieve and format dates directly
   String _formatDuration(Map<String, dynamic> duration) {
     if (duration.isEmpty) return AppLocalizations.of(context)!.translate('not_set_date');
@@ -446,22 +513,26 @@ class _MedicationDetailPageState extends State<MedicationDetailPage> {
 
     if (type == 'ongoing' || type == 'as prescribed') {
       if (startDate != null) {
-        return "$type (from ${_formatDate(startDate)})";
+        final localizedType = type == 'ongoing' ? AppLocalizations.of(context)!.translate('dur_ongoing') : AppLocalizations.of(context)!.translate('dur_as_prescribed');
+        return "$localizedType (${AppLocalizations.of(context)!.translate('from_date')} ${_formatDate(startDate)})";
       }
-      return type;
+      return type == 'ongoing' ? AppLocalizations.of(context)!.translate('dur_ongoing') : AppLocalizations.of(context)!.translate('dur_as_prescribed');
     }
 
     if (type == 'custom') {
       if (startDate != null && endDate != null) {
         final days = endDate.difference(startDate).inDays;
         if (days < 7) {
-          return "$days days (${_formatDate(startDate)} - ${_formatDate(endDate)})";
+          final unit = days == 1 ? AppLocalizations.of(context)!.translate('day_unit') : AppLocalizations.of(context)!.translate('days_unit');
+          return "$days $unit (${_formatDate(startDate)} - ${_formatDate(endDate)})";
         } else if (days < 30) {
           final weeks = (days / 7).round();
-          return "$weeks week${weeks > 1 ? 's' : ''} (${_formatDate(startDate)} - ${_formatDate(endDate)})";
+          final unit = weeks == 1 ? AppLocalizations.of(context)!.translate('week_unit') : AppLocalizations.of(context)!.translate('weeks_unit');
+          return "$weeks $unit (${_formatDate(startDate)} - ${_formatDate(endDate)})";
         } else {
           final months = (days / 30).round();
-          return "$months month${months > 1 ? 's' : ''} (${_formatDate(startDate)} - ${_formatDate(endDate)})";
+          final unit = months == 1 ? AppLocalizations.of(context)!.translate('month_unit') : AppLocalizations.of(context)!.translate('months_unit');
+          return "$months $unit (${_formatDate(startDate)} - ${_formatDate(endDate)})";
         }
       }
     }
@@ -474,11 +545,11 @@ class _MedicationDetailPageState extends State<MedicationDetailPage> {
         // Format the type nicely
         String formattedType = type;
         if (type == 'days') {
-          formattedType = intValue == 1 ? 'day' : 'days';
+          formattedType = intValue == 1 ? AppLocalizations.of(context)!.translate('day_unit') : AppLocalizations.of(context)!.translate('days_unit');
         } else if (type == 'weeks') {
-          formattedType = intValue == 1 ? 'week' : 'weeks';
+          formattedType = intValue == 1 ? AppLocalizations.of(context)!.translate('week_unit') : AppLocalizations.of(context)!.translate('weeks_unit');
         } else if (type == 'months') {
-          formattedType = intValue == 1 ? 'month' : 'months';
+          formattedType = intValue == 1 ? AppLocalizations.of(context)!.translate('month_unit') : AppLocalizations.of(context)!.translate('months_unit');
         }
 
         // If we have end date, show both dates
@@ -487,7 +558,8 @@ class _MedicationDetailPageState extends State<MedicationDetailPage> {
         }
 
         // If no end date, just show duration and start date
-        return "$intValue $formattedType (from ${_formatDate(startDate)})";
+        final calculatedEndDate = _calculateEndDate(startDate, intValue, type);
+        return "$intValue $formattedType (${_formatDate(startDate)} - ${_formatDate(calculatedEndDate)})";
       }
     }
 
@@ -983,7 +1055,7 @@ class _MedicationDetailPageState extends State<MedicationDetailPage> {
           child: _buildModernBackButton(isSuspended),
         ),
         actions: [
-          if (!isSuspended)
+          if (!isSuspended && widget.accessLevel == 'manage')
             Padding(
               padding: const EdgeInsets.only(right: 12, top: 8),
               child: Container(
@@ -1126,13 +1198,15 @@ class _MedicationDetailPageState extends State<MedicationDetailPage> {
                       const SizedBox(height: 30),
 
                       // First row of info cards
-                      Row(
-                        children: [
+                      IntrinsicHeight(
+                        child: Row(
+                          crossAxisAlignment: CrossAxisAlignment.stretch,
+                          children: [
                           Expanded(
                             child: _buildEditableInfoCard(
                               title: AppLocalizations.of(context)!.translate('dosage'),
                               value:
-                              "${_medication.dosageQuantity == _medication.dosageQuantity.toInt() ? _medication.dosageQuantity.toInt() : _medication.dosageQuantity} ${_medication.dosageUnit}",
+                              "${_medication.dosageQuantity == _medication.dosageQuantity.toInt() ? _medication.dosageQuantity.toInt() : _medication.dosageQuantity} ${_getLocalizedUnit(_medication.dosageUnit)}",
                               icon: Icons.water_drop_outlined,
                               accentColor: isSuspended ? Colors.grey[600]! : const Color(0xFF6366F1),
                               onTap: _isEditing && !isSuspended
@@ -1150,56 +1224,57 @@ class _MedicationDetailPageState extends State<MedicationDetailPage> {
                               onTap: _isEditing && !isSuspended
                                   ? () => _showSimpleStockEditDialog(context)
                                   : null,
-                              extraAction: !_isEditing && !isSuspended
-                                  ? LayoutBuilder(
-                                      builder: (context, constraints) {
-                                        final bool showFullLabel = constraints.maxWidth > 120;
-                                        return SizedBox(
-                                          width: double.infinity,
-                                          child: ElevatedButton(
-                                            onPressed: () => _showUpdateStockDialog(context),
-                                            style: ElevatedButton.styleFrom(
-                                              backgroundColor: const Color(0xFF8B5CF6).withOpacity(0.1),
-                                              foregroundColor: const Color(0xFF8B5CF6),
-                                              elevation: 0,
-                                              padding: const EdgeInsets.symmetric(vertical: 4, horizontal: 8),
-                                              minimumSize: const Size(0, 36),
-                                              shape: RoundedRectangleBorder(
-                                                borderRadius: BorderRadius.circular(10),
-                                                side: BorderSide(color: const Color(0xFF8B5CF6).withOpacity(0.2)),
+                              extraAction: !_isEditing && !isSuspended && widget.accessLevel == 'manage'
+                                  ? SizedBox(
+                                      width: double.infinity,
+                                      child: ElevatedButton(
+                                        onPressed: () => _showUpdateStockDialog(context),
+                                        style: ElevatedButton.styleFrom(
+                                          backgroundColor: const Color(0xFF8B5CF6).withOpacity(0.1),
+                                          foregroundColor: const Color(0xFF8B5CF6),
+                                          elevation: 0,
+                                          padding: const EdgeInsets.symmetric(vertical: 4, horizontal: 8),
+                                          minimumSize: const Size(0, 36),
+                                          shape: RoundedRectangleBorder(
+                                            borderRadius: BorderRadius.circular(10),
+                                            side: BorderSide(color: const Color(0xFF8B5CF6).withOpacity(0.2)),
+                                          ),
+                                        ),
+                                        child: Row(
+                                          mainAxisAlignment: MainAxisAlignment.center,
+                                          children: [
+                                            const Icon(Icons.add_shopping_cart_rounded, size: 14),
+                                            const SizedBox(width: 4),
+                                            Flexible(
+                                              child: Text(
+                                                MediaQuery.of(context).size.width > 340 
+                                                    ? AppLocalizations.of(context)!.translate('update_stock') 
+                                                    : AppLocalizations.of(context)!.translate('update'),
+                                                style: const TextStyle(fontSize: 11, fontWeight: FontWeight.w600),
+                                                overflow: TextOverflow.ellipsis,
                                               ),
                                             ),
-                                            child: Row(
-                                              mainAxisAlignment: MainAxisAlignment.center,
-                                              children: [
-                                                const Icon(Icons.add_shopping_cart_rounded, size: 14),
-                                                if (showFullLabel) ...[
-                                                  const SizedBox(width: 4),
-                                                  Text(AppLocalizations.of(context)!.translate('update_stock'), style: TextStyle(fontSize: 11, fontWeight: FontWeight.w600)),
-                                                ] else ...[
-                                                  const SizedBox(width: 4),
-                                                  Text(AppLocalizations.of(context)!.translate('update'), style: TextStyle(fontSize: 11, fontWeight: FontWeight.w600)),
-                                                ],
-                                              ],
-                                            ),
-                                          ),
-                                        );
-                                      },
+                                          ],
+                                        ),
+                                      ),
                                     )
                                   : null,
                             ),
                           ),
                         ],
                       ),
+                    ),
                       const SizedBox(height: 16),
 
                       // Second row of info cards
-                      Row(
-                        children: [
+                      IntrinsicHeight(
+                        child: Row(
+                          crossAxisAlignment: CrossAxisAlignment.stretch,
+                          children: [
                           Expanded(
                             child: _buildEditableInfoCard(
                               title: AppLocalizations.of(context)!.translate('frequency'),
-                              value: _medication.frequency,
+                              value: _getLocalizedDisplayValue(_medication.frequency),
                               icon: Icons.access_time_rounded,
                               accentColor: isSuspended ? Colors.grey[600]! : const Color(0xFF10B981),
                               onTap: _isEditing && !isSuspended
@@ -1221,19 +1296,22 @@ class _MedicationDetailPageState extends State<MedicationDetailPage> {
                           ),
                         ],
                       ),
+                    ),
                       const SizedBox(height: 16),
 
                       // Optional third row
                       if ((_medication.mealTiming != null && _medication.mealTiming!.isNotEmpty) ||
                           (_medication.duration != null && _medication.duration!.isNotEmpty) ||
                           _isEditing)
-                        Row(
-                          children: [
+                        IntrinsicHeight(
+                          child: Row(
+                            crossAxisAlignment: CrossAxisAlignment.stretch,
+                            children: [
                             if (_medication.mealTiming != null && _medication.mealTiming!.isNotEmpty || _isEditing)
                               Expanded(
                                 child: _buildEditableInfoCard(
                                   title: AppLocalizations.of(context)!.translate('meal_timing'),
-                                  value: _medication.mealTiming ?? AppLocalizations.of(context)!.translate('not_set'),
+                                  value: _medication.mealTiming != null ? _getLocalizedDisplayValue(_medication.mealTiming!) : AppLocalizations.of(context)!.translate('not_set'),
                                   icon: Icons.restaurant_rounded,
                                   accentColor: isSuspended ? Colors.grey[600]! : const Color(0xFF8B5CF6),
                                   onTap: _isEditing && !isSuspended ? () => _showMealTimingEditDialog(context) : null,
@@ -1249,6 +1327,7 @@ class _MedicationDetailPageState extends State<MedicationDetailPage> {
                                   icon: Icons.calendar_today_rounded,
                                   accentColor: isSuspended ? Colors.grey[600]! : const Color(0xFFF59E0B),
                                   onTap: _isEditing && !isSuspended ? () => _showDurationEditDialog(context) : null,
+                                  isDurationCard: true,
                                 ),
                               ),
                             if ((_medication.mealTiming != null && _medication.mealTiming!.isNotEmpty || _isEditing) ^
@@ -1256,6 +1335,7 @@ class _MedicationDetailPageState extends State<MedicationDetailPage> {
                               Expanded(child: Container()),
                           ],
                         ),
+                      ),
                       if ((_medication.mealTiming != null && _medication.mealTiming!.isNotEmpty) ||
                           (_medication.duration != null && _medication.duration!.isNotEmpty) ||
                           _isEditing)
@@ -1315,8 +1395,8 @@ class _MedicationDetailPageState extends State<MedicationDetailPage> {
                             controller: TextEditingController(text: _medication.description ?? ''),
                             onChanged: (value) => setState(() => _medication.description = value),
                             maxLines: 4,
-                            decoration: const InputDecoration(
-                              hintText: "Enter medication description...", // Keeping english for now or add localized string for hint
+                            decoration: InputDecoration(
+                              hintText: AppLocalizations.of(context)!.translate('enter_description'),
                               border: InputBorder.none,
                             ),
                             style: TextStyle(
@@ -1337,7 +1417,7 @@ class _MedicationDetailPageState extends State<MedicationDetailPage> {
                       ],
                       const SizedBox(height: 40),
 
-                      // Intake History section
+                      // Status History section (Suspension History)
                       Row(
                         children: [
                           Container(
@@ -1350,7 +1430,7 @@ class _MedicationDetailPageState extends State<MedicationDetailPage> {
                           ),
                           const SizedBox(width: 12),
                           Text(
-                            AppLocalizations.of(context)!.translate('intake_history'),
+                            AppLocalizations.of(context)!.translate('status_history'),
                             style: TextStyle(
                               fontSize: 22,
                               fontWeight: FontWeight.w700,
@@ -1376,64 +1456,111 @@ class _MedicationDetailPageState extends State<MedicationDetailPage> {
                             ),
                           ],
                         ),
-                        child: _medication.intakeHistory.isEmpty
-                            ? _buildEmptyState(isSuspended)
-                            : Column(
-                          children: _medication.intakeHistory
-                              .asMap()
-                              .entries
-                              .map(
-                                (entry) => _buildModernTimelineItem(
-                              entry.value,
-                              entry.key == _medication.intakeHistory.length - 1,
-                              isSuspended,
-                            ),
-                          )
-                              .toList(),
-                        ),
+                        child: _medication.suspensionHistory.isEmpty
+                            ? _buildEmptyHistoryState(
+                                isSuspended,
+                                AppLocalizations.of(context)!.translate('no_suspensions'),
+                                Icons.pause_circle_outline,
+                              )
+                            : Builder(
+                            builder: (context) {
+                              final history = _medication.suspensionHistory;
+                              final displayCount = _showAllHistory ? history.length : 3;
+                              final displayHistory = history.take(displayCount).toList();
+                              
+                              return Column(
+                                children: [
+                                  Column(
+                                    children: displayHistory
+                                        .asMap()
+                                        .entries
+                                        .map(
+                                          (entry) => _buildSuspensionTimelineItem(
+                                        entry.value,
+                                        entry.key == displayHistory.length - 1 && !_showAllHistory && history.length > 3,
+                                        isSuspended,
+                                      ),
+                                    )
+                                        .toList(),
+                                  ),
+                                  if (history.length > 3)
+                                    Padding(
+                                      padding: const EdgeInsets.only(top: 8.0),
+                                      child: TextButton.icon(
+                                        onPressed: () {
+                                          setState(() {
+                                            _showAllHistory = !_showAllHistory;
+                                          });
+                                        },
+                                        icon: Icon(
+                                          _showAllHistory ? Icons.keyboard_arrow_up : Icons.keyboard_arrow_down,
+                                          size: 20,
+                                          color: const Color(0xFF2E96B2),
+                                        ),
+                                        label: Text(
+                                          _showAllHistory 
+                                              ? AppLocalizations.of(context)!.translate('show_less')
+                                              : "${AppLocalizations.of(context)!.translate('view_all_updates')} (${history.length})",
+                                          style: const TextStyle(
+                                            color: Color(0xFF2E96B2),
+                                            fontWeight: FontWeight.w600,
+                                          ),
+                                        ),
+                                      ),
+                                    ),
+                                ],
+                              );
+                            }
+                          ),
                       ),
                       const SizedBox(height: 40),
 
                       // Inventory History section
-                      if (_medication.inventoryHistory.isNotEmpty) ...[
-                        Row(
-                          children: [
-                            Container(
-                              width: 4,
-                              height: 24,
-                              decoration: BoxDecoration(
-                                color: isSuspended ? Colors.grey[600]! : const Color(0xFF2E96B2),
-                                borderRadius: BorderRadius.circular(2),
-                              ),
+                      Row(
+                        children: [
+                          Container(
+                            width: 4,
+                            height: 24,
+                            decoration: BoxDecoration(
+                              color: isSuspended ? Colors.grey[600]! : const Color(0xFF2E96B2),
+                              borderRadius: BorderRadius.circular(2),
                             ),
-                            const SizedBox(width: 12),
-                            Text(
-                              AppLocalizations.of(context)!.translate('inventory_history'),
-                              style: TextStyle(
-                                fontSize: 22,
-                                fontWeight: FontWeight.w700,
-                                color: isSuspended ? Colors.grey[600]! : const Color(0xFF1A1A1A),
-                              ),
+                          ),
+                          const SizedBox(width: 12),
+                          Text(
+                            AppLocalizations.of(context)!.translate('inventory_history'),
+                            style: TextStyle(
+                              fontSize: 22,
+                              fontWeight: FontWeight.w700,
+                              color: isSuspended ? Colors.grey[600]! : const Color(0xFF1A1A1A),
+                            ),
+                          ),
+                        ],
+                      ),
+                      const SizedBox(height: 20),
+                      Container(
+                        width: double.infinity,
+                        padding: const EdgeInsets.all(20),
+                        decoration: BoxDecoration(
+                          color: isSuspended ? Colors.grey[50]! : Colors.white,
+                          borderRadius: BorderRadius.circular(20),
+                          boxShadow: isSuspended
+                              ? []
+                              : [
+                            BoxShadow(
+                              color: Colors.black.withOpacity(0.04),
+                              blurRadius: 20,
+                              offset: const Offset(0, 4),
                             ),
                           ],
                         ),
-                        Container(
-                          width: double.infinity,
-                          padding: const EdgeInsets.all(20),
-                          decoration: BoxDecoration(
-                            color: isSuspended ? Colors.grey[50]! : Colors.white,
-                            borderRadius: BorderRadius.circular(20),
-                            boxShadow: isSuspended
-                                ? []
-                                : [
-                              BoxShadow(
-                                color: Colors.black.withOpacity(0.04),
-                                blurRadius: 20,
-                                offset: const Offset(0, 4),
-                              ),
-                            ],
-                          ),
-                          child: Builder(
+                        child: _medication.inventoryHistory.isEmpty
+                            ? _buildEmptyHistoryState(
+                                isSuspended,
+                                AppLocalizations.of(context)!.translate('no_inventory_history'),
+                                Icons.inventory_2_outlined,
+                              )
+                            : Builder(
                             builder: (context) {
                               final history = _medication.inventoryHistory;
                               final displayCount = _showAllInventoryHistory ? history.length : 3;
@@ -1484,134 +1611,42 @@ class _MedicationDetailPageState extends State<MedicationDetailPage> {
                               );
                             }
                           ),
-                        ),
-                        const SizedBox(height: 40),
-                      ],
-
-                      // Status History section (Suspension History)
-                      if (_medication.suspensionHistory.isNotEmpty) ...[
-                        Row(
-                          children: [
-                            Container(
-                              width: 4,
-                              height: 24,
-                              decoration: BoxDecoration(
-                                color: isSuspended ? Colors.grey[600]! : const Color(0xFF2E96B2),
-                                borderRadius: BorderRadius.circular(2),
-                              ),
-                            ),
-                            const SizedBox(width: 12),
-                            Text(
-                              AppLocalizations.of(context)!.translate('status_history'),
-                              style: TextStyle(
-                                fontSize: 22,
-                                fontWeight: FontWeight.w700,
-                                color: isSuspended ? Colors.grey[600]! : const Color(0xFF1A1A1A),
-                              ),
-                            ),
-                          ],
-                        ),
-                        Container(
-                          width: double.infinity,
-                          padding: const EdgeInsets.all(20),
-                          decoration: BoxDecoration(
-                            color: isSuspended ? Colors.grey[50]! : Colors.white,
-                            borderRadius: BorderRadius.circular(20),
-                            boxShadow: isSuspended
-                                ? []
-                                : [
-                              BoxShadow(
-                                color: Colors.black.withOpacity(0.04),
-                                blurRadius: 20,
-                                offset: const Offset(0, 4),
-                              ),
-                            ],
-                          ),
-                          child: Builder(
-                            builder: (context) {
-                              final history = _medication.suspensionHistory;
-                              final displayCount = _showAllHistory ? history.length : 3;
-                              final displayHistory = history.take(displayCount).toList();
-                              
-                              return Column(
-                                children: [
-                                  Column(
-                                    children: displayHistory
-                                        .asMap()
-                                        .entries
-                                        .map(
-                                          (entry) => _buildSuspensionTimelineItem(
-                                        entry.value,
-                                        entry.key == displayHistory.length - 1 && !_showAllHistory && history.length > 3,
-                                        isSuspended,
-                                      ),
-                                    )
-                                        .toList(),
-                                  ),
-                                  if (history.length > 3)
-                                    Padding(
-                                      padding: const EdgeInsets.only(top: 8.0),
-                                      child: TextButton.icon(
-                                        onPressed: () {
-                                          setState(() {
-                                            _showAllHistory = !_showAllHistory;
-                                          });
-                                        },
-                                        icon: Icon(
-                                          _showAllHistory ? Icons.keyboard_arrow_up : Icons.keyboard_arrow_down,
-                                          size: 20,
-                                          color: const Color(0xFF2E96B2),
-                                        ),
-                                        label: Text(
-                                          _showAllHistory 
-                                              ? AppLocalizations.of(context)!.translate('show_less')
-                                              : "${AppLocalizations.of(context)!.translate('view_all_updates')} (${history.length})",
-                                          style: const TextStyle(
-                                            color: Color(0xFF2E96B2),
-                                            fontWeight: FontWeight.w600,
-                                          ),
-                                        ),
-                                      ),
-                                    ),
-                                ],
-                              );
-                            }
-                          ),
-                        ),
-                        const SizedBox(height: 40),
-                      ],
+                      ),
+                      const SizedBox(height: 40),
 
 
 
 
 
                       // Suspend/Recover button
-                      Center(
-                        child: ElevatedButton(
-                          onPressed: () => _showSuspendDialog(context),
-                          style: ElevatedButton.styleFrom(
-                            backgroundColor: isSuspended
-                                ? const Color(0xFF10B981)  // Green for recover
-                                : const Color(0xFFF59E0B),  // Orange/Yellow for suspend
-                            foregroundColor: Colors.white,
-                            padding: const EdgeInsets.symmetric(
-                              horizontal: 48,
-                              vertical: 16,
+                      if (widget.accessLevel == 'manage')
+                        Center(
+                          child: ElevatedButton(
+                            onPressed: () => _showSuspendDialog(context),
+                            style: ElevatedButton.styleFrom(
+                              backgroundColor: isSuspended
+                                  ? const Color(0xFF10B981)  // Green for recover
+                                  : const Color(0xFFF59E0B),  // Orange/Yellow for suspend
+                              foregroundColor: Colors.white,
+                              padding: const EdgeInsets.symmetric(
+                                horizontal: 48,
+                                vertical: 16,
+                              ),
+                              shape: RoundedRectangleBorder(
+                                borderRadius: BorderRadius.circular(16),
+                              ),
                             ),
-                            shape: RoundedRectangleBorder(
-                              borderRadius: BorderRadius.circular(16),
-                            ),
-                          ),
-                          child: Text(
-                            isSuspended ? AppLocalizations.of(context)!.translate('recover') : AppLocalizations.of(context)!.translate('suspend'),
-                            style: const TextStyle(
-                              fontSize: 18,
-                              fontWeight: FontWeight.w600,
+                            child: Text(
+                              isSuspended ? AppLocalizations.of(context)!.translate('recover') : AppLocalizations.of(context)!.translate('suspend'),
+                              style: const TextStyle(
+                                fontSize: 18,
+                                fontWeight: FontWeight.w600,
+                              ),
                             ),
                           ),
                         ),
-                      ),
-                      const SizedBox(height: 50),
+                      if (widget.accessLevel == 'manage')
+                        const SizedBox(height: 50),
                     ],
                   ),
                 ),
@@ -1621,7 +1656,7 @@ class _MedicationDetailPageState extends State<MedicationDetailPage> {
                   right: 0,
                   child: Center(
                     child: GestureDetector(
-                      onTap: !isSuspended
+                      onTap: !isSuspended && widget.accessLevel == 'manage'
                           ? () => _showImageIconEditDialog(context)
                           : null,
                       child: Stack(
@@ -1886,7 +1921,7 @@ class _MedicationDetailPageState extends State<MedicationDetailPage> {
         actions: [
           TextButton(
             onPressed: () => Navigator.pop(context),
-            child: const Text("Cancel", style: TextStyle(color: Colors.grey)),
+            child: Text(AppLocalizations.of(context)!.translate('cancel'), style: const TextStyle(color: Colors.grey)),
           ),
           ElevatedButton(
             onPressed: () async {
@@ -1899,12 +1934,12 @@ class _MedicationDetailPageState extends State<MedicationDetailPage> {
                     await _updateMedicationInFirebase();
                   }
                   Navigator.pop(context);
-                  _showSuccessSnackbar("Name updated to ${nameController.text}");
+                  _showSuccessSnackbar("${AppLocalizations.of(context)!.translate('name_updated_msg')} ${nameController.text}");
                 } catch (e) {
                   Navigator.pop(context);
                   ScaffoldMessenger.of(context).showSnackBar(
                     SnackBar(
-                      content: Text("Error updating name: $e"),
+                      content: Text("${AppLocalizations.of(context)!.translate('error_updating_name')}: $e"),
                       backgroundColor: Colors.red,
                       duration: const Duration(seconds: 2),
                     ),
@@ -1962,9 +1997,9 @@ class _MedicationDetailPageState extends State<MedicationDetailPage> {
                   unitLower.contains('piece');
 
               if (isCountable) {
-                dosageQuantityError = "Must be a positive whole number";
+                dosageQuantityError = AppLocalizations.of(context)!.translate('error_positive_whole_number');
               } else {
-                dosageQuantityError = "Must be a positive number";
+                dosageQuantityError = AppLocalizations.of(context)!.translate('error_positive_number');
               }
             } else {
               // Logical validation based on unit
@@ -2073,7 +2108,7 @@ class _MedicationDetailPageState extends State<MedicationDetailPage> {
                           .map((unit) => DropdownMenuItem(
                         value: unit,
                         child: Text(
-                          unit,
+                          _getLocalizedUnit(unit),
                           style: const TextStyle(fontSize: 16),
                         ),
                       ))
@@ -2099,7 +2134,7 @@ class _MedicationDetailPageState extends State<MedicationDetailPage> {
             actions: [
               TextButton(
                 onPressed: () => Navigator.pop(context),
-                child: const Text("Cancel"),
+                child: Text(AppLocalizations.of(context)!.translate('cancel')),
               ),
               ElevatedButton(
                 onPressed: dosageQuantityError == null &&
@@ -2146,7 +2181,7 @@ class _MedicationDetailPageState extends State<MedicationDetailPage> {
                   foregroundColor: Colors.white,
                   disabledBackgroundColor: Colors.grey[300],
                 ),
-                child: const Text("Save"),
+                child: Text(AppLocalizations.of(context)!.translate('save')),
               ),
             ],
           );
@@ -2190,7 +2225,7 @@ class _MedicationDetailPageState extends State<MedicationDetailPage> {
                       .map((frequency) => DropdownMenuItem(
                     value: frequency,
                     child: Text(
-                      frequency,
+                      _getLocalizedDisplayValue(frequency),
                       style: const TextStyle(fontSize: 16),
                     ),
                   ))
@@ -2213,7 +2248,7 @@ class _MedicationDetailPageState extends State<MedicationDetailPage> {
             actions: [
               TextButton(
                 onPressed: () => Navigator.pop(context),
-                child: const Text("Cancel"),
+                child: Text(AppLocalizations.of(context)!.translate('cancel')),
               ),
               ElevatedButton(
                 onPressed: () async {
@@ -2288,7 +2323,7 @@ class _MedicationDetailPageState extends State<MedicationDetailPage> {
                       .map((timing) => DropdownMenuItem(
                     value: timing,
                     child: Text(
-                      timing,
+                      _getLocalizedDisplayValue(timing),
                       style: const TextStyle(fontSize: 16),
                     ),
                   ))
@@ -2311,7 +2346,7 @@ class _MedicationDetailPageState extends State<MedicationDetailPage> {
             actions: [
               TextButton(
                 onPressed: () => Navigator.pop(context),
-                child: const Text("Cancel"),
+                child: Text(AppLocalizations.of(context)!.translate('cancel')),
               ),
               ElevatedButton(
                 onPressed: () async {
@@ -2417,7 +2452,7 @@ class _MedicationDetailPageState extends State<MedicationDetailPage> {
             actions: [
               TextButton(
                 onPressed: () => Navigator.pop(context),
-                child: const Text("Cancel", style: TextStyle(color: Colors.grey)),
+                child: Text(AppLocalizations.of(context)!.translate('cancel'), style: const TextStyle(color: Colors.grey)),
               ),
               ElevatedButton(
                 style: ElevatedButton.styleFrom(
@@ -2445,7 +2480,7 @@ class _MedicationDetailPageState extends State<MedicationDetailPage> {
                         }
                       }
                     : null,
-                child: const Text("Save"),
+                child: Text(AppLocalizations.of(context)!.translate('save')),
               ),
             ],
           );
@@ -2514,10 +2549,10 @@ class _MedicationDetailPageState extends State<MedicationDetailPage> {
                     child: AbsorbPointer(
                       child: TextField(
                         controller: startDateController,
-                        decoration: const InputDecoration(
-                          labelText: "Start Date *",
-                          suffixIcon: Icon(Icons.calendar_today),
-                          border: OutlineInputBorder(),
+                        decoration: InputDecoration(
+                          labelText: "${AppLocalizations.of(context)!.translate('start_date')} *",
+                          suffixIcon: const Icon(Icons.calendar_today),
+                          border: const OutlineInputBorder(),
                         ),
                       ),
                     ),
@@ -2527,18 +2562,21 @@ class _MedicationDetailPageState extends State<MedicationDetailPage> {
                   // Duration Type
                   DropdownButtonFormField<String>(
                     value: durationTypeController.text,
-                    decoration: const InputDecoration(
-                      labelText: "Duration Type",
-                      border: OutlineInputBorder(),
+                    decoration: InputDecoration(
+                      labelText: AppLocalizations.of(context)!.translate('duration_type'),
+                      border: const OutlineInputBorder(),
                     ),
                     items: ['days', 'weeks', 'months', 'ongoing', 'as prescribed', 'custom']
                         .map((type) => DropdownMenuItem(
                       value: type,
                       child: Text(
-                        type == 'ongoing' ? 'Ongoing' :
-                        type == 'as prescribed' ? 'As prescribed' :
-                        type == 'custom' ? 'Custom dates' :
-                        type.capitalize(),
+                        type == 'ongoing' ? AppLocalizations.of(context)!.translate('dur_ongoing') :
+                        type == 'as prescribed' ? AppLocalizations.of(context)!.translate('dur_as_prescribed') :
+                        type == 'custom' ? AppLocalizations.of(context)!.translate('dur_custom_dates') :
+                        type == 'days' ? AppLocalizations.of(context)!.translate('days_unit') :
+                        type == 'weeks' ? AppLocalizations.of(context)!.translate('weeks_unit') :
+                        type == 'months' ? AppLocalizations.of(context)!.translate('months_unit') :
+                        type,
                       ),
                     ))
                         .toList(),
@@ -2562,9 +2600,9 @@ class _MedicationDetailPageState extends State<MedicationDetailPage> {
                     TextField(
                       controller: durationValueController,
                       keyboardType: TextInputType.number,
-                      decoration: const InputDecoration(
-                        labelText: "Duration Value",
-                        border: OutlineInputBorder(),
+                      decoration: InputDecoration(
+                        labelText: AppLocalizations.of(context)!.translate('duration_value'),
+                        border: const OutlineInputBorder(),
                       ),
                       onChanged: (value) {
                         final int? intValue = int.tryParse(value);
@@ -2611,10 +2649,10 @@ class _MedicationDetailPageState extends State<MedicationDetailPage> {
                     child: AbsorbPointer(
                       child: TextField(
                         controller: endDateController,
-                        decoration: const InputDecoration(
-                          labelText: "End Date *",
-                          suffixIcon: Icon(Icons.calendar_today),
-                          border: OutlineInputBorder(),
+                        decoration: InputDecoration(
+                          labelText: "${AppLocalizations.of(context)!.translate('end_date')} *",
+                          suffixIcon: const Icon(Icons.calendar_today),
+                          border: const OutlineInputBorder(),
                         ),
                       ),
                     ),
@@ -2661,7 +2699,7 @@ class _MedicationDetailPageState extends State<MedicationDetailPage> {
             actions: [
               TextButton(
                 onPressed: () => Navigator.pop(context),
-                child: const Text("Cancel"),
+                child: Text(AppLocalizations.of(context)!.translate('cancel')),
               ),
               ElevatedButton(
                 onPressed: () async {
@@ -2735,7 +2773,7 @@ class _MedicationDetailPageState extends State<MedicationDetailPage> {
                   backgroundColor: const Color(0xFF2E96B2),
                   foregroundColor: Colors.white,
                 ),
-                child: const Text("Save"),
+                child: Text(AppLocalizations.of(context)!.translate('save')),
               ),
             ],
           );
@@ -2761,45 +2799,48 @@ class _MedicationDetailPageState extends State<MedicationDetailPage> {
   // Helper to get duration preview text
   String _getDurationPreview(DateTime startDate, DateTime? endDate, String type, String value) {
     if (type == 'ongoing') {
-      return "Ongoing (from ${_formatDate(startDate)})";
+      return "${AppLocalizations.of(context)!.translate('dur_ongoing')} (${AppLocalizations.of(context)!.translate('from_date')} ${_formatDate(startDate)})";
     }
 
     if (type == 'as prescribed') {
-      return "As prescribed (from ${_formatDate(startDate)})";
+      return "${AppLocalizations.of(context)!.translate('dur_as_prescribed')} (${AppLocalizations.of(context)!.translate('from_date')} ${_formatDate(startDate)})";
     }
 
     if (type == 'custom') {
       if (endDate != null) {
         final days = endDate.difference(startDate).inDays;
         if (days < 7) {
-          return "$days days (${_formatDate(startDate)} - ${_formatDate(endDate)})";
+          final unit = days == 1 ? AppLocalizations.of(context)!.translate('day_unit') : AppLocalizations.of(context)!.translate('days_unit');
+          return "$days $unit (${_formatDate(startDate)} - ${_formatDate(endDate)})";
         } else if (days < 30) {
           final weeks = (days / 7).round();
-          return "$weeks week${weeks > 1 ? 's' : ''} (${_formatDate(startDate)} - ${_formatDate(endDate)})";
+          final unit = weeks == 1 ? AppLocalizations.of(context)!.translate('week_unit') : AppLocalizations.of(context)!.translate('weeks_unit');
+          return "$weeks $unit (${_formatDate(startDate)} - ${_formatDate(endDate)})";
         } else {
           final months = (days / 30).round();
-          return "$months month${months > 1 ? 's' : ''} (${_formatDate(startDate)} - ${_formatDate(endDate)})";
+          final unit = months == 1 ? AppLocalizations.of(context)!.translate('month_unit') : AppLocalizations.of(context)!.translate('months_unit');
+          return "$months $unit (${_formatDate(startDate)} - ${_formatDate(endDate)})";
         }
       }
-      return "Custom dates (select end date)";
+      return AppLocalizations.of(context)!.translate('dur_custom_dates');
     }
 
     if (value.isEmpty) {
-      return "Please enter a duration value";
+      return ""; // Or some localized prompt to enter value
     }
 
     final int? intValue = int.tryParse(value);
     if (intValue == null || intValue <= 0) {
-      return "Invalid duration value";
+      return "";
     }
 
     String formattedType = type;
     if (type == 'days') {
-      formattedType = intValue == 1 ? 'day' : 'days';
+      formattedType = intValue == 1 ? AppLocalizations.of(context)!.translate('day_unit') : AppLocalizations.of(context)!.translate('days_unit');
     } else if (type == 'weeks') {
-      formattedType = intValue == 1 ? 'week' : 'weeks';
+      formattedType = intValue == 1 ? AppLocalizations.of(context)!.translate('week_unit') : AppLocalizations.of(context)!.translate('weeks_unit');
     } else if (type == 'months') {
-      formattedType = intValue == 1 ? 'month' : 'months';
+      formattedType = intValue == 1 ? AppLocalizations.of(context)!.translate('month_unit') : AppLocalizations.of(context)!.translate('months_unit');
     }
 
     if (endDate != null) {
@@ -2834,12 +2875,12 @@ class _MedicationDetailPageState extends State<MedicationDetailPage> {
         content: TextField(
           controller: descriptionController,
           maxLines: 5,
-          decoration: const InputDecoration(labelText: "Description"),
+          decoration: InputDecoration(labelText: AppLocalizations.of(context)!.translate('description_section')),
         ),
         actions: [
           TextButton(
             onPressed: () => Navigator.pop(context),
-            child: const Text("Cancel"),
+            child: Text(AppLocalizations.of(context)!.translate('cancel')),
           ),
           ElevatedButton(
             onPressed: () async {
@@ -2869,7 +2910,7 @@ class _MedicationDetailPageState extends State<MedicationDetailPage> {
               backgroundColor: const Color(0xFF2E96B2),
               foregroundColor: Colors.white,
             ),
-            child: const Text("Save"),
+            child: Text(AppLocalizations.of(context)!.translate('save')),
           ),
         ],
       ),
@@ -2945,7 +2986,7 @@ class _MedicationDetailPageState extends State<MedicationDetailPage> {
             actions: [
               TextButton(
                 onPressed: () => Navigator.pop(context),
-                child: const Text("Cancel", style: TextStyle(color: Colors.grey)),
+                child: Text(AppLocalizations.of(context)!.translate('cancel'), style: const TextStyle(color: Colors.grey)),
               ),
               ElevatedButton(
                 style: ElevatedButton.styleFrom(
@@ -3012,10 +3053,11 @@ class _MedicationDetailPageState extends State<MedicationDetailPage> {
                 ),
               ],
             ),
-            content: Column(
-              mainAxisSize: MainAxisSize.min,
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
+            content: SingleChildScrollView(
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
                 Text(
                   AppLocalizations.of(context)!.translate('quantity_added'),
                   style: TextStyle(color: Colors.grey[600], fontSize: 13),
@@ -3026,7 +3068,7 @@ class _MedicationDetailPageState extends State<MedicationDetailPage> {
                   keyboardType: TextInputType.number,
                   autofocus: true,
                   decoration: InputDecoration(
-                    hintText: "e.g., 30",
+                    hintText: AppLocalizations.of(context)!.translate('stock_hint_30'),
                     errorText: stockError,
                     border: OutlineInputBorder(
                       borderRadius: BorderRadius.circular(12),
@@ -3044,7 +3086,7 @@ class _MedicationDetailPageState extends State<MedicationDetailPage> {
                   onChanged: (value) {
                     setDialogState(() {
                       if (!_isValidStock(value) && value.isNotEmpty) {
-                        stockError = "Please enter a valid number";
+                        stockError = AppLocalizations.of(context)!.translate('enter_valid_number');
                       } else {
                         stockError = null;
                       }
@@ -3098,16 +3140,16 @@ class _MedicationDetailPageState extends State<MedicationDetailPage> {
                             ),
                             const SizedBox(width: 8),
                             Expanded(
-                              child: Text(
-                                previewStock <= _medication.refillThreshold
-                                    ? "Stock will still be low (threshold: ${_medication.refillThreshold})"
-                                    : "Stock will be above refill threshold",
-                                style: TextStyle(
-                                  fontSize: 12,
-                                  color: previewStock <= _medication.refillThreshold ? Colors.orange[800] : Colors.green[800],
-                                  fontWeight: FontWeight.w500,
+                                child: Text(
+                                  previewStock <= _medication.refillThreshold
+                                      ? "${AppLocalizations.of(context)!.translate('stock_low_warning')} (${_medication.refillThreshold})"
+                                      : AppLocalizations.of(context)!.translate('stock_sufficient_message'),
+                                  style: TextStyle(
+                                    fontSize: 12,
+                                    color: previewStock <= _medication.refillThreshold ? Colors.orange[800] : Colors.green[800],
+                                    fontWeight: FontWeight.w500,
+                                  ),
                                 ),
-                              ),
                             ),
                           ],
                         ),
@@ -3116,11 +3158,12 @@ class _MedicationDetailPageState extends State<MedicationDetailPage> {
                   ),
                 ),
               ],
+              ),
             ),
             actions: [
               TextButton(
                 onPressed: () => Navigator.pop(context),
-                child: const Text("Cancel", style: TextStyle(color: Colors.grey)),
+                child: Text(AppLocalizations.of(context)!.translate('cancel'), style: const TextStyle(color: Colors.grey)),
               ),
               ElevatedButton(
                 style: ElevatedButton.styleFrom(
@@ -3233,7 +3276,7 @@ class _MedicationDetailPageState extends State<MedicationDetailPage> {
             actions: [
               TextButton(
                 onPressed: () => Navigator.pop(context),
-                child: const Text("Cancel"),
+                child: Text(AppLocalizations.of(context)!.translate('cancel')),
               ),
             ],
           );
@@ -3297,7 +3340,7 @@ class _MedicationDetailPageState extends State<MedicationDetailPage> {
             actions: [
               TextButton(
                 onPressed: () => Navigator.pop(context),
-                child: const Text("Cancel"),
+                child: Text(AppLocalizations.of(context)!.translate('cancel')),
               ),
             ],
           );
@@ -3629,9 +3672,9 @@ class _MedicationDetailPageState extends State<MedicationDetailPage> {
     required Color accentColor,
     VoidCallback? onTap,
     Widget? extraAction,
+    bool isDurationCard = false,
   }) {
     final bool isSuspended = _medication.suspended;
-    final bool isDurationCard = title == "Duration";
 
     return Stack(
       children: [
@@ -3641,7 +3684,8 @@ class _MedicationDetailPageState extends State<MedicationDetailPage> {
             onTap: !isSuspended ? onTap : null,
             borderRadius: BorderRadius.circular(20),
             child: Container(
-              height: 195,
+              constraints: const BoxConstraints(minHeight: 165),
+              // height: 195,
               width: double.infinity,
               padding: const EdgeInsets.fromLTRB(15, 12, 15, 12),
               decoration: BoxDecoration(
@@ -3717,7 +3761,7 @@ class _MedicationDetailPageState extends State<MedicationDetailPage> {
                       ),
                     ),
                   if (extraAction != null) ...[
-                    const Spacer(),
+                    const SizedBox(height: 12),
                     extraAction,
                   ],
                 ],
@@ -3936,7 +3980,7 @@ class _MedicationDetailPageState extends State<MedicationDetailPage> {
                       crossAxisAlignment: CrossAxisAlignment.start,
                       children: [
                         Text(
-                          isSuspendAction ? "Suspended" : "Recovered",
+                          isSuspendAction ? AppLocalizations.of(context)!.translate('suspended_status') : AppLocalizations.of(context)!.translate('recovered_status'),
                           style: TextStyle(
                             fontSize: 15,
                             fontWeight: FontWeight.w600,
@@ -4058,14 +4102,18 @@ class _MedicationDetailPageState extends State<MedicationDetailPage> {
                         Row(
                           mainAxisAlignment: MainAxisAlignment.spaceBetween,
                           children: [
-                            Text(
-                              reason,
-                              style: TextStyle(
-                                fontSize: 15,
-                                fontWeight: FontWeight.w600,
-                                color: isSuspended ? Colors.grey[600]! : const Color(0xFF1A1A1A),
+                            Expanded(
+                              child: Text(
+                                reason,
+                                style: TextStyle(
+                                  fontSize: 15,
+                                  fontWeight: FontWeight.w600,
+                                  color: isSuspended ? Colors.grey[600]! : const Color(0xFF1A1A1A),
+                                ),
+                                overflow: TextOverflow.ellipsis,
                               ),
                             ),
+                            const SizedBox(width: 8),
                             Text(
                               isIncrease ? "+$change" : "$change",
                               style: TextStyle(
@@ -4103,7 +4151,7 @@ class _MedicationDetailPageState extends State<MedicationDetailPage> {
                       ],
                     ),
                   ),
-                  if (!isSuspended)
+                  if (!isSuspended && widget.accessLevel == 'manage')
                     IconButton(
                       icon: Icon(Icons.delete_outline, color: Colors.grey[400], size: 20),
                       onPressed: () => _showDeleteInventoryHistoryDialog(index, item),
@@ -4126,14 +4174,14 @@ class _MedicationDetailPageState extends State<MedicationDetailPage> {
       context: context,
       builder: (context) => AlertDialog(
         shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(24)),
-        title: const Row(
+        title: Row(
           children: [
-            Icon(Icons.warning_amber_rounded, color: Colors.orange),
-            SizedBox(width: 12),
+            const Icon(Icons.warning_amber_rounded, color: Colors.orange),
+            const SizedBox(width: 12),
             Expanded(
               child: Text(
-                "Delete History Entry",
-                style: TextStyle(fontWeight: FontWeight.bold),
+                AppLocalizations.of(context)!.translate('delete_history_title'),
+                style: const TextStyle(fontWeight: FontWeight.bold),
               ),
             ),
           ],
@@ -4142,7 +4190,7 @@ class _MedicationDetailPageState extends State<MedicationDetailPage> {
           mainAxisSize: MainAxisSize.min,
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-            const Text("Are you sure you want to remove this record from history?"),
+            Text(AppLocalizations.of(context)!.translate('delete_history_confirm')),
             if (isLatest) ...[
               const SizedBox(height: 16),
               Container(
@@ -4158,7 +4206,7 @@ class _MedicationDetailPageState extends State<MedicationDetailPage> {
                     const SizedBox(width: 10),
                     Expanded(
                       child: Text(
-                        "This is the latest update. Would you like to revert the current stock to $previousValue?",
+                        "${AppLocalizations.of(context)!.translate('latest_update_revert_warning')} $previousValue?",
                         style: const TextStyle(fontSize: 13, color: Color(0xFF1E7A8F)),
                       ),
                     ),
@@ -4171,14 +4219,14 @@ class _MedicationDetailPageState extends State<MedicationDetailPage> {
         actions: [
           TextButton(
             onPressed: () => Navigator.pop(context),
-            child: const Text("Cancel", style: TextStyle(color: Colors.grey)),
+            child: Text(AppLocalizations.of(context)!.translate('cancel'), style: const TextStyle(color: Colors.grey)),
           ),
           TextButton(
             onPressed: () async {
               Navigator.pop(context);
               await _deleteInventoryHistoryItem(index, revertStock: false);
             },
-            child: const Text("Delete Only", style: TextStyle(color: Colors.red)),
+            child: Text(AppLocalizations.of(context)!.translate('delete_only'), style: const TextStyle(color: Colors.red)),
           ),
           if (isLatest)
             ElevatedButton(
@@ -4191,7 +4239,7 @@ class _MedicationDetailPageState extends State<MedicationDetailPage> {
                 foregroundColor: Colors.white,
                 shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
               ),
-              child: const Text("Delete & Revert Stock"),
+              child: Text(AppLocalizations.of(context)!.translate('delete_and_revert')),
             ),
         ],
       ),
@@ -4224,45 +4272,43 @@ class _MedicationDetailPageState extends State<MedicationDetailPage> {
     }
   }
 
-  Widget _buildEmptyState(bool isSuspended) {
+  Widget _buildEmptyHistoryState(bool isSuspended, String message, IconData icon) {
     return Container(
-      padding: const EdgeInsets.all(40),
-      decoration: BoxDecoration(
-        color: isSuspended ? Colors.grey[50]! : Colors.white,
-        borderRadius: BorderRadius.circular(20),
-        border: Border.all(color: Colors.grey.withOpacity(0.1), width: 1),
-      ),
+      padding: const EdgeInsets.all(30),
       child: Column(
         children: [
           Container(
-            padding: const EdgeInsets.all(20),
+            padding: const EdgeInsets.all(16),
             decoration: BoxDecoration(
               color: Colors.grey.withOpacity(0.05),
               shape: BoxShape.circle,
             ),
             child: Icon(
-              Icons.history_rounded,
-              size: 50,
+              icon,
+              size: 40,
               color: Colors.grey[400],
             ),
           ),
-          const SizedBox(height: 16),
+          const SizedBox(height: 12),
           Text(
-            "No intake recorded yet",
+            message,
             style: TextStyle(
-              fontSize: 16,
+              fontSize: 15,
               fontWeight: FontWeight.w500,
               color: Colors.grey[600],
             ),
-          ),
-          const SizedBox(height: 6),
-          Text(
-            "Tap the button below to add your first intake",
-            style: TextStyle(fontSize: 13, color: Colors.grey[500]),
             textAlign: TextAlign.center,
           ),
         ],
       ),
+    );
+  }
+
+  Widget _buildEmptyState(bool isSuspended) {
+    return _buildEmptyHistoryState(
+      isSuspended,
+      AppLocalizations.of(context)!.translate('no_intake_recorded_yet'),
+      Icons.history_rounded,
     );
   }
 }
