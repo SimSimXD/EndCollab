@@ -362,7 +362,7 @@ class _MedicationReportPageState extends State<MedicationReportPage> with Single
         const SizedBox(height: 16),
         _buildCategoryChartCard(categoryCounts),
         const SizedBox(height: 32),
-        _buildSectionTitle(AppLocalizations.of(context)!.translate('category_breakdown'), Icons.pie_chart_outline),
+        _buildSectionTitle(AppLocalizations.of(context)!.translate('category_distribution'), Icons.pie_chart_outline),
         const SizedBox(height: 16),
         _buildCategorySection(categoryCounts, totalMeds),
         const SizedBox(height: 32),
@@ -849,7 +849,7 @@ class _MedicationReportPageState extends State<MedicationReportPage> with Single
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
                       // Stock Status Chips
-                      _buildFilterLabel(AppLocalizations.of(context)!.translate('filter_by_status')),
+                      _buildFilterLabel(AppLocalizations.of(context)!.translate('filtered_by_status')),
                       const SizedBox(height: 12),
                       Wrap(
                         spacing: 8,
@@ -857,7 +857,7 @@ class _MedicationReportPageState extends State<MedicationReportPage> with Single
                         children: ['All', 'Good', 'Low', 'Critical', 'Out of Stock'].map((status) {
                           final isSelected = tempStockFilter == status;
                           String display = status;
-                          if (status == 'All') display = AppLocalizations.of(context)!.translate('all_medications');
+                          if (status == 'All') display = AppLocalizations.of(context)!.translate('all_medication');
                           else if (status == 'Good') display = AppLocalizations.of(context)!.translate('status_good');
                           else if (status == 'Low') display = AppLocalizations.of(context)!.translate('status_low');
                           else if (status == 'Critical') display = AppLocalizations.of(context)!.translate('status_critical');
@@ -968,7 +968,7 @@ class _MedicationReportPageState extends State<MedicationReportPage> with Single
 
                       const SizedBox(height: 32),
                       // Categories
-                      _buildFilterLabel(AppLocalizations.of(context)!.translate('filter_by_category')),
+                      _buildFilterLabel(AppLocalizations.of(context)!.translate('filtered_by_category')),
                       const SizedBox(height: 12),
                       Wrap(
                         spacing: 8,
@@ -1482,11 +1482,11 @@ class _MedicationReportPageState extends State<MedicationReportPage> with Single
         child: Column(
           mainAxisAlignment: MainAxisAlignment.center,
           children: [
-            Icon(Icons.history_toggle_off_rounded, size: 48, color: Colors.grey[200]),
+            Icon(Icons.history_toggle_off_rounded, size: 80, color: Colors.grey[300]),
             const SizedBox(height: 16),
             Text(
-              "No records found",
-              style: TextStyle(color: Colors.grey[400], fontWeight: FontWeight.w500),
+              AppLocalizations.of(context)!.translate('no_records_found'),
+              style: TextStyle(color: Colors.grey[400], fontWeight: FontWeight.w500, fontSize: 16),
             ),
           ],
         ),
@@ -1531,7 +1531,17 @@ class _MedicationReportPageState extends State<MedicationReportPage> with Single
                   children: [
                     Text(
                       isInventory 
-                          ? item['reason'] 
+                          ? (item['reason'] == 'Stock Refill' 
+                              ? AppLocalizations.of(context)!.translate('stock_refill') 
+                              : item['reason'] == 'Quick Refill'
+                                  ? AppLocalizations.of(context)!.translate('quick_refill')
+                                      : item['reason'] == 'Manual Correction'
+                                          ? AppLocalizations.of(context)!.translate('manual_correction')
+                                          : item['reason'] == 'Manual Adjustment'
+                                              ? AppLocalizations.of(context)!.translate('manual_adjustment')
+                                              : item['reason'] == 'Edit Total Stock'
+                                                  ? AppLocalizations.of(context)!.translate('edit_total_stock')
+                                                  : item['reason'])
                           : (item['action'] == 'suspend' 
                               ? AppLocalizations.of(context)!.translate('device_suspended') 
                               : AppLocalizations.of(context)!.translate('intake_restored')),

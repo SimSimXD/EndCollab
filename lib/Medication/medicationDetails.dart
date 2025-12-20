@@ -1394,7 +1394,9 @@ class _MedicationDetailPageState extends State<MedicationDetailPage> {
                               ? TextField(
                             controller: TextEditingController(text: _medication.description ?? ''),
                             onChanged: (value) => setState(() => _medication.description = value),
-                            maxLines: 4,
+                            maxLines: null,
+                            minLines: 1,
+                            keyboardType: TextInputType.multiline,
                             decoration: InputDecoration(
                               hintText: AppLocalizations.of(context)!.translate('enter_description'),
                               border: InputBorder.none,
@@ -1699,7 +1701,7 @@ class _MedicationDetailPageState extends State<MedicationDetailPage> {
                                 child: const Icon(
                                   Icons.edit,
                                   color: Color(0xFF2E96B2),
-                                  size: 22,
+                                  size: 26,
                                 ),
                               ),
                             ),
@@ -1744,95 +1746,28 @@ class _MedicationDetailPageState extends State<MedicationDetailPage> {
               children: [
                 Icon(Icons.category_rounded, color: const Color(0xFF2E96B2)),
                 const SizedBox(width: 12),
-                const SizedBox(width: 12),
                 Text(
-                  AppLocalizations.of(context)!.translate('select_categories'),
+                  AppLocalizations.of(context)!.translate('edit_categories'),
                   style: TextStyle(fontWeight: FontWeight.bold),
                 ),
               ],
             ),
             content: SizedBox(
-              width: double.maxFinite,
-              child: Column(
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  // Custom category input
-                  Row(
-                    children: [
-                      Expanded(
-                        child: TextField(
-                          controller: customCategoryController,
-                          decoration: InputDecoration(
-                            labelText: AppLocalizations.of(context)!.translate('add_custom_category'),
-                            border: OutlineInputBorder(),
-                            contentPadding: EdgeInsets.symmetric(horizontal: 12, vertical: 8),
-                          ),
-                        ),
-                      ),
-                      const SizedBox(width: 8),
-                      IconButton(
-                        icon: const Icon(Icons.add_rounded, color: Color(0xFF2E96B2)),
-                        onPressed: () {
-                          final customCategory = customCategoryController.text.trim();
-                          if (customCategory.isNotEmpty && !allCategories.contains(customCategory)) {
-                            setDialogState(() {
-                              allCategories.add(customCategory);
-                              selectedCategories.add(customCategory);
-                              customCategoryController.clear();
-                            });
-                          }
-                        },
-                      ),
-                    ],
-                  ),
-                  const SizedBox(height: 16),
-
-                  // Selected categories preview
-                  if (selectedCategories.isNotEmpty) ...[
-                    SizedBox(
-                      width: double.infinity,
-                      child: Wrap(
-                        spacing: 8,
-                        runSpacing: 8,
-                        children: selectedCategories.map((category) {
-                          return Chip(
-                            label: Text(category),
-                            deleteIcon: const Icon(Icons.close_rounded, size: 16),
-                            onDeleted: () {
-                              setDialogState(() {
-                                selectedCategories.remove(category);
-                              });
-                            },
-                            backgroundColor: const Color(0xFF2E96B2),
-                            labelStyle: const TextStyle(color: Colors.white),
-                          );
-                        }).toList(),
-                      ),
-                    ),
-                    const SizedBox(height: 16),
-                  ],
-
-                  // Categories list
-                  Text(
-                    AppLocalizations.of(context)!.translate('select_categories'), // Reusing select categories or maybe add "Available Categories" key if needed, but "Select Categories" is fine contextually
-                    style: TextStyle(
-                      fontWeight: FontWeight.w600,
-                      color: Colors.grey[700],
-                    ),
-                  ),
-                  const SizedBox(height: 8),
-                  SizedBox(
-                    height: 200,
-                    child: SingleChildScrollView(
-                      child: Wrap(
-                        spacing: 8,
-                        runSpacing: 8,
-                        children: allCategories.toList().map((category) {
-                          final isSelected = selectedCategories.contains(category);
-                          return FilterChip(
-                            label: Text(category),
-                            selected: isSelected,
-                            onSelected: (selected) {
+               width: double.maxFinite,
+               child: SingleChildScrollView(
+                 child: Column(
+                   mainAxisSize: MainAxisSize.min,
+                   crossAxisAlignment: CrossAxisAlignment.start,
+                   children: [
+                     Wrap(
+                       spacing: 8,
+                       runSpacing: 8,
+                       children: allCategories.map((category) {
+                         final isSelected = selectedCategories.contains(category);
+                         return FilterChip(
+                           label: Text(category),
+                           selected: isSelected,
+                           onSelected: (bool selected) {
                               setDialogState(() {
                                 if (selected) {
                                   selectedCategories.add(category);
@@ -1840,54 +1775,82 @@ class _MedicationDetailPageState extends State<MedicationDetailPage> {
                                   selectedCategories.remove(category);
                                 }
                               });
-                            },
-                            selectedColor: const Color(0xFF2E96B2),
-                            checkmarkColor: Colors.white,
-                            labelStyle: TextStyle(
-                              color: isSelected ? Colors.white : const Color(0xFF2E96B2),
-                            ),
-                          );
-                        }).toList(),
-                      ),
-                    ),
-                  ),
-                ],
-              ),
+                           },
+                           selectedColor: const Color(0xFF2E96B2).withOpacity(0.2),
+                           checkmarkColor: const Color(0xFF2E96B2),
+                           labelStyle: TextStyle(
+                             color: isSelected ? const Color(0xFF2E96B2) : Colors.black87,
+                             fontWeight: isSelected ? FontWeight.bold : FontWeight.normal,
+                           ),
+                         );
+                       }).toList(),
+                     ),
+                     const SizedBox(height: 16),
+                     TextField(
+                       controller: customCategoryController,
+                       decoration: InputDecoration(
+                         labelText: AppLocalizations.of(context)!.translate('add_custom_category'),
+                         suffixIcon: IconButton(
+                           icon: const Icon(Icons.add),
+                           onPressed: () {
+                             if (customCategoryController.text.isNotEmpty) {
+                                setDialogState(() {
+                                   final val = customCategoryController.text.trim();
+                                   if (!allCategories.contains(val)) allCategories.add(val);
+                                   if (!selectedCategories.contains(val)) selectedCategories.add(val);
+                                   customCategoryController.clear();
+                                });
+                             }
+                           },
+                         ),
+                       ),
+                       onSubmitted: (value) {
+                         if (value.isNotEmpty) {
+                            setDialogState(() {
+                               if (!allCategories.contains(value)) allCategories.add(value);
+                               if (!selectedCategories.contains(value)) selectedCategories.add(value);
+                               customCategoryController.clear();
+                            });
+                         }
+                       },
+                     ),
+                   ],
+                 ),
+               ),
             ),
             actions: [
               TextButton(
                 onPressed: () => Navigator.pop(context),
-                child: const Text("Cancel"),
+                child: Text(AppLocalizations.of(context)!.translate('cancel'), style: const TextStyle(color: Colors.grey)),
               ),
               ElevatedButton(
                 onPressed: () async {
-                  onChanged(selectedCategories);
-                  try {
+                  onChanged(selectedCategories); 
+                   try {
                     if (!_isEditing) {
                       await _updateMedicationInFirebase();
                     }
                     Navigator.pop(context);
-                    _showSuccessSnackbar("Categories updated successfully");
-                  } catch (e) {
-                    Navigator.pop(context);
-                    ScaffoldMessenger.of(context).showSnackBar(
-                      SnackBar(
-                        content: Text("Error updating categories: $e"),
-                        backgroundColor: Colors.red,
-                        duration: const Duration(seconds: 2),
-                      ),
-                    );
-                  }
+                    _showSuccessSnackbar(AppLocalizations.of(context)!.translate('categories_updated_success'));
+                   } catch (e) {
+                     Navigator.pop(context);
+                     ScaffoldMessenger.of(context).showSnackBar(
+                       SnackBar(
+                         content: Text("Error updating categories: $e"),
+                         backgroundColor: Colors.red,
+                         duration: const Duration(seconds: 2),
+                       ),
+                     );
+                   }
                 },
                 style: ElevatedButton.styleFrom(
                   backgroundColor: const Color(0xFF2E96B2),
                   foregroundColor: Colors.white,
                 ),
-                child: Text(AppLocalizations.of(context)!.translate('save_categories')),
+                child: Text(AppLocalizations.of(context)!.translate('save')),
               ),
             ],
           );
-
         },
       ),
     );
@@ -1904,7 +1867,6 @@ class _MedicationDetailPageState extends State<MedicationDetailPage> {
           children: [
             Icon(Icons.medication_rounded, color: const Color(0xFF2E96B2)),
             const SizedBox(width: 12),
-
             Text(AppLocalizations.of(context)!.translate('edit_name'), style: TextStyle(fontWeight: FontWeight.bold)),
           ],
         ),
@@ -1912,7 +1874,7 @@ class _MedicationDetailPageState extends State<MedicationDetailPage> {
           controller: nameController,
           autofocus: true,
           decoration: InputDecoration(
-            labelText: AppLocalizations.of(context)!.translate('medication_name'),
+            labelText: AppLocalizations.of(context)!.translate('name_label'),
             border: OutlineInputBorder(),
             contentPadding: EdgeInsets.symmetric(horizontal: 12, vertical: 8),
           ),
@@ -1939,7 +1901,7 @@ class _MedicationDetailPageState extends State<MedicationDetailPage> {
                   Navigator.pop(context);
                   ScaffoldMessenger.of(context).showSnackBar(
                     SnackBar(
-                      content: Text("${AppLocalizations.of(context)!.translate('error_updating_name')}: $e"),
+                      content: Text("${AppLocalizations.of(context)!.translate('error_saving_medication')} $e"),
                       backgroundColor: Colors.red,
                       duration: const Duration(seconds: 2),
                     ),
@@ -1954,7 +1916,7 @@ class _MedicationDetailPageState extends State<MedicationDetailPage> {
                 borderRadius: BorderRadius.circular(12),
               ),
             ),
-            child: Text(AppLocalizations.of(context)!.translate('save_name')),
+            child: Text(AppLocalizations.of(context)!.translate('save')),
           ),
         ],
       ),
@@ -2028,7 +1990,9 @@ class _MedicationDetailPageState extends State<MedicationDetailPage> {
               }
 
               if (val > maxLimit) {
-                dosageQuantityError = "Max quantity is ${maxLimit.toStringAsFixed(0)} $currentUnit";
+                dosageQuantityError = AppLocalizations.of(context)!.translate('max_quantity_error')
+                    .replaceAll('{maxLimit}', maxLimit.toStringAsFixed(0))
+                    .replaceAll('{unit}', _getLocalizedUnit(currentUnit));
               } else {
                 dosageQuantityError = null;
               }
@@ -2163,7 +2127,9 @@ class _MedicationDetailPageState extends State<MedicationDetailPage> {
                       await _updateMedicationInFirebase();
                     }
                     Navigator.pop(context);
-                    _showSuccessSnackbar("Dosage updated to ${dosageQuantityController.text} $currentUnit");
+                    _showSuccessSnackbar(AppLocalizations.of(context)!.translate('dosage_updated_msg')
+                        .replaceAll('{dosage}', dosageQuantityController.text)
+                        .replaceAll('{unit}', _getLocalizedUnit(currentUnit)));
                   } catch (e) {
                     Navigator.pop(context);
                     ScaffoldMessenger.of(context).showSnackBar(
@@ -2260,7 +2226,8 @@ class _MedicationDetailPageState extends State<MedicationDetailPage> {
                       await _updateMedicationInFirebase();
                     }
                     Navigator.pop(context);
-                    _showSuccessSnackbar("Frequency updated to $currentFrequency");
+                    _showSuccessSnackbar(AppLocalizations.of(context)!.translate('frequency_updated_msg')
+                        .replaceAll('{frequency}', _getLocalizedDisplayValue(currentFrequency)));
                   } catch (e) {
                     Navigator.pop(context);
                     ScaffoldMessenger.of(context).showSnackBar(
@@ -2358,7 +2325,8 @@ class _MedicationDetailPageState extends State<MedicationDetailPage> {
                       await _updateMedicationInFirebase();
                     }
                     Navigator.pop(context);
-                    _showSuccessSnackbar("Meal timing updated to $currentMealTiming");
+                    _showSuccessSnackbar(AppLocalizations.of(context)!.translate('meal_timing_updated_msg')
+                        .replaceAll('{timing}', _getLocalizedDisplayValue(currentMealTiming)));
                   } catch (e) {
                     Navigator.pop(context);
                     ScaffoldMessenger.of(context).showSnackBar(
@@ -2440,7 +2408,7 @@ class _MedicationDetailPageState extends State<MedicationDetailPage> {
                   onChanged: (value) {
                     setDialogState(() {
                       if (!_isValidRefillThreshold(value) && value.isNotEmpty) {
-                        refillError = "Please enter a valid number";
+                        refillError = AppLocalizations.of(context)!.translate('valid_threshold_error');
                       } else {
                         refillError = null;
                       }
@@ -2474,7 +2442,7 @@ class _MedicationDetailPageState extends State<MedicationDetailPage> {
                           if (!_isEditing) {
                             await _updateMedicationInFirebase();
                           }
-                          _showSuccessSnackbar("Refill threshold updated");
+                          _showSuccessSnackbar(AppLocalizations.of(context)!.translate('refill_threshold_updated_success'));
                         } catch (e) {
                           _showErrorSnackbar("Error updating refill threshold: $e");
                         }
@@ -2757,7 +2725,7 @@ class _MedicationDetailPageState extends State<MedicationDetailPage> {
                       await _updateMedicationInFirebase();
                     }
                     Navigator.pop(context);
-                    _showSuccessSnackbar("Duration updated");
+                    _showSuccessSnackbar(AppLocalizations.of(context)!.translate('duration_updated_success'));
                   } catch (e) {
                     Navigator.pop(context);
                     ScaffoldMessenger.of(context).showSnackBar(
@@ -2874,7 +2842,7 @@ class _MedicationDetailPageState extends State<MedicationDetailPage> {
         ),
         content: TextField(
           controller: descriptionController,
-          maxLines: 5,
+          maxLines: 1,
           decoration: InputDecoration(labelText: AppLocalizations.of(context)!.translate('description_section')),
         ),
         actions: [
@@ -2894,7 +2862,7 @@ class _MedicationDetailPageState extends State<MedicationDetailPage> {
                   await _updateMedicationInFirebase();
                 }
                 Navigator.pop(context);
-                _showSuccessSnackbar("Description updated successfully");
+                _showSuccessSnackbar(AppLocalizations.of(context)!.translate('description_updated_success'));
               } catch (e) {
                 Navigator.pop(context);
                 ScaffoldMessenger.of(context).showSnackBar(
@@ -2974,7 +2942,7 @@ class _MedicationDetailPageState extends State<MedicationDetailPage> {
                   onChanged: (value) {
                     setDialogState(() {
                       if (!_isValidStock(value) && value.isNotEmpty) {
-                        stockError = "Please enter a valid number";
+                        stockError = AppLocalizations.of(context)!.translate('enter_valid_number');
                       } else {
                         stockError = null;
                       }
@@ -3003,7 +2971,8 @@ class _MedicationDetailPageState extends State<MedicationDetailPage> {
                         final newStock = int.parse(stockController.text);
                         await _updateStock(newStock, action: 'manual_edit', reason: 'Manual Adjustment');
                         Navigator.pop(context);
-                        _showSuccessSnackbar("Stock updated to $newStock");
+                        _showSuccessSnackbar(AppLocalizations.of(context)!.translate('stock_updated_msg')
+                            .replaceAll('{stock}', newStock.toString()));
                       }
                     : null,
                 child: Text(AppLocalizations.of(context)!.translate('save')),
@@ -3111,7 +3080,13 @@ class _MedicationDetailPageState extends State<MedicationDetailPage> {
                         mainAxisAlignment: MainAxisAlignment.spaceBetween,
                         children: [
                           Text(AppLocalizations.of(context)!.translate('current_stock'), style: TextStyle(color: Colors.grey[600])),
-                          Text("${_medication.stock}", style: const TextStyle(fontWeight: FontWeight.bold)),
+                          Flexible(
+                            child: Text(
+                              "${_medication.stock}",
+                              style: const TextStyle(fontWeight: FontWeight.bold),
+                              overflow: TextOverflow.ellipsis,
+                            ),
+                          ),
                         ],
                       ),
                       const SizedBox(height: 8),
@@ -3119,12 +3094,15 @@ class _MedicationDetailPageState extends State<MedicationDetailPage> {
                         mainAxisAlignment: MainAxisAlignment.spaceBetween,
                         children: [
                           Text(AppLocalizations.of(context)!.translate('new_total_stock'), style: TextStyle(fontWeight: FontWeight.w600)),
-                          Text(
-                            "$previewStock",
-                            style: const TextStyle(
-                              fontSize: 18,
-                              fontWeight: FontWeight.w800,
-                              color: Color(0xFF2E96B2),
+                          Flexible(
+                            child: Text(
+                              "$previewStock",
+                              style: const TextStyle(
+                                fontSize: 18,
+                                fontWeight: FontWeight.w800,
+                                color: Color(0xFF2E96B2),
+                              ),
+                              overflow: TextOverflow.ellipsis,
                             ),
                           ),
                         ],
@@ -3145,9 +3123,9 @@ class _MedicationDetailPageState extends State<MedicationDetailPage> {
                                       ? "${AppLocalizations.of(context)!.translate('stock_low_warning')} (${_medication.refillThreshold})"
                                       : AppLocalizations.of(context)!.translate('stock_sufficient_message'),
                                   style: TextStyle(
-                                    fontSize: 12,
+                                    fontSize: 15,
                                     color: previewStock <= _medication.refillThreshold ? Colors.orange[800] : Colors.green[800],
-                                    fontWeight: FontWeight.w500,
+                                    fontWeight: FontWeight.w600,
                                   ),
                                 ),
                             ),
@@ -3179,7 +3157,8 @@ class _MedicationDetailPageState extends State<MedicationDetailPage> {
                     ? () async {
                         await _updateStock(previewStock, action: 'refill', reason: 'Quick Refill');
                         Navigator.pop(context);
-                        _showSuccessSnackbar("Stock updated to $previewStock");
+                        _showSuccessSnackbar(AppLocalizations.of(context)!.translate('stock_updated_msg')
+                            .replaceAll('{stock}', previewStock.toString()));
                       }
                     : null,
                 child: Text(AppLocalizations.of(context)!.translate('refill_stock')),
@@ -3226,8 +3205,8 @@ class _MedicationDetailPageState extends State<MedicationDetailPage> {
                           icon: selectedIconData.codePoint,
                           // Clear image when icon is selected
                           imagePath: '',
-                          previousImagePath: currentPath.isNotEmpty 
-                            ? currentPath 
+                          previousImagePath: currentPath.isNotEmpty
+                            ? currentPath
                             : (currentTemp != null && currentTemp.isNotEmpty ? currentTemp : _medication.previousImagePath),
                         );
                         _tempImagePath = null;
@@ -3449,8 +3428,8 @@ class _MedicationDetailPageState extends State<MedicationDetailPage> {
         onTap: () => Navigator.pop(context),
         borderRadius: BorderRadius.circular(14),
         child: Container(
-          width: 44,
-          height: 44,
+          width: 56,
+          height: 56,
           decoration: BoxDecoration(
             color: Colors.white.withOpacity(0.9),
             borderRadius: BorderRadius.circular(14),
@@ -3466,7 +3445,7 @@ class _MedicationDetailPageState extends State<MedicationDetailPage> {
             child: Icon(
               Icons.arrow_back_ios_new_rounded,
               color: isSuspended ? Colors.grey[600]! : const Color(0xFF1A1A1A),
-              size: 20,
+              size: 28,
             ),
           ),
         ),
@@ -3506,7 +3485,7 @@ class _MedicationDetailPageState extends State<MedicationDetailPage> {
             child: GestureDetector(
               onTap: () => _showNameEditDialog(context),
               child: Container(
-                padding: const EdgeInsets.all(6),
+                padding: const EdgeInsets.all(8),
                 decoration: BoxDecoration(
                   color: Colors.white,
                   shape: BoxShape.circle,
@@ -3518,7 +3497,7 @@ class _MedicationDetailPageState extends State<MedicationDetailPage> {
                     ),
                   ],
                 ),
-                child: const Icon(Icons.edit, size: 16, color: Color(0xFF2E96B2)),
+                child: const Icon(Icons.edit, size: 26, color: Color(0xFF2E96B2)),
               ),
             ),
           ),
@@ -3787,7 +3766,7 @@ class _MedicationDetailPageState extends State<MedicationDetailPage> {
                     ),
                   ],
                 ),
-                child: Icon(Icons.edit, size: 16, color: accentColor),
+                child: Icon(Icons.edit, size: 20, color: accentColor),
               ),
             ),
           ),
@@ -3851,7 +3830,7 @@ class _MedicationDetailPageState extends State<MedicationDetailPage> {
                     ),
                     child: Icon(
                       Icons.calendar_today_rounded,
-                      size: 18,
+                      size: 22,
                       color: isSuspended ? Colors.grey[600]! : const Color(0xFF2E96B2),
                     ),
                   ),
@@ -3968,7 +3947,7 @@ class _MedicationDetailPageState extends State<MedicationDetailPage> {
                     ),
                     child: Icon(
                       isSuspendAction ? Icons.pause_circle_outline : Icons.play_circle_outline,
-                      size: 18,
+                      size: 24,
                       color: isSuspended
                           ? Colors.grey[600]!
                           : (isSuspendAction ? Colors.orange : Colors.green),
@@ -4088,7 +4067,7 @@ class _MedicationDetailPageState extends State<MedicationDetailPage> {
                     ),
                     child: Icon(
                       isIncrease ? Icons.add_shopping_cart : Icons.edit_note,
-                      size: 18,
+                      size: 24,
                       color: isSuspended
                           ? Colors.grey[600]!
                           : (isIncrease ? const Color(0xFF2E96B2) : Colors.orange),
@@ -4104,11 +4083,21 @@ class _MedicationDetailPageState extends State<MedicationDetailPage> {
                           children: [
                             Expanded(
                               child: Text(
-                                reason,
+                                reason == 'Manual Adjustment'
+                                    ? AppLocalizations.of(context)!.translate('manual_adjustment')
+                                    : reason == 'Manual Correction'
+                                      ? AppLocalizations.of(context)!.translate('manual_correction')
+                                      : reason == 'Stock Refill'
+                                        ? AppLocalizations.of(context)!.translate('stock_refill')
+                                        : reason == 'Quick Refill'
+                                          ? AppLocalizations.of(context)!.translate('quick_refill')
+                                          : reason == 'Edit Total Stock'
+                                            ? AppLocalizations.of(context)!.translate('edit_total_stock')
+                                            : reason,
                                 style: TextStyle(
                                   fontSize: 15,
                                   fontWeight: FontWeight.w600,
-                                  color: isSuspended ? Colors.grey[600]! : const Color(0xFF1A1A1A),
+                                  color: isSuspended ? Colors.grey[600]! : Colors.black87,
                                 ),
                                 overflow: TextOverflow.ellipsis,
                               ),
@@ -4152,9 +4141,16 @@ class _MedicationDetailPageState extends State<MedicationDetailPage> {
                     ),
                   ),
                   if (!isSuspended && widget.accessLevel == 'manage')
-                    IconButton(
-                      icon: Icon(Icons.delete_outline, color: Colors.grey[400], size: 20),
-                      onPressed: () => _showDeleteInventoryHistoryDialog(index, item),
+                    GestureDetector(
+                      onTap: () => _showDeleteInventoryHistoryDialog(index, item),
+                      child: Container(
+                        padding: const EdgeInsets.all(8),
+                        decoration: BoxDecoration(
+                          color: Colors.red[50],
+                          shape: BoxShape.circle,
+                        ),
+                        child: Icon(Icons.delete_outline, color: Colors.red[400], size: 20),
+                      ),
                     ),
                 ],
               ),
@@ -4265,8 +4261,8 @@ class _MedicationDetailPageState extends State<MedicationDetailPage> {
         await _updateMedicationInFirebase();
       }
       _showSuccessSnackbar(revertStock 
-          ? "Entry deleted and stock reverted to $previousStock" 
-          : "History entry deleted");
+          ? AppLocalizations.of(context)!.translate('entry_deleted_reverted').replaceAll('{stock}', previousStock.toString())
+          : AppLocalizations.of(context)!.translate('history_entry_deleted'));
     } catch (e) {
       _showErrorSnackbar("Failed to update: $e");
     }
