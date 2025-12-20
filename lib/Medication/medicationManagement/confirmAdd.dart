@@ -8,8 +8,9 @@ import '../medicationModel.dart';
 
 class MedReviewPage extends StatefulWidget {
   final Medication medication;
+  final String? targetUserId;
 
-  const MedReviewPage({super.key, required this.medication});
+  const MedReviewPage({super.key, required this.medication, this.targetUserId});
 
   @override
   State<MedReviewPage> createState() => _MedReviewPageState();
@@ -37,7 +38,7 @@ class _MedReviewPageState extends State<MedReviewPage> {
   Future<void> _saveAndNavigate() async {
     setState(() => _isSaving = true);
     try {
-      await FirebaseService.saveMedicationToFirebase(widget.medication);
+      await FirebaseService.saveMedicationToFirebase(widget.medication, targetUserId: widget.targetUserId);
 
       if (!mounted) return;
 
@@ -54,11 +55,25 @@ class _MedReviewPageState extends State<MedReviewPage> {
 
       if (!mounted) return;
       
-      Navigator.pushAndRemoveUntil(
-        context,
-        MaterialPageRoute(builder: (context) => MedicationHomePage()),
-        (route) => false,
-      );
+      if (widget.targetUserId != null) {
+        Navigator.popUntil(context, (route) => route.isFirst);
+        Navigator.pushReplacement(
+          context,
+          MaterialPageRoute(
+            builder: (context) => MedicationHomePage(
+              targetUserId: widget.targetUserId,
+              // We should pass other necessary params if available, assume accessLevel='manage' or pass it down if we had it.
+              // But MedicationHomePage default is 'manage', so it's fine.
+            ),
+          ),
+        );
+      } else {
+        Navigator.pushAndRemoveUntil(
+          context,
+          MaterialPageRoute(builder: (context) => MedicationHomePage()),
+          (route) => false,
+        );
+      }
     } catch (e) {
       if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(

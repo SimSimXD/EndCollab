@@ -8,8 +8,9 @@ import 'confirmAdd.dart';
 
 class MedDosagePage extends StatefulWidget {
   final Medication medication;
+  final String? targetUserId;
 
-  const MedDosagePage({super.key, required this.medication});
+  const MedDosagePage({super.key, required this.medication, this.targetUserId});
 
   @override
   State<MedDosagePage> createState() => _MedDosagePageState();
@@ -1076,12 +1077,12 @@ class _MedDosagePageState extends State<MedDosagePage> {
                                   }
 
                                   saveToMedication();
-
                                   Navigator.push(
                                     context,
                                     MaterialPageRoute(
                                       builder: (context) => MedDescriptionPage(
                                         medication: widget.medication,
+                                        targetUserId: widget.targetUserId,
                                       ),
                                     ),
                                   );

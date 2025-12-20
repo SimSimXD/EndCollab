@@ -12,6 +12,17 @@ import '../services/app_localizations.dart';
 
 
 class MedicationHomePage extends StatefulWidget {
+  final String? targetUserId;
+  final String? targetUserName;
+  final String accessLevel;
+
+  const MedicationHomePage({
+    super.key, 
+    this.targetUserId,
+    this.targetUserName,
+    this.accessLevel = 'manage',
+  });
+
   @override
   State<MedicationHomePage> createState() => _MedicationHomePageState();
 }
@@ -33,7 +44,9 @@ class _MedicationHomePageState extends State<MedicationHomePage> {
   Future<void> _loadMedications() async {
     setState(() => _isLoading = true);
     try {
-      final medications = await FirebaseService.getMedicationsFromFirebase();
+      final userId = widget.targetUserId;
+      print("Loading medications for user: ${userId ?? 'Current User'}");
+      final medications = await FirebaseService.getMedicationsFromFirebase(userId: userId);
       setState(() {
         _medications = medications;
         _isLoading = false;
@@ -48,10 +61,11 @@ class _MedicationHomePageState extends State<MedicationHomePage> {
     try {
       final User? user = FirebaseAuth.instance.currentUser;
       if (user == null) throw Exception("No user logged in");
+      final userId = widget.targetUserId ?? user.uid;
 
       await FirebaseFirestore.instance
           .collection('users')
-          .doc(user.uid)
+          .doc(userId)
           .collection('medications')
           .doc(medicationId)
           .delete();
@@ -67,12 +81,15 @@ class _MedicationHomePageState extends State<MedicationHomePage> {
     try {
       final User? user = FirebaseAuth.instance.currentUser;
       if (user == null) throw Exception("No user logged in");
+      final userId = widget.targetUserId ?? user.uid;
+
+      print("Toggling suspension for medication: ${medication.id} under user: $userId (Current Auth User: ${user.uid})");
 
       final newSuspendedStatus = !medication.suspended;
 
       await FirebaseFirestore.instance
           .collection('users')
-          .doc(user.uid)
+          .doc(userId)
           .collection('medications')
           .doc(medication.id)
           .update({
@@ -816,12 +833,22 @@ class _MedicationHomePageState extends State<MedicationHomePage> {
                 return Container(
                   margin: EdgeInsets.only(bottom: 16),
                   decoration: BoxDecoration(
-                    color: isSuspended ? Colors.grey[50] : Colors.white,
+                    color: isSuspended
+                        ? Colors.grey[50]
+                        : criticalStock
+                            ? Colors.red[50] // Critical stock color
+                            : lowStock
+                                ? Colors.orange[50] // Low stock color
+                                : Colors.white,
                     borderRadius: BorderRadius.circular(24),
                     boxShadow: [BoxShadow(color: Colors.black.withOpacity(0.05), blurRadius: 15, offset: Offset(0, 4))],
                     border: isSuspended
                         ? Border.all(color: Colors.grey[300]!, width: 1.5)
-                        : null,
+                        : criticalStock
+                             ? Border.all(color: Colors.red[200]!, width: 1.5)
+                             : lowStock
+                                  ? Border.all(color: Colors.orange[200]!, width: 1.5)
+                                  : null,
                   ),
                   child: Material(
                     color: Colors.transparent,
@@ -831,7 +858,12 @@ class _MedicationHomePageState extends State<MedicationHomePage> {
                         Navigator.push(
                           context,
                           MaterialPageRoute(
-                            builder: (_) => MedicationDetailPage(medication: med, onMedicationUpdated: _loadMedications),
+                            builder: (_) => MedicationDetailPage(
+                              medication: med,
+                              onMedicationUpdated: _loadMedications,
+                              accessLevel: widget.accessLevel,
+                              targetUserId: widget.targetUserId,
+                            ),
                           ),
                         );
                       },
@@ -864,14 +896,7 @@ class _MedicationHomePageState extends State<MedicationHomePage> {
                                           ),
                                         ],
                                       ),
-                                      SizedBox(height: 6),
-                                      Text(
-                                        "${_formatDosage(med.dosageQuantity, med.dosageUnit)} ${med.dosageUnit} • ${med.dosageForm}",
-                                        style: TextStyle(
-                                          color: isSuspended ? Colors.grey[500] : Colors.grey[600],
-                                          fontSize: 14,
-                                        ),
-                                      ),
+
                                       SizedBox(height: 8),
                                       Row(
                                         children: [
@@ -890,22 +915,7 @@ class _MedicationHomePageState extends State<MedicationHomePage> {
                                             ),
                                           ),
                                           SizedBox(width: 12),
-                                          if (lowStock && !isSuspended)
-                                            Container(
-                                              padding: EdgeInsets.symmetric(horizontal: 10, vertical: 4),
-                                              decoration: BoxDecoration(
-                                                color: criticalStock ? Colors.red[50] : Colors.orange[50],
-                                                borderRadius: BorderRadius.circular(10),
-                                                border: Border.all(color: criticalStock ? Colors.red.withOpacity(0.3) : Colors.orange.withOpacity(0.3)),
-                                              ),
-                                              child: Row(
-                                                children: [
-                                                  Icon(Icons.warning_amber_rounded, size: 12, color: criticalStock ? Colors.red : Colors.orange),
-                                                  SizedBox(width: 4),
-                                                  Text(criticalStock ? "Critical" : "Low", style: TextStyle(color: criticalStock ? Colors.red : Colors.orange, fontWeight: FontWeight.bold, fontSize: 11)),
-                                                ],
-                                              ),
-                                            ),
+
                                         ],
                                       ),
 
@@ -953,7 +963,7 @@ class _MedicationHomePageState extends State<MedicationHomePage> {
                                         color: Colors.red[400],
                                         size: 22
                                     ),
-                                    onPressed: () => _showDeleteDialog(med),
+                                    onPressed: widget.accessLevel == 'manage' ? () => _showDeleteDialog(med) : null,
                                   ),
                                 ),
                               ],
@@ -997,9 +1007,10 @@ class _MedicationHomePageState extends State<MedicationHomePage> {
               },
             ),
           ),
+
         ],
       ),
-      floatingActionButton: Container(
+      floatingActionButton: widget.accessLevel == 'manage' ? Container(
         width: 68,
         height: 68,
         decoration: BoxDecoration(
@@ -1012,13 +1023,18 @@ class _MedicationHomePageState extends State<MedicationHomePage> {
           child: InkWell(
             borderRadius: BorderRadius.circular(34),
             onTap: () async {
-              await Navigator.push(context, MaterialPageRoute(builder: (_) => AddMedicationNamePage()));
+              await Navigator.push(
+                  context,
+                  MaterialPageRoute(
+                      builder: (_) => AddMedicationNamePage(
+                            targetUserId: widget.targetUserId,
+                          )));
               await _loadMedications();
             },
             child: Icon(Icons.add_rounded, size: 36, color: Colors.white),
           ),
         ),
-      ),
+      ) : null,
       floatingActionButtonLocation: FloatingActionButtonLocation.endFloat,
     );
   }
@@ -1028,14 +1044,20 @@ class _MedicationHomePageState extends State<MedicationHomePage> {
     return Material(
       color: Colors.transparent,
       child: InkWell(
-        onTap: () => Navigator.pushReplacement(
-          context,
-          MaterialPageRoute(builder: (_) => HomePage()),
-        ),
+        onTap: () {
+          if (Navigator.canPop(context)) {
+            Navigator.pop(context);
+          } else {
+            Navigator.pushReplacement(
+              context,
+              MaterialPageRoute(builder: (_) => const HomePage()),
+            );
+          }
+        },
         borderRadius: BorderRadius.circular(14),
         child: Container(
-          width: 44,
-          height: 44,
+          width: 50,
+          height: 50,
           decoration: BoxDecoration(
             color: Colors.white.withOpacity(0.9),
             borderRadius: BorderRadius.circular(14),
@@ -1051,7 +1073,7 @@ class _MedicationHomePageState extends State<MedicationHomePage> {
             child: Icon(
               Icons.arrow_back_ios_new_rounded,
               color: Color(0xFF1A1A1A),
-              size: 20,
+              size: 26,
             ),
           ),
         ),
@@ -1071,8 +1093,8 @@ class _MedicationHomePageState extends State<MedicationHomePage> {
             onTap: _showFilterMenu,
             borderRadius: BorderRadius.circular(14),
             child: Container(
-              width: 44,
-              height: 44,
+              width: 50,
+              height: 50,
               decoration: BoxDecoration(
                 color: Colors.white.withOpacity(0.9),
                 borderRadius: BorderRadius.circular(14),
@@ -1088,7 +1110,7 @@ class _MedicationHomePageState extends State<MedicationHomePage> {
                 child: Icon(
                   Icons.filter_alt_rounded,
                   color: hasActiveFilters ? Colors.orange : Color(0xFF2E96B2),
-                  size: 20,
+                  size: 26,
                 ),
               ),
             ),
@@ -1127,8 +1149,8 @@ class _MedicationHomePageState extends State<MedicationHomePage> {
         },
         borderRadius: BorderRadius.circular(14),
         child: Container(
-          width: 44,
-          height: 44,
+          width: 50,
+          height: 50,
           decoration: BoxDecoration(
             color: Colors.white.withOpacity(0.9),
             borderRadius: BorderRadius.circular(14),
@@ -1144,7 +1166,7 @@ class _MedicationHomePageState extends State<MedicationHomePage> {
             child: Icon(
               Icons.analytics_outlined,
               color: Color(0xFF2E96B2),
-              size: 20,
+              size: 26,
             ),
           ),
         ),

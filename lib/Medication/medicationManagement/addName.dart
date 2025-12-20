@@ -15,7 +15,9 @@ import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:firebase_auth/firebase_auth.dart';
 
 class AddMedicationNamePage extends StatefulWidget {
-  const AddMedicationNamePage({super.key});
+  final String? targetUserId;
+
+  const AddMedicationNamePage({super.key, this.targetUserId});
 
   @override
   State<AddMedicationNamePage> createState() => _AddMedicationNamePageState();
@@ -1008,6 +1010,7 @@ class _AddMedicationNamePageState extends State<AddMedicationNamePage> {
           medication: medication,
           preSelectedForm: preSelectedForm,
           availableForms: availableForms,
+          targetUserId: widget.targetUserId,
         ),
       ),
     ).then((value) {
@@ -1025,6 +1028,7 @@ class _AddMedicationNamePageState extends State<AddMedicationNamePage> {
             builder: (_) => MedCategoryPage(
               medication: value,
               suggestedCategory: finalSuggestedCategory,
+              targetUserId: widget.targetUserId,
             ),
           ),
         );
@@ -1094,9 +1098,11 @@ class _AddMedicationNamePageState extends State<AddMedicationNamePage> {
 
       final normalizedName = name.trim().toLowerCase();
 
+      final userId = widget.targetUserId ?? user.uid;
+
       final snapshot = await FirebaseFirestore.instance
           .collection('users')
-          .doc(user.uid)
+          .doc(userId)
           .collection('medications')
           .get();
 

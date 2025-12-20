@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:firebase_auth/firebase_auth.dart';
 import 'package:cloud_firestore/cloud_firestore.dart';
 import 'Invitation.dart';
+import 'ElderlyMedicationDashboard.dart';
 import '../services/app_localizations.dart';
 
 class ManageConnections extends StatefulWidget {
@@ -291,7 +292,7 @@ class _ManageConnectionsState extends State<ManageConnections> {
         trailing: status == 'connected'
             ? PopupMenuButton<String>(
           icon: Icon(Icons.more_vert, color: Colors.grey),
-          onSelected: (value) => _handleMenuAction(value, userId, name, type),
+          onSelected: (value) => _handleMenuAction(value, userId, name, type, accessLevel),
           itemBuilder: (context) => [
             PopupMenuItem(
               value: 'view_profile',
@@ -358,7 +359,7 @@ class _ManageConnectionsState extends State<ManageConnections> {
     );
   }
 
-  void _handleMenuAction(String action, String userId, String name, String type) {
+  void _handleMenuAction(String action, String userId, String name, String type, String accessLevel) {
     switch (action) {
       case 'view_profile':
         _viewProfile(userId, name);
@@ -367,7 +368,7 @@ class _ManageConnectionsState extends State<ManageConnections> {
         _viewHealthData(userId, name);
         break;
       case 'view_medications':
-        _viewMedications(userId, name);
+        _viewMedications(userId, name, accessLevel);
         break;
       case 'remove':
         _showRemoveDialog(userId, name, type);
@@ -385,9 +386,17 @@ class _ManageConnectionsState extends State<ManageConnections> {
     print('View health data: $name ($userId)');
   }
 
-  void _viewMedications(String userId, String name) {
-    // TODO: Navigate to medications
-    print('View medications: $name ($userId)');
+  void _viewMedications(String userId, String name, String accessLevel) {
+    Navigator.push(
+      context,
+      MaterialPageRoute(
+        builder: (context) => ElderlyMedicationDashboard(
+          elderlyId: userId,
+          elderlyName: name,
+          accessLevel: accessLevel,
+        ),
+      ),
+    );
   }
 
   Widget _buildConnectionList(List<Map<String, dynamic>> connections, String type) {

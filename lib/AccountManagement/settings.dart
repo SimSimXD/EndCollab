@@ -182,51 +182,6 @@ class _SettingsPageState extends State<SettingsPage> {
 
             const SizedBox(height: 16),
 
-            // High Contrast Mode Toggle
-            Container(
-              margin: const EdgeInsets.symmetric(vertical: 4),
-              decoration: BoxDecoration(
-                color: Colors.white,
-                borderRadius: BorderRadius.circular(16),
-                boxShadow: [
-                  BoxShadow(
-                    color: Colors.black.withOpacity(0.06),
-                    blurRadius: 10,
-                    offset: const Offset(0, 4),
-                  ),
-                ],
-              ),
-              child: SwitchListTile(
-                contentPadding: const EdgeInsets.symmetric(horizontal: 20, vertical: 8),
-                shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
-                activeColor: const Color(0xFF2E96B2),
-                title: Text(
-                  AppLocalizations.of(context)!.translate('high_contrast_title'),
-                  style: const TextStyle(
-                    fontSize: 18,
-                    fontWeight: FontWeight.w600,
-                    color: Color(0xFF1A1A1A),
-                  ),
-                ),
-                subtitle: Text(
-                  AppLocalizations.of(context)!.translate('high_contrast_subtitle'),
-                  style: const TextStyle(fontSize: 14, color: Colors.grey),
-                ),
-                value: accessibilityProvider.highContrast,
-                onChanged: (val) {
-                  accessibilityProvider.setHighContrast(val);
-                  ScaffoldMessenger.of(context).showSnackBar(
-                    SnackBar(
-                      content: Text("High Contrast Mode ${val ? 'Enabled' : 'Disabled'}"),
-                      duration: const Duration(seconds: 1),
-                    ),
-                  );
-                },
-              ),
-            ),
-
-            const SizedBox(height: 16),
-
             // Eye Protection Mode Toggle
             Container(
               margin: const EdgeInsets.symmetric(vertical: 4),

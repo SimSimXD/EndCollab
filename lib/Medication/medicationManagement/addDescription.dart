@@ -7,8 +7,9 @@ import '../medicationModel.dart';
 
 class MedDescriptionPage extends StatefulWidget {
   final Medication medication;
+  final String? targetUserId;
 
-  const MedDescriptionPage({super.key, required this.medication});
+  const MedDescriptionPage({super.key, required this.medication, this.targetUserId});
 
   @override
   State<MedDescriptionPage> createState() => _MedDescriptionPageState();
@@ -438,6 +439,7 @@ class _MedDescriptionPageState extends State<MedDescriptionPage> {
                                   MaterialPageRoute(
                                     builder: (_) => MedRefillPage(
                                       medication: widget.medication,
+                                      targetUserId: widget.targetUserId,
                                     ),
                                   ),
                                 );
@@ -469,6 +471,7 @@ class _MedDescriptionPageState extends State<MedDescriptionPage> {
                                   MaterialPageRoute(
                                     builder: (_) => MedRefillPage(
                                       medication: widget.medication,
+                                      targetUserId: widget.targetUserId,
                                     ),
                                   ),
                                 );

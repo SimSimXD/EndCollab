@@ -7,12 +7,14 @@ class MedFormPage extends StatefulWidget {
   final Medication medication;
   final String? preSelectedForm; // Form from database (if any)
   final List<String>? availableForms; // Available forms from database
+  final String? targetUserId;
 
   const MedFormPage({
     super.key,
     required this.medication,
     this.preSelectedForm,
     this.availableForms,
+    this.targetUserId,
   });
 
   @override
@@ -103,6 +105,7 @@ class _MedFormPageState extends State<MedFormPage> {
           suggestedCategory: widget.medication.categories.isNotEmpty
               ? widget.medication.categories.first
               : null,
+          targetUserId: widget.targetUserId,
         ),
       ),
     );

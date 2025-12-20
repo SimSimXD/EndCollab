@@ -24,7 +24,16 @@ import 'FamilyConnect/ElderlyMedicationDashboard.dart';
 
 
 class HomePage extends StatefulWidget {
-  const HomePage({Key? key}) : super(key: key);
+  final String? targetUserId;
+  final String? targetUserName;
+  final String? accessLevel;
+
+  const HomePage({
+    Key? key,
+    this.targetUserId,
+    this.targetUserName,
+    this.accessLevel,
+  }) : super(key: key);
 
   @override
   State<HomePage> createState() => _HomePageState();
@@ -92,6 +101,15 @@ class _HomePageState extends State<HomePage> with SingleTickerProviderStateMixin
   }
 
   Future<void> fetchUserName() async {
+    if (widget.targetUserName != null) {
+      if (mounted) {
+        setState(() {
+          userName = widget.targetUserName!;
+        });
+      }
+      return;
+    }
+
     final user = FirebaseAuth.instance.currentUser;
     if (user == null) return;
 
@@ -159,7 +177,7 @@ class _HomePageState extends State<HomePage> with SingleTickerProviderStateMixin
       backgroundColor: Color(0xFFF8FAFB),
       drawer: _buildDrawer(), // Added drawer
       body: IndexedStack(index: _selectedIndex, children: pages),
-      bottomNavigationBar: _modernBottomNav(),
+      bottomNavigationBar: widget.targetUserId != null ? null : _modernBottomNav(),
     );
   }
 
@@ -187,6 +205,46 @@ class _HomePageState extends State<HomePage> with SingleTickerProviderStateMixin
     );
   }
 
+  // ---------------- RETURN NAVIGATION ----------------
+  Future<void> _handleReturnToMainProfile() async {
+    showDialog(
+      context: context,
+      barrierDismissible: false,
+      builder: (context) => Center(
+        child: Material(
+          type: MaterialType.transparency,
+          child: Container(
+            padding: const EdgeInsets.all(24),
+            decoration: BoxDecoration(
+              color: Colors.white,
+              borderRadius: BorderRadius.circular(16),
+              boxShadow: const [BoxShadow(color: Colors.black26, blurRadius: 10)],
+            ),
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                const CircularProgressIndicator(color: Color(0xFF2E96B2)),
+                const SizedBox(height: 16),
+                const Text(
+                  "Returning...",
+                  style: TextStyle(fontWeight: FontWeight.bold, fontSize: 16, color: Colors.black),
+                ),
+              ],
+            ),
+          ),
+        ),
+      ),
+    );
+
+    // Small delay to ensure UI updates and feels responsive/deliberate
+    await Future.delayed(const Duration(milliseconds: 800));
+
+    if (mounted) {
+      Navigator.pop(context); // Pop the dialog
+      Navigator.pop(context); // Pop the current dashboard page
+    }
+  }
+
   // ---------------- MODERN HEADER ----------------
   Widget _modernHeader() {
     return Row(
@@ -195,7 +253,9 @@ class _HomePageState extends State<HomePage> with SingleTickerProviderStateMixin
         Flexible(
           flex: 0,
           child: GestureDetector(
-            onTap: () => _scaffoldKey.currentState?.openDrawer(), // Added open drawer
+            onTap: widget.targetUserId != null
+                ? _handleReturnToMainProfile
+                : () => _scaffoldKey.currentState?.openDrawer(),
             child: Container(
               decoration: BoxDecoration(
                 shape: BoxShape.circle,
@@ -215,7 +275,11 @@ class _HomePageState extends State<HomePage> with SingleTickerProviderStateMixin
               child: CircleAvatar(
                 radius: 24,
                 backgroundColor: Colors.transparent,
-                child: Icon(Icons.person, color: Colors.white, size: 28),
+                child: Icon(
+                  widget.targetUserId != null ? Icons.arrow_back_rounded : Icons.person,
+                  color: Colors.white,
+                  size: 28,
+                ),
               ),
             ),
           ),
@@ -249,6 +313,11 @@ class _HomePageState extends State<HomePage> with SingleTickerProviderStateMixin
 
   // ---------------- NOTIFICATION BELL WITH BADGE ----------------
   Widget _buildNotificationBell() {
+    // Disable/Hide bell icon if we are viewing another user's dashboard
+    if (widget.targetUserId != null) {
+      return const SizedBox(width: 35, height: 35); // Placeholder to maintain spacing if needed, or just SizedBox.shrink()
+    }
+
     final user = FirebaseAuth.instance.currentUser;
     if (user == null) {
       return IconButton(
@@ -374,7 +443,11 @@ class _HomePageState extends State<HomePage> with SingleTickerProviderStateMixin
             onTap: () {
               Navigator.push(
                 context,
-                MaterialPageRoute(builder: (context) => MedicationHomePage()),
+                MaterialPageRoute(builder: (context) => MedicationHomePage(
+                  targetUserId: widget.targetUserId,
+                  targetUserName: widget.targetUserName,
+                  accessLevel: widget.accessLevel ?? 'manage',
+                )),
               );
             },
           ),
@@ -1073,6 +1146,125 @@ class _HomePageState extends State<HomePage> with SingleTickerProviderStateMixin
                       items: _elderlyConnections
                           .map((elderly) => elderly['elderlyName']?.toString() ?? 'Unknown')
                           .toList(),
+                      onTapItem: (item) async {
+                        Navigator.pop(context); // Close drawer
+
+                        // Show clear loading indicator
+                        showDialog(
+                          context: context,
+                          barrierDismissible: false,
+                          builder: (context) => Center(
+                            child: Material(
+                              type: MaterialType.transparency,
+                              child: Container(
+                                padding: const EdgeInsets.all(24),
+                                decoration: BoxDecoration(
+                                  color: Colors.white,
+                                  borderRadius: BorderRadius.circular(16),
+                                  boxShadow: [BoxShadow(color: Colors.black26, blurRadius: 10)],
+                                ),
+                                child: Column(
+                                  mainAxisSize: MainAxisSize.min,
+                                  children: [
+                                    const CircularProgressIndicator(color: Color(0xFF2E96B2)),
+                                    const SizedBox(height: 16),
+                                    Text(
+                                      "Opening ${item}...",
+                                      style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 16, color: Colors.black),
+                                    ),
+                                  ],
+                                ),
+                              ),
+                            ),
+                          ),
+                        );
+
+                        // Small delay to ensure UI updates and feels responsive/deliberate
+                        await Future.delayed(const Duration(milliseconds: 800));
+
+                        try {
+                          // Robust finding logic: Case insensitive key check for name
+                          final elderlyConnection = _elderlyConnections.firstWhere(
+                                (elderly) {
+                              final name = elderly['elderlyName'] ?? elderly['ElderlyName'] ?? elderly['name'] ?? elderly['Name'] ?? 'Unknown';
+                              return name.toString().trim() == item.trim();
+                            },
+                            orElse: () => {},
+                          );
+
+                          if (elderlyConnection.isNotEmpty) {
+                            // Robust ID check
+                            final id = elderlyConnection['elderlyId'] ??
+                                elderlyConnection['elderlyUserId'] ??
+                                elderlyConnection['uid'] ??
+                                elderlyConnection['id'] ??
+                                '';
+
+                              // Fetch the access level from the elderly's caregiverConnections collection
+                              String fetchedAccessLevel = 'view';
+                              final currentUser = FirebaseAuth.instance.currentUser;
+
+                              if (currentUser != null && id.toString().isNotEmpty) {
+                                try {
+                                  // Path: users/{elderlyId}/caregiverConnections/{caregiverId}
+                                  final accessDoc = await FirebaseFirestore.instance
+                                      .collection('users')
+                                      .doc(id.toString())
+                                      .collection('caregiverConnections')
+                                      .doc(currentUser.uid)
+                                      .get();
+
+                                  if (accessDoc.exists) {
+                                    final data = accessDoc.data();
+                                    if (data != null && data.containsKey('accessLevel')) {
+                                      fetchedAccessLevel = data['accessLevel'] ?? 'view';
+                                    }
+                                  }
+                                } catch (e) {
+                                  print("Error fetching access level: $e");
+                                  // Fallback to 'view' if fetch fails
+                                }
+                              }
+
+                              // Close loading dialog
+                              if (context.mounted) Navigator.of(context, rootNavigator: true).pop();
+
+                              if (id.toString().isNotEmpty) {
+                                Navigator.push(
+                                  context,
+                                  MaterialPageRoute(
+                                    settings: const RouteSettings(name: 'ElderlyDashboard'),
+                                    builder: (context) => ElderlyMedicationDashboard(
+                                      elderlyId: id.toString(),
+                                      elderlyName: item,
+                                      accessLevel: fetchedAccessLevel,
+                                    ),
+                                  ),
+                                );
+                              } else {
+                                ScaffoldMessenger.of(context).showSnackBar(
+                                  SnackBar(content: Text("Error: connection ID is missing for $item"), backgroundColor: Colors.red),
+                                );
+                              }
+                          } else {
+                            // Close loading dialog if connection not found
+                            if (context.mounted) Navigator.of(context, rootNavigator: true).pop();
+                            
+                            ScaffoldMessenger.of(context).showSnackBar(
+                              SnackBar(content: Text("Error: Could not find data for $item"), backgroundColor: Colors.red),
+                            );
+                          }
+                        } catch (e) {
+                          // Close loading dialog if open
+                          try {
+                            Navigator.of(context, rootNavigator: true).pop(); 
+                          } catch (_) {}
+                          
+                          ScaffoldMessenger.of(context).showSnackBar(
+                            SnackBar(content: Text("Navigation Error: $e"), backgroundColor: Colors.red),
+                          );
+                        }
+                      },
                     ),
 
                   // Caregiver Connections Section
@@ -1083,6 +1275,10 @@ class _HomePageState extends State<HomePage> with SingleTickerProviderStateMixin
                       items: _caregiverConnections
                           .map((caregiver) => caregiver['caregiverName']?.toString() ?? 'Unknown')
                           .toList(),
+                      onTapItem: (item) {
+                        // Placeholder for caregiver navigation
+                        print("Tapped caregiver: $item");
+                      },
                     ),
 
                   // Settings Option - Moved to Bottom
@@ -1199,6 +1395,7 @@ class _HomePageState extends State<HomePage> with SingleTickerProviderStateMixin
     required String title,
     required IconData icon,
     required List<String> items,
+    required Function(String) onTapItem,
   }) {
     final textScale = Provider.of<TextSizeProvider>(context).textScaleFactor;
     return Padding(
@@ -1276,24 +1473,7 @@ class _HomePageState extends State<HomePage> with SingleTickerProviderStateMixin
                   size: 20 * textScale,
                 ),
                 onTap: () {
-                  Navigator.pop(context);
-                  // Find the elderly ID from the connections list
-                  final elderlyConnection = _elderlyConnections.firstWhere(
-                        (elderly) => elderly['elderlyName'] == item,
-                    orElse: () => {},
-                  );
-
-                  if (elderlyConnection.isNotEmpty) {
-                    Navigator.push(
-                      context,
-                      MaterialPageRoute(
-                        builder: (context) => ElderlyMedicationDashboard(
-                          elderlyId: elderlyConnection['elderlyId'] ?? '',
-                          elderlyName: item,
-                        ),
-                      ),
-                    );
-                  }
+                  onTapItem(item);
                 },
               ),
             ),

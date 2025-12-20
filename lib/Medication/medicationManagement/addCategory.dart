@@ -6,11 +6,13 @@ import 'addDosage.dart';
 class MedCategoryPage extends StatefulWidget {
   final Medication medication;
   final String? suggestedCategory;
+  final String? targetUserId;
 
   const MedCategoryPage({
     super.key,
     required this.medication,
     this.suggestedCategory,
+    this.targetUserId,
   });
 
   @override
@@ -181,7 +183,10 @@ class _MedCategoryPageState extends State<MedCategoryPage> {
     Navigator.push(
       context,
       MaterialPageRoute(
-        builder: (context) => MedDosagePage(medication: widget.medication),
+        builder: (context) => MedDosagePage(
+          medication: widget.medication,
+          targetUserId: widget.targetUserId,
+        ),
       ),
     );
   }

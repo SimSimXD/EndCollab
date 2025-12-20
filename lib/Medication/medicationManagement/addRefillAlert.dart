@@ -7,7 +7,9 @@ import 'confirmAdd.dart';
 
 class MedRefillPage extends StatefulWidget {
   final Medication medication;
-  const MedRefillPage({super.key, required this.medication});
+  final String? targetUserId;
+
+  const MedRefillPage({super.key, required this.medication, this.targetUserId});
 
   @override
   State<MedRefillPage> createState() => _MedRefillPageState();
@@ -151,7 +153,10 @@ class _MedRefillPageState extends State<MedRefillPage> {
     Navigator.push(
       context,
       MaterialPageRoute(
-        builder: (context) => MedReviewPage(medication: widget.medication),
+        builder: (context) => MedReviewPage(
+          medication: widget.medication,
+          targetUserId: widget.targetUserId,
+        ),
       ),
     );
   }
