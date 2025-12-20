@@ -428,7 +428,7 @@ class _NutritionMealPageState extends State<NutritionMealPage> {
                       iconPath: "assets/icons/breakfast.png",
                       color: Color(0xFFFF6B6B),
                       gradient: LinearGradient(
-                        colors: [Color(0xFFFF6B6B), Color(0xFFFF8E8E)],
+                        colors: [Color(0xFFC02222), Color(0xFFFF8E8E)],
                         begin: Alignment.topLeft,
                         end: Alignment.bottomRight,
                       ),
@@ -438,7 +438,7 @@ class _NutritionMealPageState extends State<NutritionMealPage> {
                       iconPath: "assets/icons/lunch.png",
                       color: Color(0xFF4EAFA4),
                       gradient: LinearGradient(
-                        colors: [Color(0xFF4EAFA4), Color(0xFF5AECE2)],
+                        colors: [Color(0xFF05897D), Color(0xFF5AECE2)],
                         begin: Alignment.topLeft,
                         end: Alignment.bottomRight,
                       ),
@@ -448,7 +448,7 @@ class _NutritionMealPageState extends State<NutritionMealPage> {
                       iconPath: "assets/icons/dinner.png",
                       color: Color(0xFFFF6B9D),
                       gradient: LinearGradient(
-                        colors: [Color(0xFFFF6B9D), Color(0xFFFF8FB3)],
+                        colors: [Color(0xFFAC1C4F), Color(0xFFFF8FB3)],
                         begin: Alignment.topLeft,
                         end: Alignment.bottomRight,
                       ),
@@ -458,7 +458,7 @@ class _NutritionMealPageState extends State<NutritionMealPage> {
                       iconPath: "assets/icons/snacks.png",
                       color: Color(0xFF5AC8FF),
                       gradient: LinearGradient(
-                        colors: [Color(0xFF5AC8FF), Color(0xFF82D1F6)],
+                        colors: [Color(0xFF0873A8), Color(0xFF82D1F6)],
                         begin: Alignment.topLeft,
                         end: Alignment.bottomRight,
                       ),
@@ -1403,7 +1403,7 @@ class _DailySummaryPageState extends State<DailySummaryPage> {
         ),
         actions: [
           IconButton(
-            icon: Icon(Icons.analytics_rounded, size: 22),
+            icon: Icon(Icons.analytics_rounded, size: 35),
             onPressed: () {
               _navigateToAnalyticsPage(
                 context,
@@ -1893,11 +1893,27 @@ class _DailySummaryPageState extends State<DailySummaryPage> {
     required double dailyCarbsGoal,
     required double dailyFatGoal,
   }) {
+    // Calculate the number of days in the selected filter
+    int filterDays = _calculateFilterDays();
+
+    // Calculate average daily values for multi-day filters
+    double averageDailyCalories = totalCalories / filterDays;
+    double averageDailyProtein = totalProtein / filterDays;
+    double averageDailyCarbs = totalCarbs / filterDays;
+    double averageDailyFat = totalFat / filterDays;
+
+    // Determine which values to use for display
+    bool useAverage = _shouldUseAverageValues();
+    double displayCalories = useAverage ? averageDailyCalories : totalCalories;
+    double displayProtein = useAverage ? averageDailyProtein : totalProtein;
+    double displayCarbs = useAverage ? averageDailyCarbs : totalCarbs;
+    double displayFat = useAverage ? averageDailyFat : totalFat;
+
     // Calculate goal percentages
-    final calorieGoalPercentage = (totalCalories / dailyCalorieGoal) * 100;
-    final proteinGoalPercentage = (totalProtein / dailyProteinGoal) * 100;
-    final carbsGoalPercentage = (totalCarbs / dailyCarbsGoal) * 100;
-    final fatGoalPercentage = (totalFat / dailyFatGoal) * 100;
+    final calorieGoalPercentage = (displayCalories / dailyCalorieGoal) * 100;
+    final proteinGoalPercentage = (displayProtein / dailyProteinGoal) * 100;
+    final carbsGoalPercentage = (displayCarbs / dailyCarbsGoal) * 100;
+    final fatGoalPercentage = (displayFat / dailyFatGoal) * 100;
 
     // Get age-specific suggestion based on calories
     String getCalorieSuggestion() {
@@ -1980,7 +1996,9 @@ class _DailySummaryPageState extends State<DailySummaryPage> {
                     ),
                     if (_userAge != null)
                       Text(
-                        "Daily goal: ${dailyCalorieGoal.toInt()} kcal (age-adjusted)",
+                        useAverage
+                            ? "Daily average: ${displayCalories.toInt()} / ${dailyCalorieGoal.toInt()} kcal"
+                            : "Daily goal: ${dailyCalorieGoal.toInt()} kcal (age-adjusted)",
                         style: TextStyle(
                           fontSize: 12,
                           color: Colors.grey[600],
@@ -1993,7 +2011,7 @@ class _DailySummaryPageState extends State<DailySummaryPage> {
           ),
           const SizedBox(height: 12),
 
-          // Calorie Summary - BIG AND SIMPLE
+          // Calorie Summary
           Container(
             padding: const EdgeInsets.all(12),
             decoration: BoxDecoration(
@@ -2006,17 +2024,17 @@ class _DailySummaryPageState extends State<DailySummaryPage> {
                   mainAxisAlignment: MainAxisAlignment.spaceBetween,
                   children: [
                     Text(
-                      "🔥 CALORIES",
+                      useAverage ? "🔥 AVERAGE CALORIES" : "🔥 TODAY'S CALORIES",
                       style: TextStyle(
-                        fontSize: 15, // Smaller font
+                        fontSize: 13,
                         fontWeight: FontWeight.bold,
                         color: Colors.white,
                       ),
                     ),
                     Text(
-                      "${totalCalories.toInt()} / ${dailyCalorieGoal.toInt()} kcal",
+                      "${displayCalories.toInt()} / ${dailyCalorieGoal.toInt()} kcal",
                       style: TextStyle(
-                        fontSize: 16, // Smaller font
+                        fontSize: 13, // Smaller font
                         fontWeight: FontWeight.bold,
                         color: Colors.white,
                       ),
@@ -2047,7 +2065,7 @@ class _DailySummaryPageState extends State<DailySummaryPage> {
 
           // Macronutrient Summary - SIMPLE VISUAL
           Text(
-            "Your Food Balance:",
+            useAverage ? "Your Daily Average Food Balance:" : "Your Food Balance Today:",
             style: TextStyle(
               fontSize: 14, // Smaller font
               fontWeight: FontWeight.w600,
@@ -2061,29 +2079,32 @@ class _DailySummaryPageState extends State<DailySummaryPage> {
             children: [
               _buildSimpleMacroBar(
                 label: "Protein 🥩",
-                value: totalProtein,
+                value: displayProtein,
                 goal: dailyProteinGoal,
                 percentage: proteinGoalPercentage,
                 color: Colors.blue,
                 suggestion: getProteinSuggestion(),
+                useAverage: useAverage,
               ),
               const SizedBox(height: 8),
               _buildSimpleMacroBar(
                 label: "Carbs 🍚",
-                value: totalCarbs,
+                value: displayCarbs,
                 goal: dailyCarbsGoal,
                 percentage: carbsGoalPercentage,
                 color: Colors.green,
                 suggestion: _getCarbsSuggestion(carbsPercentage),
+                useAverage: useAverage,
               ),
               const SizedBox(height: 8),
               _buildSimpleMacroBar(
                 label: "Fat 🥑",
-                value: totalFat,
+                value: displayFat,
                 goal: dailyFatGoal,
                 percentage: fatGoalPercentage,
                 color: Colors.amber,
                 suggestion: _getFatSuggestion(fatPercentage),
+                useAverage: useAverage,
               ),
             ],
           ),
@@ -2115,7 +2136,7 @@ class _DailySummaryPageState extends State<DailySummaryPage> {
                             ? "Age-Healthy Tip:"
                             : "Simple Tip:",
                         style: TextStyle(
-                          fontSize: 14, // Smaller font
+                          fontSize: 14,
                           fontWeight: FontWeight.w600,
                           color: Colors.grey[800],
                         ),
@@ -2124,7 +2145,7 @@ class _DailySummaryPageState extends State<DailySummaryPage> {
                       Text(
                         _getSimpleTip(proteinPercentage, carbsPercentage, fatPercentage),
                         style: TextStyle(
-                          fontSize: 12, // Smaller font
+                          fontSize: 14,
                           color: Colors.grey[600],
                         ),
                       ),
@@ -2137,6 +2158,52 @@ class _DailySummaryPageState extends State<DailySummaryPage> {
         ],
       ),
     );
+  }
+
+  // calculate number of days in the selected filter
+  int _calculateFilterDays() {
+    final now = DateTime.now();
+
+    switch (_selectedFilter) {
+      case 'Today':
+        return 1;
+      case 'Yesterday':
+        return 1;
+      case 'Last 7 Days':
+        return 7;
+      case 'This Month':
+      // Get number of days in current month
+        final firstDayOfMonth = DateTime(now.year, now.month, 1);
+        final lastDayOfMonth = DateTime(now.year, now.month + 1, 0);
+        return lastDayOfMonth.day - firstDayOfMonth.day + 1;
+      case 'Custom Date':
+        if (_selectedDate != null) {
+          return 1;
+        }
+        return 1;
+      case 'All Time':
+      default:
+      // For "All Time", calculate based on meal dates
+        final allMeals = widget.mealLogs.entries.expand((entry) => entry.value).toList();
+        if (allMeals.isEmpty) return 1;
+
+        // Get earliest and latest meal dates
+        final dates = allMeals.map((meal) => meal.date).toList();
+        dates.sort();
+        final earliestDate = dates.first;
+        final latestDate = dates.last;
+
+        // Calculate days between earliest and latest meal
+        final daysDifference = latestDate.difference(earliestDate).inDays + 1;
+        return daysDifference > 0 ? daysDifference : 1;
+    }
+  }
+
+// Helper method to determine if we should use average values
+  bool _shouldUseAverageValues() {
+    return _selectedFilter == 'Last 7 Days' ||
+        _selectedFilter == 'This Month' ||
+        _selectedFilter == 'All Time';
   }
 
   String _getCarbsSuggestion(double carbsPercentage) {
@@ -2167,6 +2234,7 @@ class _DailySummaryPageState extends State<DailySummaryPage> {
     required double percentage,
     required Color color,
     required String suggestion,
+    required bool useAverage,
   }) {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
@@ -2177,15 +2245,15 @@ class _DailySummaryPageState extends State<DailySummaryPage> {
             Text(
               label,
               style: TextStyle(
-                fontSize: 14, // Smaller font
+                fontSize: 15,
                 fontWeight: FontWeight.w600,
                 color: Colors.grey[700],
               ),
             ),
             Text(
-              "${value.toInt()}g",
+              "${value.toStringAsFixed(1)}g",
               style: TextStyle(
-                fontSize: 14, // Smaller font
+                fontSize: 16,
                 fontWeight: FontWeight.bold,
                 color: color,
               ),
@@ -2214,7 +2282,7 @@ class _DailySummaryPageState extends State<DailySummaryPage> {
         Text(
           suggestion,
           style: TextStyle(
-            fontSize: 12, // Smaller font
+            fontSize: 14,
             color: Colors.grey[600],
           ),
         ),
@@ -2437,7 +2505,7 @@ class _DailySummaryPageState extends State<DailySummaryPage> {
     return Container(
       padding: const EdgeInsets.all(12), // Reduced padding
       decoration: BoxDecoration(
-        color: Colors.white,
+        color: Colors.white60,
         borderRadius: BorderRadius.circular(16), // Smaller radius
         boxShadow: [
           BoxShadow(

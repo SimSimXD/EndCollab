@@ -97,7 +97,7 @@ class _SetDailyWaterGoalState extends State<SetDailyWaterGoal> {
                   Text(
                     "${widget.currentGoal ~/ glassSize} glasses • ${widget.currentGoal} ml",
                     style: TextStyle(
-                      fontSize: 24,
+                      fontSize: 23,
                       fontWeight: FontWeight.bold,
                       color: Color(0xFF2E96B2),
                     ),
@@ -123,9 +123,9 @@ class _SetDailyWaterGoalState extends State<SetDailyWaterGoal> {
             Row(
               children: [
                 _buildGoalOption(6, "6 Glasses", "1500 ml"),
-                SizedBox(width: 12),
+                SizedBox(width: 13),
                 _buildGoalOption(8, "8 Glasses", "2000 ml"),
-                SizedBox(width: 12),
+                SizedBox(width: 13),
                 _buildGoalOption(10, "10 Glasses", "2500 ml"),
               ],
             ),
