@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'dart:io';
+import 'package:cloud_firestore/cloud_firestore.dart';
 import '../../services/app_localizations.dart';
 import '../../services/firebase_service.dart';
 import '../medicationHome.dart';
@@ -18,12 +19,47 @@ class MedReviewPage extends StatefulWidget {
 
 class _MedReviewPageState extends State<MedReviewPage> {
   bool _isSaving = false;
+  bool _highDosageConfirmed = false;
+  late Medication _medication;
+
+  @override
+  void initState() {
+    super.initState();
+    // Create a deep copy of the medication to ensure edits don't affect previous pages
+    _medication = widget.medication.copyWith(
+      categories: List.from(widget.medication.categories),
+      duration: Map.from(widget.medication.duration),
+    );
+  }
   
   final List<String> frequencyOptions = [
     'Once daily', 'Twice a day', '3 times a day', '4 times a day',
     'Every 4 hours', 'Every 6 hours', 'Every 8 hours', 'Every 12 hours',
     'Weekly', 'As needed',
   ];
+
+  final List<String> formOptions = [
+    'Tablet', 'Pill', 'Capsule', 'Liquid', 'Solution (fluid)', 'Syrup',
+    'Injection', 'Drops', 'Inhaler', 'Spray', 'Cream', 'Ointment',
+    'Powder', 'Patch',
+  ];
+
+  final Map<String, String> formToDefaultUnit = {
+    'Tablet': 'tablet(s)',
+    'Pill': 'tablet(s)',
+    'Capsule': 'capsule(s)',
+    'Liquid': 'ml',
+    'Solution (fluid)': 'ml',
+    'Syrup': 'ml',
+    'Injection': 'ml',
+    'Drops': 'drops',
+    'Inhaler': 'puff(s)',
+    'Spray': 'spray(s)',
+    'Cream': 'application(s)',
+    'Ointment': 'application(s)',
+    'Powder': 'mg',
+    'Patch': 'patch',
+  };
 
   final List<String> mealTimingOptions = [
     'Before meal', 'After meal', 'With meal', 'On empty stomach', 'Before bedtime', 'Anytime',
@@ -37,8 +73,46 @@ class _MedReviewPageState extends State<MedReviewPage> {
 
   Future<void> _saveAndNavigate() async {
     setState(() => _isSaving = true);
+
+    // Validation
+    if (_medication.name.trim().isEmpty) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(
+            content: Text(AppLocalizations.of(context)!.translate('name_required_error')),
+            backgroundColor: Colors.red,
+          ),
+        );
+        setState(() => _isSaving = false);
+      }
+      return;
+    }
+
+    if (_medication.dosageQuantity <= 0) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(
+            content: Text(AppLocalizations.of(context)!.translate('dosage_error')),
+            backgroundColor: Colors.red,
+          ),
+        );
+        setState(() => _isSaving = false);
+      }
+      return;
+    }
+    
+      // High dosage warning
+      if (_medication.dosageQuantity > 5 && !_highDosageConfirmed) {
+        bool confirm = await _showHighDosageWarning(_medication.dosageQuantity, _medication.dosageUnit);
+        if (!confirm) {
+          setState(() => _isSaving = false);
+          return;
+        }
+        _highDosageConfirmed = true;
+      }
+
     try {
-      await FirebaseService.saveMedicationToFirebase(widget.medication, targetUserId: widget.targetUserId);
+      await FirebaseService.saveMedicationToFirebase(_medication, targetUserId: widget.targetUserId);
 
       if (!mounted) return;
 
@@ -156,7 +230,7 @@ class _MedReviewPageState extends State<MedReviewPage> {
                           ),
                           Expanded(
                             child: Text(
-                              widget.medication.name,
+                              _medication.name,
                               style: const TextStyle(
                                 color: Colors.white,
                                 fontSize: 26,
@@ -232,25 +306,25 @@ class _MedReviewPageState extends State<MedReviewPage> {
                             Icons.access_time_rounded, 
                             AppLocalizations.of(context)!.translate('frequency'), 
  
-                            _getLocalizedLabel(widget.medication.frequency),
+                            _getLocalizedLabel(_medication.frequency),
                             onTap: () => _showEditFrequencyDialog(),
                           ),
                           _buildInfoRow(
                             Icons.restaurant_rounded, 
                             AppLocalizations.of(context)!.translate('timing_label'),
-                            _getLocalizedLabel(widget.medication.mealTiming),
+                            _getLocalizedLabel(_medication.mealTiming),
                             onTap: () => _showEditTimingDialog(),
                           ),
                           _buildInfoRow(
                             Icons.medication_rounded, 
                             AppLocalizations.of(context)!.translate('dosage'), 
-                            "${_formatDosageQuantity(widget.medication.dosageQuantity)} ${_getLocalizedLabel(widget.medication.dosageUnit)}",
+                            "${_formatDosageQuantity(_medication.dosageQuantity)} ${_getLocalizedLabel(_medication.dosageUnit)}",
                             onTap: () => _showEditDosageDialog(),
                           ),
                           _buildInfoRow(
                             Icons.calendar_today_rounded, 
                             AppLocalizations.of(context)!.translate('duration_label'), 
-                            _formatDuration(widget.medication.duration),
+                            _formatDuration(_medication.duration),
                             onTap: () => _showEditDurationDialog(),
                           ),
                           
@@ -260,18 +334,18 @@ class _MedReviewPageState extends State<MedReviewPage> {
                           _buildInfoRow(
                             Icons.inventory_2_rounded, 
                             AppLocalizations.of(context)!.translate('current_stock'), 
-                            "${widget.medication.stock} ${_getLocalizedLabel(widget.medication.dosageUnit)}",
+                            "${_medication.stock} ${_getLocalizedLabel(_medication.dosageUnit)}",
                             onTap: () => _showEditStockDialog(),
                           ),
                           _buildInfoRow(
                             Icons.notifications_active_rounded, 
                             AppLocalizations.of(context)!.translate('refill_alert'), 
-                            "${AppLocalizations.of(context)!.translate('refill_alert_desc_prefix')} ${widget.medication.refillThreshold} ${_getLocalizedLabel(widget.medication.dosageUnit)}",
+                            "${AppLocalizations.of(context)!.translate('refill_alert_desc_prefix')} ${_medication.refillThreshold} ${_getLocalizedLabel(_medication.dosageUnit)}",
                             onTap: () => _showEditRefillDialog(),
                           ),
                           
                           const SizedBox(height: 30),
-                          if (widget.medication.categories.isNotEmpty) ...[
+                          if (_medication.categories.isNotEmpty) ...[
                             _buildSectionTitle(AppLocalizations.of(context)!.translate('categories'), themeColor),
                             const SizedBox(height: 12),
                             GestureDetector(
@@ -280,7 +354,7 @@ class _MedReviewPageState extends State<MedReviewPage> {
                                 spacing: 8,
                                 runSpacing: 8,
                                 children: [
-                                  ...widget.medication.categories.map((cat) => Chip(
+                                  ..._medication.categories.map((cat) => Chip(
                                     label: Text(cat),
                                     backgroundColor: themeColor.withOpacity(0.1),
                                     labelStyle: TextStyle(color: themeColor, fontWeight: FontWeight.bold),
@@ -366,20 +440,20 @@ class _MedReviewPageState extends State<MedReviewPage> {
           width: 80,
           height: 80,
           decoration: BoxDecoration(
-            color: _getColorFromValue(widget.medication.color).withOpacity(0.1),
+            color: _getColorFromValue(_medication.color).withOpacity(0.1),
             borderRadius: BorderRadius.circular(20),
-            border: Border.all(color: _getColorFromValue(widget.medication.color).withOpacity(0.3)),
+            border: Border.all(color: _getColorFromValue(_medication.color).withOpacity(0.3)),
           ),
-          child: widget.medication.imagePath.isNotEmpty 
+          child: _medication.imagePath.isNotEmpty 
             ? ClipRRect(
                 borderRadius: BorderRadius.circular(20),
                 child: Image.file(
-                  File(widget.medication.imagePath),
+                  File(_medication.imagePath),
                   fit: BoxFit.cover,
-                  errorBuilder: (c, e, s) => Icon(_getIconFromCodePoint(widget.medication.icon), size: 40, color: _getColorFromValue(widget.medication.color)),
+                  errorBuilder: (c, e, s) => Icon(_getIconFromCodePoint(_medication.icon), size: 40, color: _getColorFromValue(_medication.color)),
                 ),
               )
-            : Icon(_getIconFromCodePoint(widget.medication.icon), size: 40, color: _getColorFromValue(widget.medication.color)),
+            : Icon(_getIconFromCodePoint(_medication.icon), size: 40, color: _getColorFromValue(_medication.color)),
         ),
         const SizedBox(width: 20),
         Expanded(
@@ -393,7 +467,7 @@ class _MedReviewPageState extends State<MedReviewPage> {
                   children: [
                     Expanded(
                       child: Text(
-                        widget.medication.name,
+                        _medication.name,
                         style: const TextStyle(fontSize: 24, fontWeight: FontWeight.bold, color: Colors.black87),
                       ),
                     ),
@@ -402,7 +476,7 @@ class _MedReviewPageState extends State<MedReviewPage> {
                 ),
                 const SizedBox(height: 4),
                 Text(
-                  widget.medication.dosageForm,
+                  _medication.dosageForm,
                   style: TextStyle(fontSize: 16, color: Colors.grey.shade600, fontWeight: FontWeight.w500),
                 ),
               ],
@@ -461,63 +535,107 @@ class _MedReviewPageState extends State<MedReviewPage> {
   }
 
   void _showEditStockDialog() {
-    final controller = TextEditingController(text: widget.medication.stock.toString());
+    final controller = TextEditingController(text: _medication.stock.toString());
+    String? errorText;
+
     showDialog(
       context: context,
-      builder: (context) => AlertDialog(
-        title: Text(AppLocalizations.of(context)!.translate('edit_stock')),
-        content: TextField(
-          controller: controller,
-          keyboardType: TextInputType.number,
-          autofocus: true,
-          decoration: InputDecoration(labelText: AppLocalizations.of(context)!.translate('current_stock')),
-        ),
-        actions: [
-          TextButton(onPressed: () => Navigator.pop(context), child: Text(AppLocalizations.of(context)!.translate('cancel'))),
-          TextButton(
-            onPressed: () {
-              setState(() {
-                widget.medication.stock = int.tryParse(controller.text) ?? widget.medication.stock;
-              });
-              Navigator.pop(context);
+      builder: (context) => StatefulBuilder(
+        builder: (context, setDialogState) => AlertDialog(
+          title: Text(AppLocalizations.of(context)!.translate('edit_stock')),
+          content: TextField(
+            controller: controller,
+            keyboardType: TextInputType.number,
+            autofocus: true,
+            decoration: InputDecoration(
+              labelText: AppLocalizations.of(context)!.translate('current_stock'),
+              errorText: errorText,
+            ),
+            onChanged: (val) {
+              if (errorText != null) {
+                setDialogState(() => errorText = null);
+              }
             },
-            child: Text(AppLocalizations.of(context)!.translate('update')),
           ),
-        ],
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.pop(context), 
+              child: Text(AppLocalizations.of(context)!.translate('cancel'))
+            ),
+            TextButton(
+              onPressed: () {
+                final int? val = int.tryParse(controller.text);
+                if (val == null || val < 0) {
+                  setDialogState(() {
+                    errorText = AppLocalizations.of(context)!.translate('invalid_stock_error') ?? 'Invalid stock';
+                  });
+                  return;
+                }
+                setState(() {
+                  _medication.stock = val;
+                });
+                Navigator.pop(context);
+              },
+              child: Text(AppLocalizations.of(context)!.translate('update')),
+            ),
+          ],
+        ),
       ),
     );
   }
 
   void _showEditRefillDialog() {
-    final controller = TextEditingController(text: widget.medication.refillThreshold.toString());
+    final controller = TextEditingController(text: _medication.refillThreshold.toString());
+    String? errorText;
+
     showDialog(
       context: context,
-      builder: (context) => AlertDialog(
-        title: Text(AppLocalizations.of(context)!.translate('edit_refill_threshold')),
-        content: TextField(
-          controller: controller,
-          keyboardType: TextInputType.number,
-          autofocus: true,
-          decoration: InputDecoration(labelText: AppLocalizations.of(context)!.translate('remind_below')),
-        ),
-        actions: [
-          TextButton(onPressed: () => Navigator.pop(context), child: Text(AppLocalizations.of(context)!.translate('cancel'))),
-          TextButton(
-            onPressed: () {
-              setState(() {
-                widget.medication.refillThreshold = int.tryParse(controller.text) ?? widget.medication.refillThreshold;
-              });
-              Navigator.pop(context);
+      builder: (context) => StatefulBuilder(
+        builder: (context, setDialogState) => AlertDialog(
+          title: Text(AppLocalizations.of(context)!.translate('edit_refill_threshold')),
+          content: TextField(
+            controller: controller,
+            keyboardType: TextInputType.number,
+            autofocus: true,
+            decoration: InputDecoration(
+              labelText: AppLocalizations.of(context)!.translate('remind_below'),
+              errorText: errorText,
+            ),
+            onChanged: (val) {
+              if (errorText != null) {
+                setDialogState(() => errorText = null);
+              }
             },
-            child: Text(AppLocalizations.of(context)!.translate('update')),
           ),
-        ],
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.pop(context), 
+              child: Text(AppLocalizations.of(context)!.translate('cancel'))
+            ),
+            TextButton(
+              onPressed: () {
+                final int? val = int.tryParse(controller.text);
+                if (val == null || val < 0) {
+                  setDialogState(() {
+                    errorText = AppLocalizations.of(context)!.translate('invalid_stock_error'); 
+                  });
+                  return;
+                }
+                setState(() {
+                  _medication.refillThreshold = val;
+                });
+                Navigator.pop(context);
+              },
+              child: Text(AppLocalizations.of(context)!.translate('update')),
+            ),
+          ],
+        ),
       ),
     );
   }
 
   void _showEditFrequencyDialog() {
-    String currentFrequency = widget.medication.frequency;
+    String currentFrequency = _medication.frequency;
     if (!frequencyOptions.contains(currentFrequency)) {
       currentFrequency = frequencyOptions.first;
     }
@@ -540,7 +658,7 @@ class _MedReviewPageState extends State<MedReviewPage> {
             TextButton(onPressed: () => Navigator.pop(context), child: Text(AppLocalizations.of(context)!.translate('cancel'))),
             TextButton(
               onPressed: () {
-                setState(() => widget.medication.frequency = currentFrequency);
+                setState(() => _medication.frequency = currentFrequency);
                 Navigator.pop(context);
               },
               child: Text(AppLocalizations.of(context)!.translate('save')),
@@ -552,7 +670,7 @@ class _MedReviewPageState extends State<MedReviewPage> {
   }
 
   void _showEditTimingDialog() {
-    String currentTiming = widget.medication.mealTiming;
+    String currentTiming = _medication.mealTiming;
     if (!mealTimingOptions.contains(currentTiming)) {
       currentTiming = mealTimingOptions.first;
     }
@@ -575,7 +693,7 @@ class _MedReviewPageState extends State<MedReviewPage> {
             TextButton(onPressed: () => Navigator.pop(context), child: Text(AppLocalizations.of(context)!.translate('cancel'))),
             TextButton(
               onPressed: () {
-                setState(() => widget.medication.mealTiming = currentTiming);
+                setState(() => _medication.mealTiming = currentTiming);
                 Navigator.pop(context);
               },
               child: Text(AppLocalizations.of(context)!.translate('save')),
@@ -587,11 +705,20 @@ class _MedReviewPageState extends State<MedReviewPage> {
   }
 
   void _showEditDosageDialog() {
-    final qtyController = TextEditingController(text: widget.medication.dosageQuantity.toString());
-    String currentUnit = widget.medication.dosageUnit;
-    if (!unitOptions.contains(currentUnit)) {
-      currentUnit = unitOptions.first;
+    final  qtyController = TextEditingController(text: _formatDosageQuantity(_medication.dosageQuantity));
+    // Use filtered units based on current form
+    final List<String> availableUnits = _getFilteredUnits();
+    
+    // Ensure current unit is in list, if not default to first available
+    String currentUnit = _medication.dosageUnit;
+    if (!availableUnits.contains(currentUnit)) {
+       // Try to find a better match or default
+       if (availableUnits.contains('tablet(s)') && currentUnit.contains('tablet')) currentUnit = 'tablet(s)';
+       else if (availableUnits.contains('capsule(s)') && currentUnit.contains('capsule')) currentUnit = 'capsule(s)';
+       else currentUnit = availableUnits.first;
     }
+    
+    String? qtyError;
 
     showDialog(
       context: context,
@@ -604,12 +731,21 @@ class _MedReviewPageState extends State<MedReviewPage> {
               TextField(
                 controller: qtyController,
                 keyboardType: const TextInputType.numberWithOptions(decimal: true),
-                decoration: InputDecoration(labelText: AppLocalizations.of(context)!.translate('quantity_label')),
+                decoration: InputDecoration(
+                  labelText: AppLocalizations.of(context)!.translate('quantity_label'),
+                  hintText: "e.g., 1, 0.5",
+                  errorText: qtyError,
+                ),
+                onChanged: (_) {
+                  if (qtyError != null) {
+                    setDialogState(() => qtyError = null);
+                  }
+                },
               ),
               const SizedBox(height: 16),
               DropdownButtonFormField<String>(
                 value: currentUnit,
-                items: unitOptions
+                items: availableUnits
                     .map((u) => DropdownMenuItem(value: u, child: Text(_getLocalizedLabel(u))))
                     .toList(),
                 onChanged: (val) {
@@ -619,12 +755,61 @@ class _MedReviewPageState extends State<MedReviewPage> {
             ],
           ),
           actions: [
-            TextButton(onPressed: () => Navigator.pop(context), child: Text(AppLocalizations.of(context)!.translate('cancel'))),
+            TextButton(
+              onPressed: () => Navigator.pop(context), 
+              child: Text(AppLocalizations.of(context)!.translate('cancel'))
+            ),
             TextButton(
               onPressed: () {
+                final double? qty = double.tryParse(qtyController.text);
+                
+                if (qty == null || qty <= 0) {
+                   setDialogState(() {
+                     qtyError = AppLocalizations.of(context)!.translate('dosage_error');
+                   });
+                   return;
+                }
+                
+                // Unit-specific validation
+                final bool isIntegerType = ['capsule(s)', 'patch', 'suppository', 'piece(s)'].contains(currentUnit);
+                if (isIntegerType && qty % 1 != 0) {
+                     setDialogState(() {
+                       qtyError = "Must be a whole number for this unit";
+                     });
+                     return;
+                }
+                
+                // Limit checks
+                double maxLimit = 5000.0;
+                final lowerUnit = currentUnit.toLowerCase();
+                
+                if (['tablet(s)', 'capsule(s)', 'pill', 'suppository', 'patch', 'piece(s)'].contains(lowerUnit)) {
+                   maxLimit = 5.0; // Changed from 10.0 to 5.0 as per user request
+                } else if (['puff(s)', 'spray(s)', 'inhalation(s)', 'application(s)', 'tsp'].contains(lowerUnit)) {
+                   maxLimit = 20.0;
+                } else if (lowerUnit == 'drops') {
+                   maxLimit = 50.0;
+                } else if (lowerUnit == 'tbsp') {
+                   maxLimit = 10.0;
+                } else if (lowerUnit == 'g') {
+                   maxLimit = 50.0;
+                } else if (lowerUnit == 'mg') {
+                   maxLimit = 2000.0; 
+                } else if (lowerUnit == 'ml') {
+                   maxLimit = 500.0; 
+                }
+
+                if (qty > maxLimit) {
+                    setDialogState(() {
+                       String msg = AppLocalizations.of(context)!.translate('dosage_limit_error') ?? 'Maximum limit is';
+                       qtyError = "$msg ${maxLimit % 1 == 0 ? maxLimit.toInt() : maxLimit}";
+                    });
+                    return;
+                }
+
                 setState(() {
-                  widget.medication.dosageQuantity = double.tryParse(qtyController.text) ?? widget.medication.dosageQuantity;
-                  widget.medication.dosageUnit = currentUnit;
+                  _medication.dosageQuantity = qty;
+                  _medication.dosageUnit = currentUnit;
                 });
                 Navigator.pop(context);
               },
@@ -636,10 +821,128 @@ class _MedReviewPageState extends State<MedReviewPage> {
     );
   }
 
+  Future<bool> _showHighDosageWarning(double quantity, String unit) async {
+    return await showDialog<bool>(
+      context: context,
+      builder: (context) => AlertDialog(
+        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(20)),
+        title: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Container(
+              padding: const EdgeInsets.all(16),
+              decoration: BoxDecoration(
+                color: Colors.orange.withOpacity(0.1),
+                shape: BoxShape.circle,
+              ),
+              child: const Icon(
+                Icons.warning_amber_rounded,
+                color: Colors.orange,
+                size: 40,
+              ),
+            ),
+            const SizedBox(height: 16),
+            Text(
+              AppLocalizations.of(context)!.translate('high_dosage_warning'),
+              textAlign: TextAlign.center,
+              style: const TextStyle(
+                fontSize: 20,
+                fontWeight: FontWeight.bold,
+                height: 1.2,
+              ),
+            ),
+          ],
+        ),
+        content: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Text(
+              AppLocalizations.of(context)!.translate('error_unusually_high_dosage')
+                  .replaceAll('{value}', _formatDosageQuantity(quantity))
+                  .replaceAll('{unit}', _getLocalizedLabel(unit)),
+              textAlign: TextAlign.center,
+              style: TextStyle(
+                fontSize: 16,
+                color: Colors.grey[700],
+                height: 1.4,
+              ),
+            ),
+          ],
+        ),
+        actionsAlignment: MainAxisAlignment.spaceEvenly,
+        actionsPadding: const EdgeInsets.fromLTRB(20, 0, 20, 20),
+        actions: [
+          ElevatedButton(
+            onPressed: () => Navigator.pop(context, false),
+            style: ElevatedButton.styleFrom(
+              backgroundColor: Colors.grey,
+              shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
+              padding: const EdgeInsets.symmetric(horizontal: 24, vertical: 12),
+              elevation: 0,
+            ),
+            child: Text(
+              AppLocalizations.of(context)!.translate('cancel'),
+              style: const TextStyle(color: Colors.white, fontSize: 16, fontWeight: FontWeight.bold),
+            ),
+          ),
+          ElevatedButton(
+            onPressed: () => Navigator.pop(context, true),
+            style: ElevatedButton.styleFrom(
+              backgroundColor: const Color(0xFF2E96B2),
+              shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
+              padding: const EdgeInsets.symmetric(horizontal: 24, vertical: 12),
+              elevation: 0,
+            ),
+            child: Text(
+              AppLocalizations.of(context)!.translate('confirm'),
+              style: const TextStyle(color: Colors.white, fontSize: 16, fontWeight: FontWeight.bold),
+            ),
+          ),
+        ],
+      ),
+    ) ?? false;
+  }
+
   void _showEditDurationDialog() {
-    final Map<String, dynamic> duration = Map<String, dynamic>.from(widget.medication.duration);
-    final valueController = TextEditingController(text: duration['value']?.toString() ?? '0');
-    String type = duration['type'] ?? 'Ongoing';
+    // Map existing duration
+    final Map<String, dynamic> existingDuration = _medication.duration ?? {};
+    final String type = existingDuration['type']?.toString() ?? 'Ongoing';
+    final dynamic value = existingDuration['value'];
+    
+    DateTime? startDate = existingDuration['startDate'] is Timestamp 
+        ? (existingDuration['startDate'] as Timestamp).toDate() 
+        : existingDuration['startDate'];
+    DateTime? endDate = existingDuration['endDate'] is Timestamp 
+        ? (existingDuration['endDate'] as Timestamp).toDate() 
+        : existingDuration['endDate'];
+
+    // Default start date to now if not set
+    startDate ??= DateTime.now();
+    
+    // Construct initial selection
+    String selectedDurationOption;
+    if (type == 'Ongoing') {
+      selectedDurationOption = 'Ongoing';
+    } else if (type == 'As prescribed') {
+      selectedDurationOption = 'As prescribed';
+    } else if (type == 'custom') {
+       selectedDurationOption = 'Custom dates';
+    } else {
+       if (type == 'weeks' && value != null) selectedDurationOption = "$value weeks";
+       else if (type == 'days' && value != null) selectedDurationOption = "$value days";
+       else if (type == 'months' && value != null) selectedDurationOption = "$value months";
+       else selectedDurationOption = 'Ongoing';
+    }
+
+    final List<String> durationOptions = [
+      '3 days', '5 days', '1 week', '2 weeks', '3 weeks', 
+      '4 weeks (1 month)', '2 months', '3 months', '6 months',
+      'Ongoing', 'As prescribed', 'Custom dates'
+    ];
+    
+    String currentSelection = durationOptions.contains(selectedDurationOption) 
+        ? selectedDurationOption 
+        : (type == 'custom' ? 'Custom dates' : 'Ongoing');
 
     showDialog(
       context: context,
@@ -650,33 +953,110 @@ class _MedReviewPageState extends State<MedReviewPage> {
             mainAxisSize: MainAxisSize.min,
             children: [
               DropdownButtonFormField<String>(
-                value: type,
-                items: ['Ongoing', 'days', 'weeks', 'months']
-                    .map((t) => DropdownMenuItem(value: t, child: Text(_getLocalizedDurationUnit(t))))
-                    .toList(),
+                value: currentSelection,
+                items: durationOptions.map((opt) => DropdownMenuItem(value: opt, child: Text(_getLocalizedLabel(opt)))).toList(),
                 onChanged: (val) {
-                  if (val != null) setDialogState(() => type = val);
+                   if (val != null) {
+                     setDialogState(() {
+                       currentSelection = val;
+                       // If we switch to Custom, keep current dates (or init if null). 
+                       // If we switch away from Custom, we might want to keep Start Date but clear End Date (recalc on save).
+                       if (val != 'Custom dates') {
+                         endDate = null;
+                       }
+                     });
+                   }
                 },
               ),
-              if (type != 'Ongoing') ...[
-                const SizedBox(height: 16),
-                TextField(
-                  controller: valueController,
-                  keyboardType: TextInputType.number,
-                  decoration: InputDecoration(labelText: AppLocalizations.of(context)!.translate('value_label')),
+              const SizedBox(height: 16),
+              _buildDatePicker(
+                context: context,
+                label: "Start Date",
+                date: startDate,
+                onTap: () async {
+                  final picked = await showDatePicker(
+                    context: context,
+                    initialDate: startDate ?? DateTime.now(),
+                    firstDate: DateTime(2000),
+                    lastDate: DateTime(2100),
+                  );
+                  if (picked != null) {
+                    setDialogState(() => startDate = picked);
+                  }
+                }
+              ),
+              if (currentSelection == 'Custom dates') ...[
+                const SizedBox(height: 8),
+                _buildDatePicker(
+                  context: context,
+                  label: "End Date",
+                  date: endDate,
+                  onTap: () async {
+                    final picked = await showDatePicker(
+                      context: context,
+                      initialDate: endDate ?? (startDate ?? DateTime.now()),
+                      firstDate: startDate ?? DateTime(2000),
+                      lastDate: DateTime(2100),
+                    );
+                    if (picked != null) {
+                      setDialogState(() => endDate = picked);
+                    }
+                  }
                 ),
               ],
             ],
           ),
           actions: [
-            TextButton(onPressed: () => Navigator.pop(context), child: Text(AppLocalizations.of(context)!.translate('cancel'))),
+            TextButton(
+              onPressed: () => Navigator.pop(context), 
+              child: Text(AppLocalizations.of(context)!.translate('cancel'))
+            ),
             TextButton(
               onPressed: () {
-                setState(() {
-                  widget.medication.duration = {
-                    'type': type,
-                    'value': type == 'Ongoing' ? 0 : (int.tryParse(valueController.text) ?? 0),
+                Map<String, dynamic> newDuration = {};
+                
+                // Ensure startDate is set
+                final DateTime s = startDate ?? DateTime.now();
+
+                if (currentSelection == 'Custom dates') {
+                  newDuration = {
+                    'type': 'custom',
+                    'startDate': s,
+                    'endDate': endDate,
+                    'value': null
                   };
+                } else if (currentSelection == 'Ongoing') {
+                  newDuration = {'type': 'Ongoing', 'startDate': s, 'endDate': null, 'value': null};
+                } else if (currentSelection == 'As prescribed') {
+                   newDuration = {'type': 'As prescribed', 'startDate': s, 'endDate': null, 'value': null};
+                } else {
+                   // Calculate end date based on duration
+                   final parts = currentSelection.split(' ');
+                   int val = 1;
+                   String unit = 'days';
+                   if (parts.length >= 2) {
+                     val = int.tryParse(parts[0]) ?? 1;
+                     // Normalize
+                     if (currentSelection.contains('month')) unit = 'months';
+                     else if (currentSelection.contains('week')) unit = 'weeks';
+                     else if (currentSelection.contains('day')) unit = 'days';
+                   }
+                   
+                   DateTime? e;
+                   if (unit == 'days') e = s.add(Duration(days: val));
+                   else if (unit == 'weeks') e = s.add(Duration(days: val * 7));
+                   else if (unit == 'months') e = DateTime(s.year, s.month + val, s.day);
+
+                   newDuration = {
+                     'type': unit, 
+                     'value': val,
+                     'startDate': s,
+                     'endDate': e
+                   };
+                }
+
+                setState(() {
+                  _medication.duration = newDuration;
                 });
                 Navigator.pop(context);
               },
@@ -688,79 +1068,243 @@ class _MedReviewPageState extends State<MedReviewPage> {
     );
   }
 
+  Widget _buildDatePicker({
+    required BuildContext context,
+    required String label,
+    required DateTime? date,
+    required VoidCallback onTap,
+  }) {
+    return InkWell(
+      onTap: onTap,
+      child: Container(
+        height: 50,
+        padding: const EdgeInsets.symmetric(horizontal: 12),
+        decoration: BoxDecoration(
+          color: Colors.grey.shade100,
+          borderRadius: BorderRadius.circular(8),
+          border: Border.all(color: Colors.grey.shade300),
+        ),
+        child: Row(
+          children: [
+            Icon(Icons.calendar_today, color: Color(0xFF2E96B2), size: 20),
+            const SizedBox(width: 12),
+            Text(
+              date != null ? "${date.day}/${date.month}/${date.year}" : label,
+              style: TextStyle(
+                fontSize: 16,
+                color: date != null ? Colors.black87 : Colors.grey.shade600,
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+
   void _showEditNameDialog() {
-    final nameController = TextEditingController(text: widget.medication.name);
-    final formController = TextEditingController(text: widget.medication.dosageForm);
+    final nameController = TextEditingController(text: _medication.name);
+    final formController = TextEditingController(text: _medication.dosageForm);
+    
+    // Check if initial form is in our list
+    bool isCustomForm = !formOptions.contains(_medication.dosageForm);
+    if (_medication.dosageForm.isEmpty) isCustomForm = false; // Default to dropdown if empty? Or just let user pick.
+
+    String currentFormSelection = isCustomForm ? formOptions.first : _medication.dosageForm;
+    if (!formOptions.contains(currentFormSelection)) currentFormSelection = formOptions.first;
 
     showDialog(
       context: context,
-      builder: (context) => AlertDialog(
-        title: Text(AppLocalizations.of(context)!.translate('edit_medication_name')),
-        content: Column(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            TextField(controller: nameController, decoration: InputDecoration(labelText: AppLocalizations.of(context)!.translate('name_label'))),
-            TextField(controller: formController, decoration: InputDecoration(labelText: AppLocalizations.of(context)!.translate('form_label'))),
+      builder: (context) => StatefulBuilder(
+        builder: (context, setDialogState) => AlertDialog(
+          title: Text(AppLocalizations.of(context)!.translate('edit_medication_name')),
+          content: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              TextField(
+                controller: nameController, 
+                decoration: InputDecoration(labelText: AppLocalizations.of(context)!.translate('name_label'))
+              ),
+              const SizedBox(height: 16),
+              Row(
+                children: [
+                  Expanded(
+                    child: isCustomForm 
+                      ? TextField(
+                          controller: formController, 
+                          decoration: InputDecoration(labelText: AppLocalizations.of(context)!.translate('form_label'))
+                        )
+                      : DropdownButtonFormField<String>(
+                          value: currentFormSelection,
+                          decoration: InputDecoration(labelText: AppLocalizations.of(context)!.translate('form_label')),
+                          items: formOptions.map((f) => DropdownMenuItem(value: f, child: Text(f))).toList(),
+                          onChanged: (val) {
+                            if (val != null) {
+                              setDialogState(() {
+                                currentFormSelection = val;
+                                formController.text = val;
+                                // Auto-update unit logic
+                                if (formToDefaultUnit.containsKey(val)) {
+                                  _medication.dosageUnit = formToDefaultUnit[val]!;
+                                }
+                              });
+                            }
+                          },
+                        ),
+                  ),
+                  IconButton(
+                    icon: Icon(isCustomForm ? Icons.list : Icons.add_circle_outline),
+                    tooltip: isCustomForm ? "Select from list" : "Add custom form",
+                    color: const Color(0xFF2E96B2),
+                    onPressed: () {
+                      setDialogState(() {
+                        isCustomForm = !isCustomForm;
+                        if (!isCustomForm) {
+                          // Reset to list selection if switching back
+                          if (formOptions.contains(formController.text)) {
+                            currentFormSelection = formController.text;
+                          } else {
+                            currentFormSelection = formOptions.first;
+                            formController.text = currentFormSelection;
+                          }
+                        } else {
+                          // Switching to custom, clear if it was a default or keep generic? 
+                          // Keep text is better UX usually.
+                        }
+                      });
+                    },
+                  ),
+                ],
+              ),
+            ],
+          ),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.pop(context), 
+              child: Text(AppLocalizations.of(context)!.translate('cancel'))
+            ),
+            TextButton(
+              onPressed: () {
+                setState(() {
+                  _medication.name = nameController.text;
+                  _medication.dosageForm = formController.text;
+                  // If switching back to custom, we might want to ensure unit is reasonable? 
+                  // But existing logic handles unit update on dropdown change. 
+                  // If custom, we keep the unit as is or let user edit it in dosage dialog.
+                });
+                Navigator.pop(context);
+              },
+              child: Text(AppLocalizations.of(context)!.translate('save')),
+            ),
           ],
         ),
-        actions: [
-          TextButton(onPressed: () => Navigator.pop(context), child: Text(AppLocalizations.of(context)!.translate('cancel'))),
-          TextButton(
-            onPressed: () {
-              setState(() {
-                widget.medication.name = nameController.text;
-                widget.medication.dosageForm = formController.text;
-              });
-              Navigator.pop(context);
-            },
-            child: Text(AppLocalizations.of(context)!.translate('save')),
-          ),
-        ],
       ),
     );
   }
 
   void _showEditCategoriesDialog() {
-    final catController = TextEditingController();
+    // Basic predefined categories
+    final List<String> allCategories = [
+      'Heart', 'Pain', 'Antibiotic', 'Vitamin', 'Supplements', 
+      'Blood Pressure', 'Diabetes', 'Allergy', 'Stomach', 'Sleep',
+      'Anxiety', 'Depression', 'Cold/Flu'
+    ];
+    
+    // Add any existing categories from the med that aren't in the list
+    for (var cat in _medication.categories) {
+      if (!allCategories.contains(cat)) {
+        allCategories.add(cat);
+      }
+    }
+
+    final customCategoryController = TextEditingController();
+    List<String> selectedCategories = List.from(_medication.categories);
+
     showDialog(
       context: context,
       builder: (context) => StatefulBuilder(
         builder: (context, setDialogState) => AlertDialog(
           title: Text(AppLocalizations.of(context)!.translate('edit_categories')),
-          content: Column(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              Wrap(
-                spacing: 8,
-                children: widget.medication.categories.map((cat) => Chip(
-                  label: Text(cat),
-                  onDeleted: () {
-                    setState(() => widget.medication.categories.remove(cat));
-                    setDialogState(() {});
-                  },
-                )).toList(),
-              ),
-              const SizedBox(height: 16),
-              TextField(
-                controller: catController,
-                decoration: InputDecoration(
-                  labelText: AppLocalizations.of(context)!.translate('add_category_label'),
-                  suffixIcon: IconButton(
-                    icon: const Icon(Icons.add),
-                    onPressed: () {
-                      if (catController.text.isNotEmpty) {
-                        setState(() => widget.medication.categories.add(catController.text));
-                        catController.clear();
-                        setDialogState(() {});
-                      }
+          content: SizedBox(
+            width: double.maxFinite,
+            child: SingleChildScrollView(
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Wrap(
+                    spacing: 8,
+                    runSpacing: 8,
+                    children: allCategories.map((category) {
+                       final isSelected = selectedCategories.contains(category);
+                       return FilterChip(
+                         label: Text(category),
+                         selected: isSelected,
+                         onSelected: (bool selected) {
+                            setDialogState(() {
+                              if (selected) {
+                                selectedCategories.add(category);
+                              } else {
+                                selectedCategories.remove(category);
+                              }
+                            });
+                         },
+                         selectedColor: const Color(0xFF2E96B2).withOpacity(0.2),
+                         checkmarkColor: const Color(0xFF2E96B2),
+                         labelStyle: TextStyle(
+                           color: isSelected ? const Color(0xFF2E96B2) : Colors.black87,
+                           fontWeight: isSelected ? FontWeight.bold : FontWeight.normal,
+                         ),
+                       );
+                    }).toList(),
+                  ),
+                  const SizedBox(height: 16),
+                  TextField(
+                    controller: customCategoryController,
+                    decoration: InputDecoration(
+                      labelText: AppLocalizations.of(context)!.translate('add_custom_category'),
+                      suffixIcon: IconButton(
+                        icon: const Icon(Icons.add),
+                        onPressed: () {
+                          if (customCategoryController.text.trim().isNotEmpty) {
+                             setDialogState(() {
+                                final val = customCategoryController.text.trim();
+                                if (!allCategories.contains(val)) allCategories.add(val);
+                                if (!selectedCategories.contains(val)) selectedCategories.add(val);
+                                customCategoryController.clear();
+                             });
+                          }
+                        },
+                      ),
+                    ),
+                    onSubmitted: (value) {
+                       if (value.trim().isNotEmpty) {
+                          setDialogState(() {
+                             final val = value.trim();
+                             if (!allCategories.contains(val)) allCategories.add(val);
+                             if (!selectedCategories.contains(val)) selectedCategories.add(val);
+                             customCategoryController.clear();
+                          });
+                       }
                     },
                   ),
-                ),
+                ],
               ),
-            ],
+            ),
           ),
           actions: [
-            TextButton(onPressed: () => Navigator.pop(context), child: Text(AppLocalizations.of(context)!.translate('done'))),
+             TextButton(
+              onPressed: () => Navigator.pop(context), 
+              child: Text(AppLocalizations.of(context)!.translate('cancel'))
+            ),
+             TextButton(
+              onPressed: () {
+                setState(() {
+                  _medication.categories = selectedCategories;
+                });
+                Navigator.pop(context);
+              }, 
+              child: Text(AppLocalizations.of(context)!.translate('save'))
+            ),
           ],
         ),
       ),
@@ -773,8 +1317,11 @@ class _MedReviewPageState extends State<MedReviewPage> {
 
   String _formatDuration(dynamic duration) {
     if (duration is Map) {
-      if (duration['type'] == 'Ongoing') return AppLocalizations.of(context)!.translate('ongoing_treatment');
-      return "${duration['value']} ${_getLocalizedDurationUnit(duration['type'])}";
+      final type = duration['type'];
+      if (type == 'Ongoing') return AppLocalizations.of(context)!.translate('ongoing_treatment');
+      if (type == 'As prescribed') return AppLocalizations.of(context)!.translate('dur_as_prescribed');
+      if (type == 'custom') return AppLocalizations.of(context)!.translate('dur_custom_dates');
+      return "${duration['value'] ?? ''} ${_getLocalizedDurationUnit(type)}";
     }
     return AppLocalizations.of(context)!.translate('ongoing_treatment'); // Fallback
   }
@@ -833,8 +1380,52 @@ class _MedReviewPageState extends State<MedReviewPage> {
       'piece(s)': loc.translate('unit_piece'),
       'patch': loc.translate('unit_patch'),
       'sachet(s)': loc.translate('unit_sachet'),
+      
+      // Durations
+      '3 days': loc.translate('dur_3_days'),
+      '5 days': loc.translate('dur_5_days'),
+      '1 week': loc.translate('dur_1_week'),
+      '2 weeks': loc.translate('dur_2_weeks'),
+      '3 weeks': loc.translate('dur_3_weeks'),
+      '4 weeks (1 month)': loc.translate('dur_4_weeks'),
+      '2 months': loc.translate('dur_2_months'),
+      '3 months': loc.translate('dur_3_months'),
+      '6 months': loc.translate('dur_6_months'),
+      'Ongoing': loc.translate('dur_ongoing'),
+      'As prescribed': loc.translate('dur_as_prescribed'),
+      'Custom dates': loc.translate('dur_custom_dates'),
     };
 
     return map[key] ?? key;
+  }
+  
+  List<String> _getFilteredUnits() {
+    final form = _medication.dosageForm.toLowerCase();
+
+    if (form.contains('tablet') || form.contains('pill')) {
+      return ['tablet(s)', 'mg', 'g'];
+    } else if (form.contains('capsule')) {
+      return ['capsule(s)', 'mg', 'g'];
+    } else if (form.contains('liquid') || form.contains('syrup') || form.contains('solution')) {
+      return ['ml', 'tsp', 'tbsp', 'mg'];
+    } else if (form.contains('injection')) {
+      return ['ml', 'mg', 'units'];
+    } else if (form.contains('drops')) {
+      return ['drops', 'ml'];
+    } else if (form.contains('inhaler')) {
+      return ['puff(s)', 'inhalation(s)'];
+    } else if (form.contains('spray')) {
+      return ['spray(s)', 'puff(s)'];
+    } else if (form.contains('cream') || form.contains('ointment')) {
+      return ['application(s)', 'g', 'mg'];
+    } else if (form.contains('powder')) {
+      return ['mg', 'g', 'sachet(s)'];
+    } else if (form.contains('patch')) {
+      return ['patch', 'mg'];
+    } else if (form.contains('suppository')) {
+      return ['mg', 'suppository', 'piece(s)'];
+    }
+
+    return unitOptions;
   }
 }

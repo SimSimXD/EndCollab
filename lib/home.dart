@@ -291,16 +291,63 @@ class _HomePageState extends State<HomePage> with SingleTickerProviderStateMixin
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              Text(
-                userName,
-                overflow: TextOverflow.ellipsis,
-                maxLines: 2,
-                style: TextStyle(
-                  fontSize: 24,
-                  fontWeight: FontWeight.bold,
-                  color: Color(0xFF1A1A1A),
+                Row(
+                  children: [
+                    Flexible(
+                      child: Text(
+                        userName,
+                        overflow: TextOverflow.ellipsis,
+                        maxLines: 1,
+                        style: TextStyle(
+                          fontSize: 24,
+                          fontWeight: FontWeight.bold,
+                          color: Color(0xFF1A1A1A),
+                        ),
+                      ),
+                    ),
+                    if (widget.targetUserId != null) ...[
+                      const SizedBox(width: 10),
+                      Container(
+                        padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
+                        decoration: BoxDecoration(
+                          color: widget.accessLevel == 'view' 
+                              ? const Color(0xFFF59E0B) // Amber/Orange for View Only
+                              : const Color(0xFF2E96B2), // Primary Blue for Manage
+                          borderRadius: BorderRadius.circular(30), // Larger pill shape
+                          boxShadow: [
+                            BoxShadow(
+                              color: (widget.accessLevel == 'view' ? const Color(0xFFF59E0B) : const Color(0xFF2E96B2)).withOpacity(0.4),
+                              blurRadius: 6,
+                              offset: const Offset(0, 3),
+                            ),
+                          ],
+                        ),
+                        child: Row(
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
+                            Icon(
+                              widget.accessLevel == 'view' ? Icons.visibility_rounded : Icons.edit_rounded,
+                              size: 20,
+                              color: Colors.white,
+                            ),
+                            const SizedBox(width: 8),
+                            Text(
+                              widget.accessLevel == 'view'
+                                  ? AppLocalizations.of(context)!.translate('access_view')
+                                  : AppLocalizations.of(context)!.translate('access_manage'),
+                              style: const TextStyle(
+                                fontSize: 16,
+                                fontWeight: FontWeight.bold,
+                                color: Colors.white,
+                                letterSpacing: 0.5,
+                              ),
+                            ),
+                          ],
+                        ),
+                      ),
+                    ],
+                  ],
                 ),
-              ),
             ],
           ),
         ),
