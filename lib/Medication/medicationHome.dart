@@ -533,7 +533,7 @@ class _MedicationHomePageState extends State<MedicationHomePage> {
     });
 
     final totalMeds = _medications.length;
-    final lowStockCount = _medications.where((m) => m.stock <= m.refillThreshold).length;
+    final lowStockCount = _medications.where((m) => m.stock <= m.refillThreshold && !m.suspended).length;
     final suspendedCount = _medications.where((m) => m.suspended).length;
 
     // Dynamically build all category chips
@@ -907,7 +907,7 @@ class _MedicationHomePageState extends State<MedicationHomePage> {
                                           ),
                                           SizedBox(width: 4),
                                           Text(
-                                            "Stock: ${med.stock}",
+                                            "${AppLocalizations.of(context)!.translate('stock')}: ${med.stock}",
                                             style: TextStyle(
                                               color: isSuspended ? Colors.grey[400] : Colors.grey[600],
                                               fontSize: 13,
@@ -939,7 +939,7 @@ class _MedicationHomePageState extends State<MedicationHomePage> {
                                         Padding(
                                           padding: const EdgeInsets.only(top: 6),
                                           child: Text(
-                                            "Suspended on ${med.suspendedDate!.toLocal().toString().split(' ')[0]}",
+                                            "${AppLocalizations.of(context)!.translate('suspended_on')} ${med.suspendedDate!.toLocal().toString().split(' ')[0]}",
                                             style: TextStyle(
                                               color: Colors.grey[500],
                                               fontSize: 11,
@@ -988,7 +988,7 @@ class _MedicationHomePageState extends State<MedicationHomePage> {
                                     Icon(Icons.pause_rounded, size: 12, color: Colors.grey[600]),
                                     SizedBox(width: 4),
                                     Text(
-                                      "Suspended",
+                                      AppLocalizations.of(context)!.translate('suspended_status'),
                                       style: TextStyle(
                                           color: Colors.grey[600],
                                           fontWeight: FontWeight.bold,
@@ -1213,7 +1213,7 @@ class _MedicationHomePageState extends State<MedicationHomePage> {
                 style: TextStyle(
                   fontSize: 12,
                   color: Colors.grey[600],
-                  fontWeight: FontWeight.w500,
+                  fontWeight: FontWeight.bold,
                 ),
               ),
             ],
@@ -1233,7 +1233,7 @@ class _MedicationHomePageState extends State<MedicationHomePage> {
           ),
           SizedBox(height: 16),
           Text(
-            "Loading medications...",
+            AppLocalizations.of(context)!.translate('loading_medications'),
             style: TextStyle(
               color: Colors.grey[600],
               fontSize: 16,
@@ -1277,12 +1277,12 @@ class _MedicationHomePageState extends State<MedicationHomePage> {
                 padding: const EdgeInsets.symmetric(horizontal: 24),
                 child: Text(
                   showLowStockOnly
-                      ? "No low stock medications"
+                      ? AppLocalizations.of(context)!.translate('no_low_stock_medications')
                       : showSuspendedOnly
-                      ? "No suspended medications"
+                      ? AppLocalizations.of(context)!.translate('no_suspended_medications')
                       : searchQuery.isNotEmpty || selectedCategory != "All"
-                      ? "No medications found"
-                      : "No medications yet",
+                      ? AppLocalizations.of(context)!.translate('no_medications_found')
+                      : AppLocalizations.of(context)!.translate('no_medications_yet'),
                   style: TextStyle(
                     fontSize: 20,
                     color: Colors.grey[700],
@@ -1296,12 +1296,12 @@ class _MedicationHomePageState extends State<MedicationHomePage> {
                 padding: const EdgeInsets.symmetric(horizontal: 32),
                 child: Text(
                   showLowStockOnly
-                      ? "All medications have sufficient stock"
+                      ? AppLocalizations.of(context)!.translate('all_stock_sufficient')
                       : showSuspendedOnly
-                      ? "All medications are currently active"
+                      ? AppLocalizations.of(context)!.translate('all_active')
                       : searchQuery.isNotEmpty || selectedCategory != "All"
-                      ? "Try adjusting your search or filter"
-                      : "Tap the + button to add your first medication",
+                      ? AppLocalizations.of(context)!.translate('no_matching_medications_desc')
+                      : AppLocalizations.of(context)!.translate('tap_to_add'),
                   style: TextStyle(
                     color: Colors.grey[500],
                     fontSize: 14,
@@ -1325,7 +1325,7 @@ class _MedicationHomePageState extends State<MedicationHomePage> {
                     },
                     icon: Icon(Icons.clear_all, color: Color(0xFF2E96B2)),
                     label: Text(
-                      "Clear filters",
+                      AppLocalizations.of(context)!.translate('clear_filters'),
                       style: TextStyle(color: Color(0xFF2E96B2)),
                     ),
                     style: TextButton.styleFrom(
@@ -1351,63 +1351,93 @@ class _MedicationHomePageState extends State<MedicationHomePage> {
         shape: RoundedRectangleBorder(
           borderRadius: BorderRadius.circular(24),
         ),
-        title: Row(
+        title: Column(
           children: [
-            Container(
-              padding: EdgeInsets.all(8),
+             Container(
+              padding: const EdgeInsets.all(16),
               decoration: BoxDecoration(
                 color: Colors.red.withOpacity(0.1),
-                borderRadius: BorderRadius.circular(12),
+                shape: BoxShape.circle,
               ),
-              child: Icon(Icons.delete_outline_rounded, color: Colors.red),
+              child: const Icon(
+                Icons.delete_outline_rounded, 
+                color: Colors.red,
+                size: 32,
+              ),
             ),
-            SizedBox(width: 12),
+            const SizedBox(height: 16),
             Text(
-              "Delete Medication",
-              style: TextStyle(fontSize: 18),
+              AppLocalizations.of(context)!.translate('delete_medication_title'),
+              style: const TextStyle(
+                fontSize: 20,
+                fontWeight: FontWeight.bold,
+              ),
+              textAlign: TextAlign.center,
             ),
           ],
         ),
-        content: Text(
-          "Are you sure you want to delete ${med.name}? This action cannot be undone.",
-          style: TextStyle(color: Colors.grey[600]),
+        content: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Text(
+              AppLocalizations.of(context)!.translate('delete_medication_confirm').replaceFirst('{name}', med.name),
+              style: TextStyle(color: Colors.grey[600], fontSize: 15),
+              textAlign: TextAlign.center,
+            ),
+          ],
         ),
         actions: [
-          TextButton(
-            onPressed: () => Navigator.pop(context),
-            child: Text(
-              "Cancel",
-              style: TextStyle(color: Colors.grey[600]),
-            ),
-          ),
-          ElevatedButton(
-            style: ElevatedButton.styleFrom(
-              backgroundColor: Colors.red,
-              shape: RoundedRectangleBorder(
-                borderRadius: BorderRadius.circular(12),
+          Row(
+            children: [
+              Expanded(
+                child: TextButton(
+                  onPressed: () => Navigator.pop(context),
+                  style: TextButton.styleFrom(
+                    padding: const EdgeInsets.symmetric(vertical: 12),
+                    shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
+                  ),
+                  child: Text(
+                    AppLocalizations.of(context)!.translate('cancel'),
+                    style: TextStyle(color: Colors.grey[600], fontSize: 16),
+                  ),
+                ),
               ),
-            ),
-            onPressed: () async {
-              try {
-                await _deleteMedication(med.id);
-                Navigator.pop(context);
-                ScaffoldMessenger.of(context).showSnackBar(
-                  SnackBar(
-                    content: Text("${med.name} deleted successfully"),
-                    backgroundColor: Colors.green,
-                  ),
-                );
-              } catch (e) {
-                Navigator.pop(context);
-                ScaffoldMessenger.of(context).showSnackBar(
-                  SnackBar(
-                    content: Text("Failed to delete medication"),
+              const SizedBox(width: 8),
+              Expanded(
+                child: ElevatedButton(
+                  style: ElevatedButton.styleFrom(
                     backgroundColor: Colors.red,
+                    foregroundColor: Colors.white,
+                    padding: const EdgeInsets.symmetric(vertical: 12),
+                    shape: RoundedRectangleBorder(
+                      borderRadius: BorderRadius.circular(12),
+                    ),
+                    elevation: 0,
                   ),
-                );
-              }
-            },
-            child: Text("Delete"),
+                  onPressed: () async {
+                    try {
+                      await _deleteMedication(med.id);
+                      Navigator.pop(context);
+                      ScaffoldMessenger.of(context).showSnackBar(
+                        SnackBar(
+                          content: Text(AppLocalizations.of(context)!.translate('deleted_success').replaceFirst('{name}', med.name)),
+                          backgroundColor: Colors.green,
+                        ),
+                      );
+                    } catch (e) {
+                      Navigator.pop(context);
+                      ScaffoldMessenger.of(context).showSnackBar(
+                        SnackBar(
+                          content: Text(AppLocalizations.of(context)!.translate('delete_failed')),
+                          backgroundColor: Colors.red,
+                        ),
+                      );
+                    }
+                  },
+                  child: Text(AppLocalizations.of(context)!.translate('delete'), style: const TextStyle(fontSize: 16, fontWeight: FontWeight.bold)),
+                ),
+              ),
+            ],
           ),
         ],
       ),
