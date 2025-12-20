@@ -11,6 +11,7 @@ import '../AccountManagement/login.dart';
 import '../home.dart';
 import '../NutritionTracking/NutritionTrackingAndMealLogging.dart';
 import '../AccountManagement/profile.dart';
+import '../AccountManagement/settings.dart';
 import 'ManageConnections.dart';
 import 'ElderlyMedicationDashboard.dart';
 import 'SOSService.dart';
@@ -43,7 +44,6 @@ class _FamilyConnectScreenState extends State<FamilyConnectScreen> with SingleTi
   List<Map<String, dynamic>> _caregiverConnections = [];
   bool _isLoading = true;
 
-  final GlobalKey<ScaffoldState> _scaffoldKey = GlobalKey<ScaffoldState>();
   
   // Animation for bell shake
   late AnimationController _shakeController;
@@ -613,12 +613,9 @@ class _FamilyConnectScreenState extends State<FamilyConnectScreen> with SingleTi
 
   @override
   Widget build(BuildContext context) {
-    return Scaffold(
-      key: _scaffoldKey,
-      backgroundColor: const Color(0xFFF8FAFB),
-      drawer: _buildDrawer(),
-      body: _familyConnectContent(),
-    );
+    // Remove Scaffold to use parent Scaffold's drawer (from home.dart)
+    // This ensures the drawer covers the bottom navigation bar
+    return _familyConnectContent();
   }
 
   // ---------------- FAMILY CONNECT CONTENT ----------------
@@ -660,7 +657,7 @@ class _FamilyConnectScreenState extends State<FamilyConnectScreen> with SingleTi
         // User Icon - Opens drawer
         GestureDetector(
           onTap: () {
-            _scaffoldKey.currentState?.openDrawer();
+            Scaffold.of(context).openDrawer();
           },
           child: Container(
             decoration: BoxDecoration(
@@ -831,16 +828,17 @@ class _FamilyConnectScreenState extends State<FamilyConnectScreen> with SingleTi
 
     return Drawer(
       backgroundColor: Colors.white,
+      elevation: 16.0,
       child: Column(
         children: [
-          // User Info Section - Match home.dart styling
+          // User Info Section - Fixed height
           Container(
             width: double.infinity,
             padding: EdgeInsets.only(
-              top: MediaQuery.of(context).padding.top + 30,
-              bottom: 30,
-              left: 30,
-              right: 30,
+              top: MediaQuery.of(context).padding.top + 20, // Reduced padding
+              bottom: 20, // Reduced padding
+              left: 20,
+              right: 20,
             ),
             decoration: BoxDecoration(
               color: const Color(0xFF2E96B2),
@@ -858,8 +856,8 @@ class _FamilyConnectScreenState extends State<FamilyConnectScreen> with SingleTi
                     Navigator.push(context, MaterialPageRoute(builder: (_) => ProfilePage()));
                   },
                   child: Container(
-                    width: 80 * textScale,
-                    height: 80 * textScale,
+                    width: 70 * textScale, // Reduced avatar size
+                    height: 70 * textScale,
                     decoration: BoxDecoration(
                       color: Colors.white,
                       shape: BoxShape.circle,
@@ -874,7 +872,7 @@ class _FamilyConnectScreenState extends State<FamilyConnectScreen> with SingleTi
                     child: Center(
                       child: Icon(
                         Icons.person,
-                        size: 40 * textScale,
+                        size: 35 * textScale, // Reduced icon size
                         color: const Color(0xFF2E96B2),
                       ),
                     ),
@@ -886,7 +884,7 @@ class _FamilyConnectScreenState extends State<FamilyConnectScreen> with SingleTi
                 Text(
                   userName,
                   style: TextStyle(
-                    fontSize: 24 * textScale,
+                    fontSize: 20 * textScale,
                     fontWeight: FontWeight.bold,
                     color: Colors.white,
                   ),
@@ -913,7 +911,7 @@ class _FamilyConnectScreenState extends State<FamilyConnectScreen> with SingleTi
                         child: Text(
                           AppLocalizations.of(context)!.translate('loading'),
                           style: TextStyle(
-                            fontSize: 14 * textScale,
+                          fontSize: 12 * textScale,
                             color: Colors.white.withOpacity(0.9),
                             fontWeight: FontWeight.w500,
                           ),
@@ -988,6 +986,125 @@ class _FamilyConnectScreenState extends State<FamilyConnectScreen> with SingleTi
                       items: _elderlyConnections
                           .map((elderly) => elderly['elderlyName']?.toString() ?? 'Unknown')
                           .toList(),
+                      onTapItem: (item) async {
+                        Navigator.pop(context); // Close drawer
+
+                        // Show clear loading indicator
+                        showDialog(
+                          context: context,
+                          barrierDismissible: false,
+                          builder: (context) => Center(
+                            child: Material(
+                              type: MaterialType.transparency,
+                              child: Container(
+                                padding: const EdgeInsets.all(24),
+                                decoration: BoxDecoration(
+                                  color: Colors.white,
+                                  borderRadius: BorderRadius.circular(16),
+                                  boxShadow: [BoxShadow(color: Colors.black26, blurRadius: 10)],
+                                ),
+                                child: Column(
+                                  mainAxisSize: MainAxisSize.min,
+                                  children: [
+                                    const CircularProgressIndicator(color: Color(0xFF2E96B2)),
+                                    const SizedBox(height: 16),
+                                    Text(
+                                      "Opening ${item}...",
+                                      style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 16, color: Colors.black),
+                                    ),
+                                  ],
+                                ),
+                              ),
+                            ),
+                          ),
+                        );
+
+                        // Small delay to ensure UI updates and feels responsive/deliberate
+                        await Future.delayed(const Duration(milliseconds: 800));
+
+                        try {
+                          // Robust finding logic: Case insensitive key check for name
+                          final elderlyConnection = _elderlyConnections.firstWhere(
+                                (elderly) {
+                              final name = elderly['elderlyName'] ?? elderly['ElderlyName'] ?? elderly['name'] ?? elderly['Name'] ?? 'Unknown';
+                              return name.toString().trim() == item.trim();
+                            },
+                            orElse: () => {},
+                          );
+
+                          if (elderlyConnection.isNotEmpty) {
+                            // Robust ID check
+                            final id = elderlyConnection['elderlyId'] ??
+                                elderlyConnection['elderlyUserId'] ??
+                                elderlyConnection['uid'] ??
+                                elderlyConnection['id'] ??
+                                '';
+
+                              // Fetch the access level from the elderly's caregiverConnections collection
+                              String fetchedAccessLevel = 'view';
+                              final currentUser = FirebaseAuth.instance.currentUser;
+
+                              if (currentUser != null && id.toString().isNotEmpty) {
+                                try {
+                                  // Path: users/{elderlyId}/caregiverConnections/{caregiverId}
+                                  final accessDoc = await FirebaseFirestore.instance
+                                      .collection('users')
+                                      .doc(id.toString())
+                                      .collection('caregiverConnections')
+                                      .doc(currentUser.uid)
+                                      .get();
+
+                                  if (accessDoc.exists) {
+                                    final data = accessDoc.data();
+                                    if (data != null && data.containsKey('accessLevel')) {
+                                      fetchedAccessLevel = data['accessLevel'] ?? 'view';
+                                    }
+                                  }
+                                } catch (e) {
+                                  print("Error fetching access level: $e");
+                                  // Fallback to 'view' if fetch fails
+                                }
+                              }
+
+                              // Close loading dialog
+                              if (context.mounted) Navigator.of(context, rootNavigator: true).pop();
+
+                              if (id.toString().isNotEmpty) {
+                                Navigator.push(
+                                  context,
+                                  MaterialPageRoute(
+                                    settings: const RouteSettings(name: 'ElderlyDashboard'),
+                                    builder: (context) => ElderlyMedicationDashboard(
+                                      elderlyId: id.toString(),
+                                      elderlyName: item,
+                                      accessLevel: fetchedAccessLevel,
+                                    ),
+                                  ),
+                                );
+                              } else {
+                                ScaffoldMessenger.of(context).showSnackBar(
+                                  SnackBar(content: Text("Error: connection ID is missing for $item"), backgroundColor: Colors.red),
+                                );
+                              }
+                          } else {
+                            // Close loading dialog if connection not found
+                            if (context.mounted) Navigator.of(context, rootNavigator: true).pop();
+                            
+                            ScaffoldMessenger.of(context).showSnackBar(
+                              SnackBar(content: Text("Error: Could not find data for $item"), backgroundColor: Colors.red),
+                            );
+                          }
+                        } catch (e) {
+                          // Close loading dialog if open
+                          try {
+                            Navigator.of(context, rootNavigator: true).pop(); 
+                          } catch (_) {}
+                          
+                          ScaffoldMessenger.of(context).showSnackBar(
+                            SnackBar(content: Text("Navigation Error: $e"), backgroundColor: Colors.red),
+                          );
+                        }
+                      },
                     ),
 
                   // Caregiver Connections Section
@@ -998,7 +1115,45 @@ class _FamilyConnectScreenState extends State<FamilyConnectScreen> with SingleTi
                       items: _caregiverConnections
                           .map((caregiver) => caregiver['caregiverName']?.toString() ?? 'Unknown')
                           .toList(),
+                      onTapItem: (item) {
+                        // Placeholder for caregiver navigation
+                        print("Tapped caregiver: $item");
+                      },
                     ),
+
+                  // Settings Option - Moved to Bottom
+                  Padding(
+                      padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
+                      child: Container(
+                        decoration: BoxDecoration(
+                          color: Colors.white,
+                          borderRadius: BorderRadius.circular(8),
+                          boxShadow: [
+                            BoxShadow(
+                              color: Colors.black.withOpacity(0.1),
+                              blurRadius: 6,
+                              offset: const Offset(0, 2),
+                            ),
+                          ],
+                        ),
+                        child: ListTile(
+                          leading: Icon(Icons.settings, color: Color(0xFF2E96B2), size: 24 * textScale),
+                          title: Text(
+                            AppLocalizations.of(context)!.translate('settings'),
+                            style: TextStyle(fontSize: 14 * textScale, fontWeight: FontWeight.w600),
+                          ),
+                          trailing: Icon(Icons.chevron_right, color: Colors.grey, size: 24 * textScale),
+                          onTap: () {
+                            Navigator.pop(context);
+                            Navigator.push(
+                              context,
+                              MaterialPageRoute(builder: (context) => const SettingsPage()),
+                            );
+                          },
+                        ),
+                      ),
+                  ),
+
                   const SizedBox(height: 20),
                 ],
               ),
@@ -1026,10 +1181,10 @@ class _FamilyConnectScreenState extends State<FamilyConnectScreen> with SingleTi
                 children: [
                   Icon(Icons.logout, size: 20 * textScale),
                   const SizedBox(width: 8),
-                    Text(
+                  Text(
                     AppLocalizations.of(context)!.translate('logout'),
                     style: TextStyle(
-                      fontSize: 16 * textScale,
+                      fontSize: 14 * textScale,
                       fontWeight: FontWeight.w600,
                     ),
                   ),
@@ -1080,6 +1235,7 @@ class _FamilyConnectScreenState extends State<FamilyConnectScreen> with SingleTi
     required String title,
     required IconData icon,
     required List<String> items,
+    Function(String)? onTapItem,
   }) {
     final textScale = Provider.of<TextSizeProvider>(context).textScaleFactor;
     return Padding(
@@ -1153,24 +1309,10 @@ class _FamilyConnectScreenState extends State<FamilyConnectScreen> with SingleTi
                 size: 20 * textScale,
               ),
               onTap: () {
-                Navigator.pop(context);
-                // Find the elderly ID from the connections list
-                final elderlyConnection = _elderlyConnections.firstWhere(
-                      (elderly) => elderly['elderlyName'] == item,
-                  orElse: () => {},
-                );
-
-                if (elderlyConnection.isNotEmpty) {
-                  Navigator.push(
-                    context,
-                    MaterialPageRoute(
-                      builder: (context) => ElderlyMedicationDashboard(
-                        elderlyId: elderlyConnection['elderlyId'] ?? '',
-                        elderlyName: item,
-                        accessLevel: elderlyConnection['accessLevel'] ?? 'view',
-                      ),
-                    ),
-                  );
+                if (onTapItem != null) {
+                  onTapItem(item);
+                } else {
+                  Navigator.pop(context);
                 }
               },
             ),
