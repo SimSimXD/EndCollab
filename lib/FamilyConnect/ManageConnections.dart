@@ -3,6 +3,7 @@ import 'package:firebase_auth/firebase_auth.dart';
 import 'package:cloud_firestore/cloud_firestore.dart';
 import 'Invitation.dart';
 import 'ElderlyMedicationDashboard.dart';
+import 'ViewProfilePage.dart';
 import '../services/app_localizations.dart';
 
 class ManageConnections extends StatefulWidget {
@@ -295,26 +296,6 @@ class _ManageConnectionsState extends State<ManageConnections> {
           onSelected: (value) => _handleMenuAction(value, userId, name, type, accessLevel),
           itemBuilder: (context) => [
             PopupMenuItem(
-              value: 'view_profile',
-              child: Row(
-                children: [
-                  Icon(Icons.visibility, color: primaryColor, size: 20),
-                  SizedBox(width: 8),
-                  Text(AppLocalizations.of(context)!.translate('view_profile')),
-                ],
-              ),
-            ),
-            PopupMenuItem(
-              value: 'view_health',
-              child: Row(
-                children: [
-                  Icon(Icons.health_and_safety, color: primaryColor, size: 20),
-                  SizedBox(width: 8),
-                  Text(AppLocalizations.of(context)!.translate('health_data')),
-                ],
-              ),
-            ),
-            PopupMenuItem(
               value: 'view_medications',
               child: Row(
                 children: [
@@ -324,9 +305,19 @@ class _ManageConnectionsState extends State<ManageConnections> {
                 ],
               ),
             ),
+            PopupMenuItem(
+              value: 'view_profile',
+              child: Row(
+                children: [
+                  Icon(Icons.visibility, color: primaryColor, size: 20),
+                  SizedBox(width: 8),
+                  Text(AppLocalizations.of(context)!.translate('view_profile')),
+                ],
+              ),
+            ),
             PopupMenuDivider(),
             PopupMenuItem(
-              value: 'remove',
+              value: 'delete_connection',
               child: Row(
                 children: [
                   Icon(Icons.person_remove, color: Colors.red, size: 20),
@@ -362,28 +353,29 @@ class _ManageConnectionsState extends State<ManageConnections> {
   void _handleMenuAction(String action, String userId, String name, String type, String accessLevel) {
     switch (action) {
       case 'view_profile':
-        _viewProfile(userId, name);
-        break;
-      case 'view_health':
-        _viewHealthData(userId, name);
+        _viewProfile(userId, name, type, accessLevel);
         break;
       case 'view_medications':
         _viewMedications(userId, name, accessLevel);
         break;
-      case 'remove':
+      case 'delete_connection':
         _showRemoveDialog(userId, name, type);
         break;
     }
   }
 
-  void _viewProfile(String userId, String name) {
-    // TODO: Navigate to user profile
-    print('View profile: $name ($userId)');
-  }
-
-  void _viewHealthData(String userId, String name) {
-    // TODO: Navigate to health data
-    print('View health data: $name ($userId)');
+  void _viewProfile(String userId, String name, String type, String accessLevel) {
+    Navigator.push(
+      context,
+      MaterialPageRoute(
+        builder: (context) => ViewProfilePage(
+          userId: userId,
+          userName: name,
+          accessLevel: type == 'caregiver' ? accessLevel : null,
+          connectionType: type,
+        ),
+      ),
+    );
   }
 
   void _viewMedications(String userId, String name, String accessLevel) {
@@ -709,6 +701,182 @@ class _ManageConnectionsState extends State<ManageConnections> {
           elevation: 4,
         ),
       ),
+    );
+  }
+}
+
+// Profile Dialog Widget
+class _ProfileDialog extends StatelessWidget {
+  final String name;
+  final String email;
+  final String age;
+  final String contact;
+  final String? accessLevel;
+
+  const _ProfileDialog({
+    required this.name,
+    required this.email,
+    required this.age,
+    required this.contact,
+    this.accessLevel,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    final primaryColor = const Color(0xFF2E96B2);
+    
+    return Dialog(
+      shape: RoundedRectangleBorder(
+        borderRadius: BorderRadius.circular(24),
+      ),
+      child: Container(
+        padding: EdgeInsets.all(24),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            // Header
+            Row(
+              children: [
+                Container(
+                  padding: EdgeInsets.all(12),
+                  decoration: BoxDecoration(
+                    color: primaryColor.withOpacity(0.1),
+                    borderRadius: BorderRadius.circular(12),
+                  ),
+                  child: Icon(Icons.person, color: primaryColor, size: 24),
+                ),
+                SizedBox(width: 12),
+                Expanded(
+                  child: Text(
+                    AppLocalizations.of(context)!.translate('view_profile'),
+                    style: TextStyle(
+                      fontSize: 20,
+                      fontWeight: FontWeight.bold,
+                      color: Colors.grey[800],
+                    ),
+                  ),
+                ),
+                IconButton(
+                  icon: Icon(Icons.close, color: Colors.grey),
+                  onPressed: () => Navigator.pop(context),
+                ),
+              ],
+            ),
+            SizedBox(height: 24),
+            
+            // Profile Information
+            _buildProfileItem(
+              icon: Icons.person_outline,
+              label: AppLocalizations.of(context)!.translate('name'),
+              value: name,
+              primaryColor: primaryColor,
+            ),
+            SizedBox(height: 16),
+            _buildProfileItem(
+              icon: Icons.email_outlined,
+              label: AppLocalizations.of(context)!.translate('email'),
+              value: email.isNotEmpty ? email : 'Not set',
+              primaryColor: primaryColor,
+            ),
+            SizedBox(height: 16),
+            _buildProfileItem(
+              icon: Icons.cake_outlined,
+              label: AppLocalizations.of(context)!.translate('age'),
+              value: age,
+              primaryColor: primaryColor,
+            ),
+            SizedBox(height: 16),
+            _buildProfileItem(
+              icon: Icons.phone_outlined,
+              label: AppLocalizations.of(context)!.translate('contact'),
+              value: contact,
+              primaryColor: primaryColor,
+            ),
+            
+            // Access Level (only for caregivers)
+            if (accessLevel != null) ...[
+              SizedBox(height: 16),
+              _buildProfileItem(
+                icon: Icons.security,
+                label: AppLocalizations.of(context)!.translate('access_level'),
+                value: accessLevel == 'manage' 
+                    ? AppLocalizations.of(context)!.translate('manage_access')
+                    : AppLocalizations.of(context)!.translate('view_only'),
+                primaryColor: primaryColor,
+              ),
+            ],
+            
+            SizedBox(height: 24),
+            
+            // Close Button
+            SizedBox(
+              width: double.infinity,
+              child: ElevatedButton(
+                onPressed: () => Navigator.pop(context),
+                style: ElevatedButton.styleFrom(
+                  backgroundColor: primaryColor,
+                  foregroundColor: Colors.white,
+                  padding: EdgeInsets.symmetric(vertical: 14),
+                  shape: RoundedRectangleBorder(
+                    borderRadius: BorderRadius.circular(12),
+                  ),
+                ),
+                child: Text(
+                  AppLocalizations.of(context)!.translate('cancel'),
+                  style: TextStyle(fontWeight: FontWeight.w600),
+                ),
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+
+  Widget _buildProfileItem({
+    required IconData icon,
+    required String label,
+    required String value,
+    required Color primaryColor,
+  }) {
+    return Row(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Container(
+          padding: EdgeInsets.all(8),
+          decoration: BoxDecoration(
+            color: primaryColor.withOpacity(0.1),
+            borderRadius: BorderRadius.circular(8),
+          ),
+          child: Icon(icon, color: primaryColor, size: 20),
+        ),
+        SizedBox(width: 12),
+        Expanded(
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Text(
+                label,
+                style: TextStyle(
+                  fontSize: 12,
+                  color: Colors.grey[600],
+                  fontWeight: FontWeight.w500,
+                ),
+              ),
+              SizedBox(height: 4),
+              Text(
+                value,
+                style: TextStyle(
+                  fontSize: 16,
+                  color: Colors.grey[800],
+                  fontWeight: FontWeight.w500,
+                ),
+              ),
+            ],
+          ),
+        ),
+      ],
     );
   }
 }
