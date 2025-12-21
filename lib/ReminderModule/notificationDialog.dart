@@ -1,7 +1,9 @@
+import 'dart:async';
 import 'package:flutter/material.dart';
-import 'notificationService.dart';
+import 'package:flutter/services.dart';
 import 'reminderRepository.dart';
 import 'reminderModel.dart';
+import 'notificationService.dart';
 
 class NotificationDialog extends StatefulWidget {
   final Map<String, dynamic> data;
@@ -17,265 +19,325 @@ class _NotificationDialogState extends State<NotificationDialog> {
   final NotificationService _notifier = NotificationService();
   bool _isProcessing = false;
 
-  final Color _primary = const Color(0xFF2E96B2);
-  final Color _secondary = const Color(0xFF3AA8C6);
+  final Color _primary = const Color(0xFF00695C);
+  final Color _secondary = const Color(0xFF2E96B2);
+  final Color _snoozeColor = const Color(0xFFE65100);
+
+  @override
+  void initState() {
+    super.initState();
+    // Only play alert sound if NOT in preview mode (to avoid annoying the user during testing)
+    if (widget.data['isPreview'] != true) {
+      _playAlert();
+    }
+  }
+
+  Future<void> _playAlert() async {
+    await SystemSound.play(SystemSoundType.click);
+    for (int i = 0; i < 3; i++) {
+      await HapticFeedback.heavyImpact();
+      await Future.delayed(const Duration(milliseconds: 500));
+    }
+  }
 
   @override
   Widget build(BuildContext context) {
-    // Extract data safely
+    // 1. Extract Data
     final String medicationName = widget.data['medication'] ?? 'Medication';
-    final String dosage = widget.data['dosage'] ?? '';
+    final String dosage = widget.data['dosage'] ?? 'Check dosage';
     final String time = widget.data['time'] ?? 'Now';
     final String reminderId = widget.data['id']?.toString() ?? '';
 
-    return Dialog(
-      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(28)),
-      elevation: 24,
-      backgroundColor: Colors.transparent,
-      child: Container(
-        decoration: BoxDecoration(
-          color: Colors.white,
-          borderRadius: BorderRadius.circular(28),
-          boxShadow: [
-            BoxShadow(
-              color: Colors.black.withOpacity(0.2),
-              blurRadius: 20,
-              offset: const Offset(0, 10),
-            ),
-          ],
-        ),
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            // --- 1. Enhanced Header ---
-            Container(
-              padding: const EdgeInsets.symmetric(vertical: 24, horizontal: 20),
-              decoration: BoxDecoration(
-                gradient: LinearGradient(
-                  colors: [_primary, _secondary],
-                  begin: Alignment.topLeft,
-                  end: Alignment.bottomRight,
-                ),
-                borderRadius: const BorderRadius.vertical(top: Radius.circular(28)),
-              ),
-              child: Row(
-                children: [
-                  Container(
-                    padding: const EdgeInsets.all(10),
-                    decoration: BoxDecoration(
-                      color: Colors.white.withOpacity(0.2),
-                      shape: BoxShape.circle,
-                    ),
-                    child: const Icon(Icons.medication_rounded, color: Colors.white, size: 32),
-                  ),
-                  const SizedBox(width: 16),
-                  Expanded(
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        const Text(
-                          "Time for Medication",
-                          style: TextStyle(
-                            color: Colors.white70,
-                            fontSize: 14,
-                            fontWeight: FontWeight.w600,
-                            letterSpacing: 0.5,
-                          ),
-                        ),
-                        const SizedBox(height: 4),
-                        Text(
-                          time,
-                          style: const TextStyle(
-                            color: Colors.white,
-                            fontSize: 26,
-                            fontWeight: FontWeight.bold,
-                          ),
-                        ),
-                      ],
-                    ),
-                  ),
-                ],
-              ),
-            ),
+    // 2. Logic Flags
+    final bool isPreview = widget.data['isPreview'] == true;
+    final int snoozeCount = widget.data['snoozeCount'] ?? 0;
 
-            // --- 2. Medication Details ---
-            Padding(
-              padding: const EdgeInsets.all(24),
-              child: Column(
-                children: [
-                  Text(
-                    medicationName,
-                    style: TextStyle(
-                      fontSize: 24,
-                      fontWeight: FontWeight.bold,
-                      color: Colors.grey.shade800,
-                    ),
-                    textAlign: TextAlign.center,
+    // Limit: Allow snooze only if count is 0 (first time)
+    final bool canSnooze = snoozeCount < 1;
+
+    // 3. LOCK THE DIALOG: WillPopScope prevents the Android "Back" button
+    return WillPopScope(
+      onWillPop: () async => false,
+      child: Dialog(
+        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(28)),
+        elevation: 24,
+        backgroundColor: Colors.transparent,
+        child: Container(
+          constraints: const BoxConstraints(maxWidth: 400),
+          decoration: BoxDecoration(
+            color: Colors.white,
+            borderRadius: BorderRadius.circular(28),
+          ),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              // --- HEADER ---
+              Container(
+                width: double.infinity,
+                padding: const EdgeInsets.symmetric(vertical: 24, horizontal: 20),
+                decoration: BoxDecoration(
+                  gradient: LinearGradient(
+                    colors: [_secondary, _primary],
+                    begin: Alignment.topLeft,
+                    end: Alignment.bottomRight,
                   ),
-                  if (dosage.isNotEmpty) ...[
+                  borderRadius: const BorderRadius.only(
+                    topLeft: Radius.circular(28),
+                    topRight: Radius.circular(28),
+                  ),
+                ),
+                child: Column(
+                  children: [
+                    if (isPreview)
+                      Container(
+                        margin: const EdgeInsets.only(bottom: 10),
+                        padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 4),
+                        decoration: BoxDecoration(
+                            color: Colors.black26,
+                            borderRadius: BorderRadius.circular(12)
+                        ),
+                        child: const Text("PREVIEW MODE", style: TextStyle(color: Colors.white, fontSize: 10, fontWeight: FontWeight.bold)),
+                      ),
+                    const Icon(Icons.medication_rounded, color: Colors.white, size: 48),
+                    const SizedBox(height: 12),
+                    const Text(
+                      "It's time for your medicine",
+                      style: TextStyle(
+                        color: Colors.white,
+                        fontSize: 18,
+                        fontWeight: FontWeight.w600,
+                      ),
+                      textAlign: TextAlign.center,
+                    ),
+                  ],
+                ),
+              ),
+
+              // --- CONTENT ---
+              Padding(
+                padding: const EdgeInsets.fromLTRB(24, 32, 24, 24),
+                child: _isProcessing
+                    ? const Padding(
+                  padding: EdgeInsets.all(40.0),
+                  child: CircularProgressIndicator(),
+                )
+                    : Column(
+                  children: [
+                    Text(
+                      time,
+                      style: TextStyle(
+                        fontSize: 36,
+                        fontWeight: FontWeight.bold,
+                        color: Colors.grey.shade900,
+                        letterSpacing: -0.5,
+                      ),
+                    ),
+                    const SizedBox(height: 16),
+                    Text(
+                      medicationName,
+                      textAlign: TextAlign.center,
+                      style: TextStyle(
+                        fontSize: 28,
+                        fontWeight: FontWeight.bold,
+                        color: _primary,
+                      ),
+                    ),
                     const SizedBox(height: 8),
                     Container(
-                      padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
+                      padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
                       decoration: BoxDecoration(
-                        color: _primary.withOpacity(0.1),
+                        color: Colors.grey.shade100,
                         borderRadius: BorderRadius.circular(20),
+                        border: Border.all(color: Colors.grey.shade300),
                       ),
                       child: Text(
                         dosage,
                         style: TextStyle(
-                          fontSize: 16,
+                          fontSize: 20,
                           fontWeight: FontWeight.w600,
-                          color: _primary,
+                          color: Colors.grey.shade800,
                         ),
                       ),
                     ),
-                  ],
-                ],
-              ),
-            ),
 
-            // --- 3. Action Buttons (Functional) ---
-            if (_isProcessing)
-              const Padding(
-                padding: EdgeInsets.only(bottom: 30),
-                child: CircularProgressIndicator(),
-              )
-            else
-              Padding(
-                padding: const EdgeInsets.fromLTRB(20, 0, 20, 24),
-                child: Column(
-                  children: [
-                    // TAKEN BUTTON (Primary)
+                    const SizedBox(height: 40),
+
+                    // --- ACTION BUTTONS ---
+
+                    // 1. TAKEN
                     SizedBox(
                       width: double.infinity,
-                      height: 54,
+                      height: 64,
                       child: ElevatedButton.icon(
-                        onPressed: () => _handleAction('Taken', reminderId, medicationName),
+                        onPressed: () => _handleAction('Taken', reminderId, medicationName, isPreview),
                         style: ElevatedButton.styleFrom(
                           backgroundColor: _primary,
                           foregroundColor: Colors.white,
                           elevation: 4,
-                          shadowColor: _primary.withOpacity(0.4),
                           shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
                         ),
-                        icon: const Icon(Icons.check_circle_outline_rounded, size: 22),
+                        icon: const Icon(Icons.check_circle_outline, size: 32),
                         label: const Text(
-                          "Taken",
-                          style: TextStyle(fontSize: 18, fontWeight: FontWeight.bold),
+                          "I've Taken It",
+                          style: TextStyle(fontSize: 22, fontWeight: FontWeight.bold),
                         ),
                       ),
                     ),
-                    const SizedBox(height: 12),
 
-                    Row(
-                      children: [
-                        // SNOOZE BUTTON
-                        Expanded(
-                          child: OutlinedButton.icon(
-                            onPressed: () => _showSnoozeOptions(context, widget.data),
-                            style: OutlinedButton.styleFrom(
-                              foregroundColor: Colors.orange.shade700,
-                              side: BorderSide(color: Colors.orange.shade200),
-                              padding: const EdgeInsets.symmetric(vertical: 14),
-                              shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
-                            ),
-                            icon: const Icon(Icons.snooze_rounded, size: 20),
-                            label: const Text("Snooze"),
+                    const SizedBox(height: 16),
+
+                    // 2. SNOOZE (Conditional Logic)
+                    if (canSnooze)
+                      SizedBox(
+                        width: double.infinity,
+                        height: 56,
+                        child: OutlinedButton.icon(
+                          onPressed: () => _showSnoozeOptions(context, widget.data, isPreview),
+                          style: OutlinedButton.styleFrom(
+                            foregroundColor: _snoozeColor,
+                            side: BorderSide(color: _snoozeColor, width: 2),
+                            shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
+                          ),
+                          icon: const Icon(Icons.access_alarm, size: 28),
+                          label: const Text(
+                            "Snooze (Remind Later)",
+                            style: TextStyle(fontSize: 18, fontWeight: FontWeight.bold),
                           ),
                         ),
-                        const SizedBox(width: 12),
-                        // SKIP BUTTON
-                        Expanded(
-                          child: OutlinedButton.icon(
-                            onPressed: () => _handleAction('Skipped', reminderId, medicationName),
-                            style: OutlinedButton.styleFrom(
-                              foregroundColor: Colors.grey.shade600,
-                              side: BorderSide(color: Colors.grey.shade300),
-                              padding: const EdgeInsets.symmetric(vertical: 14),
-                              shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
-                            ),
-                            icon: const Icon(Icons.close_rounded, size: 20),
-                            label: const Text("Skip"),
-                          ),
+                      )
+                    else
+                      Container(
+                        width: double.infinity,
+                        padding: const EdgeInsets.all(12),
+                        decoration: BoxDecoration(
+                          color: Colors.grey.shade100,
+                          borderRadius: BorderRadius.circular(12),
                         ),
-                      ],
+                        child: Column(
+                          children: [
+                            Icon(Icons.timer_off_outlined, color: Colors.grey.shade500),
+                            const SizedBox(height: 4),
+                            Text(
+                              "Snooze limit reached. Please take or skip.",
+                              style: TextStyle(color: Colors.grey.shade600, fontSize: 13, fontStyle: FontStyle.italic),
+                              textAlign: TextAlign.center,
+                            ),
+                          ],
+                        ),
+                      ),
+
+                    const SizedBox(height: 24),
+
+                    // 3. SKIP
+                    TextButton(
+                      onPressed: () => _handleAction('Skipped', reminderId, medicationName, isPreview),
+                      style: TextButton.styleFrom(foregroundColor: Colors.grey.shade600),
+                      child: const Text(
+                        "Skip this dose",
+                        style: TextStyle(fontSize: 16, decoration: TextDecoration.underline),
+                      ),
                     ),
                   ],
                 ),
               ),
-          ],
+            ],
+          ),
         ),
       ),
     );
   }
 
-  // --- Logic Methods ---
+  // --- LOGIC METHODS ---
 
-  Future<void> _handleAction(String status, String reminderId, String medName) async {
+  Future<void> _handleAction(String status, String reminderId, String medName, bool isPreview) async {
+    // 4. PREVIEW CHECK: Don't save to DB if this is a preview
+    if (isPreview) {
+      Navigator.pop(context);
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text("Preview Mode: Marked as '$status' (No data saved)"),
+          backgroundColor: Colors.blueGrey,
+          duration: const Duration(seconds: 2),
+        ),
+      );
+      return;
+    }
+
     setState(() => _isProcessing = true);
-
     try {
-      // 1. Log to History
       final log = AdherenceLog(
         id: DateTime.now().millisecondsSinceEpoch.toString(),
         reminderId: reminderId,
         reminderName: medName,
-        scheduledTime: DateTime.now(), // Approximate
+        scheduledTime: DateTime.now(),
         actualTime: DateTime.now(),
         status: status,
         createdAt: DateTime.now(),
       );
-
       await _repository.logAdherence(log);
 
-      // 2. Close Dialog
       if (mounted) Navigator.pop(context);
-
     } catch (e) {
-      print("Error processing action: $e");
+      print("Error: $e");
       setState(() => _isProcessing = false);
     }
   }
 
-  Future<void> _showSnoozeOptions(BuildContext context, Map<String, dynamic> originalData) async {
-    // Hide current dialog temporarily or push on top
+  Future<void> _showSnoozeOptions(BuildContext context, Map<String, dynamic> originalData, bool isPreview) async {
     await showModalBottomSheet(
       context: context,
+      isDismissible: isPreview, // Lock bottom sheet if real mode
+      enableDrag: isPreview,
       backgroundColor: Colors.white,
-      shape: const RoundedRectangleBorder(borderRadius: BorderRadius.vertical(top: Radius.circular(20))),
+      shape: const RoundedRectangleBorder(borderRadius: BorderRadius.vertical(top: Radius.circular(24))),
       builder: (ctx) {
-        return Padding(
-          padding: const EdgeInsets.all(24.0),
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              const Text("Snooze for...", style: TextStyle(fontSize: 18, fontWeight: FontWeight.bold)),
-              const SizedBox(height: 20),
-              Row(
-                mainAxisAlignment: MainAxisAlignment.spaceEvenly,
-                children: [5, 10, 15, 30].map((min) {
-                  return ActionChip(
-                    label: Text("$min m"),
-                    backgroundColor: _primary.withOpacity(0.1),
-                    labelStyle: TextStyle(color: _primary, fontWeight: FontWeight.bold),
-                    onPressed: () async {
-                      Navigator.pop(ctx); // Close sheet
+        return SafeArea(
+          child: Padding(
+            padding: const EdgeInsets.all(24.0),
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                const Text("Snooze for...", style: TextStyle(fontSize: 24, fontWeight: FontWeight.bold)),
+                const SizedBox(height: 24),
+                Wrap(
+                  spacing: 12,
+                  runSpacing: 12,
+                  children: [5, 10, 15, 30].map((min) {
+                    return ActionChip(
+                      label: Padding(
+                        padding: const EdgeInsets.symmetric(vertical: 8.0, horizontal: 4.0),
+                        child: Text("$min min", style: const TextStyle(fontSize: 18)),
+                      ),
+                      backgroundColor: Colors.teal.shade50,
+                      labelStyle: TextStyle(color: _primary, fontWeight: FontWeight.bold),
+                      onPressed: () async {
+                        Navigator.pop(ctx);
+                        Navigator.pop(context);
 
-                      // Reschedule Notification
-                      await _notifier.scheduleReminder(
-                        id: DateTime.now().millisecondsSinceEpoch % 100000,
-                        title: "Snoozed: ${originalData['medication']}",
-                        body: "Time to take your medication",
-                        scheduledTime: DateTime.now().add(Duration(minutes: min)),
-                        payload: originalData,
-                      );
+                        if (isPreview) {
+                          ScaffoldMessenger.of(context).showSnackBar(
+                            SnackBar(content: Text("Preview Mode: Snoozed for $min min")),
+                          );
+                          return;
+                        }
 
-                      if (mounted) Navigator.pop(context); // Close main dialog
-                    },
-                  );
-                }).toList(),
-              )
-            ],
+                        // 5. UPDATE SNOOZE COUNT
+                        final Map<String, dynamic> newData = Map.from(originalData);
+                        newData['snoozeCount'] = (originalData['snoozeCount'] ?? 0) + 1;
+
+                        await _notifier.scheduleReminder(
+                          id: DateTime.now().millisecondsSinceEpoch % 100000,
+                          title: "Snoozed: ${originalData['medication']}",
+                          body: "Time to take your medication",
+                          scheduledTime: DateTime.now().add(Duration(minutes: min)),
+                          payload: newData, // Pass the incremented count!
+                        );
+                      },
+                    );
+                  }).toList(),
+                ),
+              ],
+            ),
           ),
         );
       },
