@@ -259,15 +259,10 @@ class _AddMedicationNamePageState extends State<AddMedicationNamePage> {
         print("No results found from camera");
         _showNoResultsDialog();
       } else {
-        print("AI detected ${results.length} medications - auto-selecting first result");
-
-        // Automatically select the first (highest confidence) result
-        final firstResult = results[0];
-        final entry = MedicationDatabaseEntry.fromMap(firstResult);
-        final category = firstResult['category']?.toString() ?? 'Other';
-
-        // Navigate directly to add form with the detected medication
-        _navigateToAddForm(entry, null, ocrResults: results, suggestedCategory: category);
+        print("AI detected ${results.length} medications - showing results dialog");
+        
+        // Show the results dialog instead of auto-navigating
+        _showOCRResultsDialog(results);
       }
     } catch (e) {
       print("Camera scan ERROR: $e");

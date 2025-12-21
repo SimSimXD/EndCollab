@@ -15,6 +15,7 @@ class Reminder {
   bool isActive;
   String? notes;
   String? medicationId; // Link to medication in Firebase
+  String? imagePath; // Path or URL to medication image
   DateTime createdAt;
   DateTime updatedAt;
 
@@ -32,6 +33,7 @@ class Reminder {
     this.isActive = true,
     this.notes,
     this.medicationId,
+    this.imagePath,
     required this.createdAt,
     required this.updatedAt,
   });
@@ -51,6 +53,7 @@ class Reminder {
       'isActive': isActive,
       'notes': notes,
       'medicationId': medicationId,
+      'imagePath': imagePath,
       'createdAt': Timestamp.fromDate(createdAt),
       'updatedAt': Timestamp.fromDate(updatedAt),
     };
@@ -73,6 +76,7 @@ class Reminder {
       isActive: map['isActive'] ?? true,
       notes: map['notes'],
       medicationId: map['medicationId'],
+      imagePath: map['imagePath'],
       createdAt: (map['createdAt'] as Timestamp?)?.toDate() ?? DateTime.now(),
       updatedAt: (map['updatedAt'] as Timestamp?)?.toDate() ?? DateTime.now(),
     );
@@ -92,6 +96,7 @@ class Reminder {
     bool? isActive,
     String? notes,
     String? medicationId,
+    String? imagePath,
     DateTime? createdAt,
     DateTime? updatedAt,
   }) {
@@ -109,6 +114,7 @@ class Reminder {
       isActive: isActive ?? this.isActive,
       notes: notes ?? this.notes,
       medicationId: medicationId ?? this.medicationId,
+      imagePath: imagePath ?? this.imagePath,
       createdAt: createdAt ?? this.createdAt,
       updatedAt: updatedAt ?? this.updatedAt,
     );

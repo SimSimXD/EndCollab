@@ -223,6 +223,7 @@ class _MedFormPageState extends State<MedFormPage> {
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
                       Row(
+                        mainAxisAlignment: MainAxisAlignment.spaceBetween,
                         children: [
                           Container(
                             padding: const EdgeInsets.all(5),
@@ -246,16 +247,31 @@ class _MedFormPageState extends State<MedFormPage> {
                               ),
                             ),
                           ),
-                          const Spacer(),
-                          Text(
-                            widget.medication.name,
-                            style: TextStyle(
-                              color: Colors.white,
-                              fontSize: 26,
-                              fontWeight: FontWeight.bold,
+                          Expanded(
+                            child: Padding(
+                              padding: const EdgeInsets.symmetric(horizontal: 10),
+                              child: Text(
+                                widget.medication.name,
+                                textAlign: TextAlign.center,
+                                maxLines: 2,
+                                overflow: TextOverflow.ellipsis,
+                                style: TextStyle(
+                                  color: Colors.white,
+                                  fontSize: 24, // Slightly reduced to fit better
+                                  fontWeight: FontWeight.bold,
+                                ),
+                              ),
                             ),
                           ),
-                          const Spacer(flex: 2),
+                          // Invisible placeholder for alignment balance
+                          Opacity(
+                            opacity: 0,
+                            child: Container(
+                              padding: const EdgeInsets.all(5),
+                              width: 48, // approximate width of the back button container
+                              child: const Icon(Icons.arrow_back_ios_new, size: 28),
+                            ),
+                          ),
                         ],
                       ),
                       const SizedBox(height: 20),

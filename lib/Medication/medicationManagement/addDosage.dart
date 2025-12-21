@@ -655,7 +655,7 @@ class _MedDosagePageState extends State<MedDosagePage> {
                           ),
                           textAlign: TextAlign.center,
                           maxLines: 2,
-                          overflow: TextOverflow.visible,
+                          overflow: TextOverflow.ellipsis,
                         ),
                       ),
                       // Invisible container to balance the row
