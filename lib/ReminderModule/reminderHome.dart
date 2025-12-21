@@ -942,6 +942,7 @@ class _ReminderModulePageState extends State<ReminderModulePage> {
       'time': '08:00 AM',
       'medication': 'AliBaba',
       'dosage': 'Biomega',
+      'isPreview': true,
     };
 
     await showDialog(
@@ -1093,8 +1094,22 @@ class _ReminderModulePageState extends State<ReminderModulePage> {
 
   Future<void> _handleTaken(BuildContext context, Map<String, dynamic> data) async {
     Navigator.pop(context); // close notification sheet
+
+    //If it's Preview, do not write anything to DB
+    if (data['isPreview'] == true) {
+      if (mounted) {
+        await _showInlineMessage(
+          context,
+          title: "Preview Mode",
+          message: "Simulation: Medication taken. (No data saved)",
+          color: Colors.orange,
+        );
+      }
+      return; // <--- CRITICAL: This stops the function here.
+    }
     // Log to history
     _addToHistory(data['medication'] ?? 'Unknown', 'Taken', '');
+
     // Show inline message
     await _showInlineMessage(
       context,
@@ -1106,11 +1121,31 @@ class _ReminderModulePageState extends State<ReminderModulePage> {
 
   Future<void> _handleSnooze(BuildContext context, Map<String, dynamic> data) async {
     Navigator.pop(context);
+
+    //If it's Preview, Pass the data still to the sheet
+    if (data['isPreview'] == true) {
+      await _showInlineMessage(
+        context,
+        title: "Preview Mode",
+        message: "Simulation: Opening Snooze options...",
+        color: Colors.orange,
+      );
+    }
     await _showSnoozeSheet(context, notificationData: data);
   }
 
   Future<void> _handleSkip(BuildContext context, Map<String, dynamic> data) async {
     Navigator.pop(context);
+
+    // If it's Preview Check
+    if (data['isPreview'] == true) {
+      await _showInlineMessage(
+        context,
+        title: "Preview Mode",
+        message: "Simulation: Opening Skip options...",
+        color: Colors.orange,
+      );
+    }
     await _showSkipSheet(context, notificationData: data);
   }
 
@@ -1546,6 +1581,18 @@ class _ReminderModulePageState extends State<ReminderModulePage> {
   }
 
   Future<void> _handleSnoozeConfirm(int minutes, Map<String, dynamic>? data) async {
+    //If it's Preview, don't actually set notification
+    if (data?['isPreview'] == true) {
+      if (mounted) {
+        await _showInlineMessage(
+          context,
+          title: "Preview Mode",
+          message: "Simulation: Snoozed for $minutes min. (No alarm set)",
+          color: Colors.orange,
+        );
+      }
+      return;
+    }
     // Schedule a new notification for X minutes from now
     final scheduledTime = DateTime.now().add(Duration(minutes: minutes));
 
@@ -1707,6 +1754,18 @@ class _ReminderModulePageState extends State<ReminderModulePage> {
   }
 
   Future<void> _handleSkipConfirm(String reason, Map<String, dynamic>? data) async {
+    // If Preview, dont actually save data
+    if (data?['isPreview'] == true) {
+      if (mounted) {
+        await _showInlineMessage(
+          context,
+          title: "Preview Mode",
+          message: "Simulation: Skipped due to $reason. (No data saved)",
+          color: Colors.orange,
+        );
+      }
+      return; // <--- CRITICAL: Stops DB write
+    }
     // Log to history
     _addToHistory(
       data?['medication'] ?? 'Unknown',
