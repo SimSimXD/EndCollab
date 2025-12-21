@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:io';
 import 'package:care_companion/NutritionTracking/NutritionTrackingAndMealLogging.dart';
 import 'package:care_companion/services/language_provider.dart';
 import 'package:flutter/material.dart';
@@ -15,6 +16,8 @@ import 'package:care_companion/NutritionTracking/HydrationTracker.dart';
 import 'Medication/medicationHome.dart';
 import '../ReminderModule/notificationEntry.dart';
 import 'package:care_companion/ReminderModule/reminderHome.dart';
+import 'package:care_companion/ReminderModule/reminderModel.dart';
+import 'package:care_companion/ReminderModule/reminderRepository.dart';
 import 'AccountManagement/profile.dart';
 import 'AccountManagement/StartPage.dart';
 import 'AccountManagement/settings.dart';
@@ -57,6 +60,11 @@ class _HomePageState extends State<HomePage> with SingleTickerProviderStateMixin
   List<Map<String, dynamic>> _caregiverConnections = [];
   final Color primaryColor = const Color(0xFF2E96B2);
 
+  // Reminders Data
+  final ReminderRepository _reminderRepo = ReminderRepository();
+  List<Reminder> _allReminders = [];
+  bool _loadingReminders = true;
+
   @override
   void initState() {
     super.initState();
@@ -74,6 +82,7 @@ class _HomePageState extends State<HomePage> with SingleTickerProviderStateMixin
     );
     fetchUserName();
     _fetchConnections(); // Added
+    _fetchReminders();
     _ensureFCMTokenSaved(); // Ensure FCM token is saved after login
   }
 
@@ -154,6 +163,137 @@ class _HomePageState extends State<HomePage> with SingleTickerProviderStateMixin
       print("Error fetching connections: $e");
       if (mounted) setState(() => _isLoading = false);
     }
+  }
+
+  Future<void> _fetchReminders() async {
+    try {
+      final reminders = await _reminderRepo.getReminders(activeOnly: true);
+
+      // Hydrate with Medication Images
+      final user = FirebaseAuth.instance.currentUser;
+      if (user != null) {
+        try {
+          // Fetch all medications to map images
+          final medsSnapshot = await FirebaseFirestore.instance
+              .collection('users')
+              .doc(user.uid)
+              .collection('medications')
+              .get();
+
+          final Map<String, String> medImages = {};
+          final Map<String, String> medNamesToImages = {}; // Map names to images as fallback
+
+          for (var doc in medsSnapshot.docs) {
+            final data = doc.data();
+            final path = data['imagePath']?.toString();
+            if (path != null && path.isNotEmpty) {
+              medImages[doc.id] = path;
+              if (data['name'] != null) {
+                medNamesToImages[data['name'].toString().toLowerCase()] = path;
+              }
+            }
+          }
+
+          // Update reminders with found images
+          for (var r in reminders) {
+            // 1. Try to match by Medication ID
+            if (r.medicationId != null && medImages.containsKey(r.medicationId)) {
+              r.imagePath = medImages[r.medicationId];
+            }
+            // 2. Fallback: Match by Name if image is still missing
+            else if ((r.imagePath == null || r.imagePath!.isEmpty)) {
+              final lowerName = r.name.toLowerCase();
+              if (medNamesToImages.containsKey(lowerName)) {
+                r.imagePath = medNamesToImages[lowerName];
+              }
+            }
+          }
+        } catch (e) {
+          print("Error hydrating images: $e");
+        }
+      }
+
+      if (mounted) {
+        setState(() {
+          _allReminders = reminders;
+          _loadingReminders = false;
+        });
+      }
+    } catch (e) {
+      print("Error fetching reminders: $e");
+      if (mounted) setState(() => _loadingReminders = false);
+    }
+  }
+
+  DateTime _parseTimeString(String timeStr) {
+    try {
+      // Remove extra spaces and normalize spaces between time and AM/PM
+      timeStr = timeStr.trim().replaceAll(RegExp(r'\s+'), ' ');
+      return DateFormat.jm().parse(timeStr);
+    } catch (e) {
+      // Fallback for potential parsing errors
+      print("Error parsing time '$timeStr': $e");
+      return DateTime(1970, 1, 1, 0, 0);
+    }
+  }
+
+  // Get ordered schedule for the selected date
+  Map<String, List<Reminder>> _getDailySchedule() {
+    // 1. Filter active
+    final activeOnDate = _allReminders.where((r) {
+      // Date Range Check
+      final start = DateTime(r.startDate.year, r.startDate.month, r.startDate.day);
+      final check = DateTime(_selectedDate.year, _selectedDate.month, _selectedDate.day);
+      
+      if (check.isBefore(start)) return false;
+      if (r.endDate != null) {
+        final end = DateTime(r.endDate!.year, r.endDate!.month, r.endDate!.day);
+        if (check.isAfter(end)) return false;
+      }
+
+      // Frequency Check
+      switch (r.frequency) {
+        case 'Daily':
+          return true;
+        case 'Weekly':
+          return check.weekday == start.weekday;
+        case 'Monthly':
+          return check.day == start.day;
+        case 'Specific Days':
+          if (r.specificDays == null || r.specificDays!.isEmpty) return false;
+          final dayIndex = _selectedDate.weekday % 7; // 0=Sun, ..., 6=Sat
+          return r.specificDays!.contains(dayIndex);
+        default:
+          return true; // Default to daily for others
+      }
+    }).toList();
+
+    // 2. Expand to Time-Reminder pairs
+    List<Map<String, dynamic>> flatList = [];
+    for (var r in activeOnDate) {
+      for (var time in r.times) {
+        flatList.add({
+          'time': time,
+          'reminder': r,
+          'parsedTime': _parseTimeString(time),
+        });
+      }
+    }
+
+    // 3. Sort by Time
+    flatList.sort((a, b) => (a['parsedTime'] as DateTime).compareTo(b['parsedTime'] as DateTime));
+
+    // 4. Group by Time String
+    Map<String, List<Reminder>> grouped = {};
+    for (var item in flatList) {
+      final t = item['time'] as String;
+      final r = item['reminder'] as Reminder;
+      if (!grouped.containsKey(t)) {
+        grouped[t] = [];
+      }
+      grouped[t]!.add(r);
+    }
+    return grouped;
   }
 
   // Generate 7 days (Mon–Sun)
@@ -579,22 +719,73 @@ class _HomePageState extends State<HomePage> with SingleTickerProviderStateMixin
     );
   }
 
-  // ---------------- MODERN CALENDAR ----------------
+  // ---------------- MODERN CALENDAR (Elderly Friendly) ----------------
   Widget _modernCalendar() {
+    final bool isTodaySelected = DateUtils.isSameDay(_selectedDate, DateTime.now());
+
     return Column(
-      crossAxisAlignment: CrossAxisAlignment.start,
       children: [
+        // Header with "Schedule" and "Back to Today" button
         Padding(
-          padding: const EdgeInsets.only(left: 8, bottom: 12),
-          child: Text(
-            AppLocalizations.of(context)!.translate('schedule'),
-            style: TextStyle(
-              fontSize: 24,
-              fontWeight: FontWeight.bold,
-              color: Color(0xFF1A1A1A),
-            ),
+          padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 0),
+          child: Row(
+            mainAxisAlignment: MainAxisAlignment.spaceBetween,
+            crossAxisAlignment: CrossAxisAlignment.center,
+            children: [
+              Text(
+                AppLocalizations.of(context)!.translate('schedule'),
+                style: TextStyle(
+                  fontSize: 24,
+                  fontWeight: FontWeight.bold,
+                  color: Color(0xFF1A1A1A),
+                ),
+              ),
+              if (!isTodaySelected)
+                GestureDetector(
+                  onTap: () {
+                    setState(() {
+                      _selectedDate = DateTime.now();
+                      _weekController.animateToPage(
+                        1000,
+                        duration: Duration(milliseconds: 300),
+                        curve: Curves.easeInOut,
+                      );
+                    });
+                  },
+                  child: Container(
+                    padding: EdgeInsets.symmetric(horizontal: 14, vertical: 8),
+                    decoration: BoxDecoration(
+                      color: Color(0xFF2E96B2).withOpacity(0.1),
+                      borderRadius: BorderRadius.circular(20),
+                      border: Border.all(
+                        color: Color(0xFF2E96B2),
+                        width: 1.5,
+                      ),
+                    ),
+                    child: Row(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        Icon(Icons.undo_rounded, size: 18, color: Color(0xFF2E96B2)),
+                        SizedBox(width: 6),
+                        Text(
+                          AppLocalizations.of(context)!.translate('today'), // Localized "Today"
+                          style: TextStyle(
+                            color: Color(0xFF2E96B2),
+                            fontWeight: FontWeight.bold,
+                            fontSize: 15,
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                ),
+            ],
           ),
         ),
+        
+        const SizedBox(height: 16),
+
+        // Accessible Calendar PageView
         ConstrainedBox(
           constraints: BoxConstraints(
             minHeight: 150,
@@ -648,60 +839,72 @@ class _HomePageState extends State<HomePage> with SingleTickerProviderStateMixin
                               children: [
                                 FittedBox(
                                   fit: BoxFit.scaleDown,
-                                  child: Text(
-                                    DateFormat("E", Provider.of<LanguageProvider>(context).currentLocale.toString()).format(date),
-                                    style: TextStyle(
-                                      fontSize: 16,
-                                      fontWeight: FontWeight.w600,
-                                      color: isSelected
-                                          ? Color(0xFF2E96B2)
-                                          : Colors.grey[600],
-                                    ),
+                                  child: Builder(
+                                    builder: (context) {
+                                      String dayStr = DateFormat("E", Provider.of<LanguageProvider>(context).currentLocale.toString()).format(date);
+                                      // Remove '周'/'星期' for Chinese to just show '一', '二', etc.
+                                      if (Provider.of<LanguageProvider>(context).currentLocale.toString().startsWith('zh')) {
+                                        dayStr = dayStr.replaceAll('周', '').replaceAll('星期', '').replaceAll('禮拜', '');
+                                      }
+                                      return Text(
+                                        dayStr,
+                                        style: TextStyle(
+                                          fontSize: 16,
+                                          fontWeight: FontWeight.w600,
+                                          color: isSelected
+                                              ? Color(0xFF2E96B2)
+                                              : Colors.grey[600],
+                                        ),
+                                      );
+                                    }
                                   ),
                                 ),
                                 const SizedBox(height: 8),
                                 AnimatedContainer(
                                   duration: const Duration(milliseconds: 300),
-                                  width: 36,
-                                  height: 36,
+                                  width: 40,
+                                  height: 40,
                                   decoration: BoxDecoration(
                                     shape: BoxShape.circle,
-                                    gradient: isToday || isSelected
+                                    // SELECTED: always gets the bold solid gradient
+                                    gradient: isSelected
                                         ? LinearGradient(
-                                      colors: isToday
-                                          ? [
-                                        Color(0xFF2E96B2),
-                                        Color(0xFF3AA8C6),
-                                      ]
-                                          : [
-                                        Color(
-                                          0xFF2E96B2,
-                                        ).withOpacity(0.1),
-                                        Color(
-                                          0xFF3AA8C6,
-                                        ).withOpacity(0.1),
-                                      ],
-                                    )
+                                            colors: [Color(0xFF2E96B2), Color(0xFF3AA8C6)],
+                                            begin: Alignment.topLeft,
+                                            end: Alignment.bottomRight,
+                                          )
                                         : null,
-                                    color: !isToday && !isSelected
-                                        ? Colors.grey[50]
+                                    // TODAY (Unselected): gets white bg, OTHERS: grey bg
+                                    color: isSelected
+                                        ? null
+                                        : (isToday ? Colors.white : Colors.grey[50]),
+                                    // TODAY (Unselected): gets a border to distinguish it
+                                    border: isToday && !isSelected
+                                        ? Border.all(color: Color(0xFF2E96B2), width: 2)
                                         : null,
-                                    border: isSelected && !isToday
-                                        ? Border.all(
-                                      color: Color(0xFF2E96B2),
-                                      width: 2,
-                                    )
+                                    // SELECTED: gets a nice shadow to make it pop
+                                    boxShadow: isSelected
+                                        ? [
+                                            BoxShadow(
+                                              color: Color(0xFF2E96B2).withOpacity(0.4),
+                                              blurRadius: 8,
+                                              offset: const Offset(0, 4),
+                                            ),
+                                          ]
                                         : null,
                                   ),
                                   alignment: Alignment.center,
                                   child: Text(
                                     date.day.toString(),
                                     style: TextStyle(
-                                      color: isToday
+                                      // Selected: White text
+                                      // Today (Unselected): Primary color text
+                                      // Others: Grey text
+                                      color: isSelected
                                           ? Colors.white
-                                          : isSelected
-                                          ? Color(0xFF2E96B2)
-                                          : Colors.grey[700],
+                                          : (isToday
+                                              ? Color(0xFF2E96B2)
+                                              : Colors.grey[700]),
                                       fontSize: 18,
                                       fontWeight: FontWeight.bold,
                                     ),
@@ -747,6 +950,32 @@ class _HomePageState extends State<HomePage> with SingleTickerProviderStateMixin
 
   // ---------------- MEDICATION SCHEDULE ----------------
   Widget _medicationSchedule() {
+    final schedule = _getDailySchedule();
+    
+    // Calculate remaining (simple logic: time > now)
+    int remaining = 0;
+    bool isTodayWithRemaining = false;
+
+    if (DateUtils.isSameDay(_selectedDate, DateTime.now())) {
+       final now = DateTime.now();
+       schedule.forEach((timeStr, reminders) {
+         final t = _parseTimeString(timeStr);
+         final scheduleTime = DateTime(now.year, now.month, now.day, t.hour, t.minute);
+         if (scheduleTime.isAfter(now)) {
+           remaining += reminders.length;
+         }
+       });
+       if(remaining > 0) isTodayWithRemaining = true;
+    }
+
+    // Dynamic Title
+    String scheduleTitle;
+    if (DateUtils.isSameDay(_selectedDate, DateTime.now())) {
+      scheduleTitle = AppLocalizations.of(context)!.translate('todays_medications');
+    } else {
+      scheduleTitle = DateFormat('MMM d, EEEE', Provider.of<LanguageProvider>(context).currentLocale.toString()).format(_selectedDate);
+    }
+
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
@@ -757,7 +986,7 @@ class _HomePageState extends State<HomePage> with SingleTickerProviderStateMixin
             children: [
               Expanded(
                 child: Text(
-                  AppLocalizations.of(context)!.translate('todays_medications'),
+                  scheduleTitle,
                   style: TextStyle(
                     fontSize: 20,
                     fontWeight: FontWeight.bold,
@@ -766,60 +995,150 @@ class _HomePageState extends State<HomePage> with SingleTickerProviderStateMixin
                 ),
               ),
               const SizedBox(width: 8),
-              Flexible(
-                flex: 0,
-                child: Container(
-                  padding: EdgeInsets.symmetric(horizontal: 12, vertical: 6),
-                  decoration: BoxDecoration(
-                    color: Color(0xFF2E96B2).withOpacity(0.1),
-                    borderRadius: BorderRadius.circular(12),
-                  ),
-                  child: Text(
-                    "${AppLocalizations.of(context)!.translate('remaining')} 2",
-                    style: TextStyle(
-                      color: Color(0xFF2E96B2),
-                      fontSize: 16,
-                      fontWeight: FontWeight.w600,
+              if (isTodayWithRemaining)
+                Flexible(
+                  flex: 0,
+                  child: Container(
+                    padding: EdgeInsets.symmetric(horizontal: 12, vertical: 6),
+                    decoration: BoxDecoration(
+                      color: Color(0xFF2E96B2).withOpacity(0.1),
+                      borderRadius: BorderRadius.circular(12),
+                    ),
+                    child: Text(
+                      "${AppLocalizations.of(context)!.translate('remaining')} $remaining",
+                      style: TextStyle(
+                        color: Color(0xFF2E96B2),
+                        fontSize: 16,
+                        fontWeight: FontWeight.w600,
+                      ),
                     ),
                   ),
                 ),
-              ),
             ],
           ),
         ),
 
         // Vertical timeline
-        _timelineSection(),
+        _timelineSection(schedule),
       ],
     );
   }
 
 // ---------------- VERTICAL TIMELINE SECTION ----------------
-  Widget _timelineSection() {
+  Widget _timelineSection(Map<String, List<Reminder>> schedule) {
+    if (_loadingReminders) {
+      return Center(child: Padding(
+        padding: const EdgeInsets.all(20.0),
+        child: CircularProgressIndicator(color: Color(0xFF2E96B2)),
+      ));
+    }
+
+    if (schedule.isEmpty) {
+      return Center(
+        child: Padding(
+          padding: const EdgeInsets.symmetric(vertical: 40),
+          child: Column(
+            children: [
+              Icon(Icons.event_available_rounded, size: 48, color: Colors.grey[300]),
+              SizedBox(height: 16),
+              Text(
+                "No medications scheduled",
+                style: TextStyle(color: Colors.grey[500], fontSize: 16),
+              ),
+            ],
+          ),
+        ),
+      );
+    }
+
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
-      children: [
-        _timelineGroup(
-          time: "8:00 AM",
-          meds: [
-            _modernMedCard("Biomega", "1 pill", Icons.medication_liquid_rounded, Color(0xFF2E96B2)),
-            _modernMedCard("Adrenaline", "0.5 ml", Icons.vaccines_rounded, Color(0xFF4ECDC4)),
-          ],
-        ),
-        const SizedBox(height: 24),
-        _timelineGroup(
-          time: "9:00 PM",
-          meds: [
-            _modernMedCard("Vitamin D", "1 pill", Icons.energy_savings_leaf_rounded, Color(0xFFFFA726)),
-          ],
-        ),
-      ],
+      children: schedule.entries.map((entry) {
+        final isPast = _isTimeInPast(entry.key);
+        
+        return Padding(
+          padding: const EdgeInsets.only(bottom: 24),
+          child: _timelineGroup(
+            time: entry.key,
+            isPast: isPast,
+            meds: entry.value.map((r) {
+              // Localize type
+              String typeKey = r.type.toLowerCase();
+              String localizedType = AppLocalizations.of(context)!.translate(typeKey);
+              if (localizedType.startsWith('Key not found')) localizedType = r.type;
+
+              // Localize dosage unit if present in the string (e.g. "500 mg", "2 tablets")
+              String displayDosage = r.dosage;
+              try {
+                // Attempt to split number and text
+                final match = RegExp(r'^(\d+(?:\.\d+)?)\s*(.*)$').firstMatch(r.dosage.trim());
+                if (match != null && match.groupCount >= 2) {
+                  String amount = match.group(1)!;
+                  String rawUnit = match.group(2)!.trim();
+                  
+                  if (rawUnit.isNotEmpty) {
+                     String unitKey = rawUnit.toLowerCase();
+                     String localizedUnit = AppLocalizations.of(context)!.translate(unitKey);
+                     
+                     // If exact match failed, try stripping 's' (e.g. tablets -> tablet)
+                     if (localizedUnit.startsWith('Key not found') && unitKey.endsWith('s')) {
+                       String singularKey = unitKey.substring(0, unitKey.length - 1);
+                       String singularLocalized = AppLocalizations.of(context)!.translate(singularKey);
+                       if (!singularLocalized.startsWith('Key not found')) {
+                         localizedUnit = singularLocalized;
+                       }
+                     }
+
+                     if (!localizedUnit.startsWith('Key not found')) {
+                       displayDosage = "$amount $localizedUnit";
+                     }
+                  }
+                }
+              } catch (e) {
+                // Parsing failed, keep original string
+              }
+
+              return _modernMedCard(
+                r.name,
+                "$displayDosage • $localizedType",
+                Icons.medication_rounded,
+                _getColorForType(r.type),
+                isPast,
+                imagePath: r.imagePath,
+              );
+            }).toList(),
+          ),
+        );
+      }).toList(),
     );
+  }
+
+  // Helper to check if time string is in the past for the selected day
+  bool _isTimeInPast(String timeStr) {
+    // If not today, logic is simple
+    final now = DateTime.now();
+    if (_selectedDate.isBefore(DateTime(now.year, now.month, now.day))) return true; // Past day
+    if (_selectedDate.isAfter(DateTime(now.year, now.month, now.day))) return false; // Future day
+
+    // If today, check clock time
+    final t = _parseTimeString(timeStr);
+    final scheduleTime = DateTime(now.year, now.month, now.day, t.hour, t.minute);
+    return scheduleTime.isBefore(now);
+  }
+
+  Color _getColorForType(String type) {
+    switch (type.toLowerCase()) {
+      case 'pill': return Color(0xFF2E96B2);
+      case 'liquid': return Color(0xFF4ECDC4);
+      case 'injection': return Color(0xFFFFA726);
+      default: return Color(0xFF5E35B1);
+    }
   }
 
   Widget _timelineGroup({
     required String time,
     required List<Widget> meds,
+    bool isPast = false,
   }) {
     return IntrinsicHeight(
       child: Row(
@@ -834,10 +1153,11 @@ class _HomePageState extends State<HomePage> with SingleTickerProviderStateMixin
                 height: 14,
                 decoration: BoxDecoration(
                   shape: BoxShape.circle,
-                  gradient: LinearGradient(
+                  color: isPast ? Colors.grey[400] : null, // Grey if past
+                  gradient: isPast ? null : LinearGradient(
                     colors: [Color(0xFF2E96B2), Color(0xFF3AA8C6)],
                   ),
-                  boxShadow: [
+                  boxShadow: isPast ? [] : [ // No shadow if past
                     BoxShadow(
                       color: Color(0xFF2E96B2).withOpacity(0.3),
                       blurRadius: 4,
@@ -849,7 +1169,7 @@ class _HomePageState extends State<HomePage> with SingleTickerProviderStateMixin
               Expanded(
                 child: Container(
                   width: 2,
-                  color: Color(0xFF2E96B2).withOpacity(0.3), // Solid color, no gradient fade
+                  color: (isPast ? Colors.grey[300] : Color(0xFF2E96B2).withOpacity(0.3)), // Grey if past
                 ),
               ),
             ],
@@ -864,7 +1184,7 @@ class _HomePageState extends State<HomePage> with SingleTickerProviderStateMixin
                 Container(
                   padding: EdgeInsets.symmetric(horizontal: 12, vertical: 6),
                   decoration: BoxDecoration(
-                    color: Color(0xFF2E96B2).withOpacity(0.1),
+                    color: (isPast ? Colors.grey[200] : Color(0xFF2E96B2).withOpacity(0.1)),
                     borderRadius: BorderRadius.circular(8),
                   ),
                   child: FittedBox(
@@ -874,7 +1194,8 @@ class _HomePageState extends State<HomePage> with SingleTickerProviderStateMixin
                       style: TextStyle(
                         fontSize: 18,
                         fontWeight: FontWeight.w600,
-                        color: Color(0xFF2E96B2),
+                        color: (isPast ? Colors.grey[600] : Color(0xFF2E96B2)), // Grey text if past
+                        decoration: isPast ? TextDecoration.lineThrough : null, // Optional: strikethrough time
                       ),
                     ),
                   ),
@@ -889,84 +1210,84 @@ class _HomePageState extends State<HomePage> with SingleTickerProviderStateMixin
     );
   }
 
-// Modern medication card (keep your existing one)
-  Widget _modernMedCard(String title, String dosage, IconData icon, Color color) {
-    return Container(
-      margin: const EdgeInsets.only(bottom: 12),
-      padding: const EdgeInsets.all(16),
-      decoration: BoxDecoration(
-        color: Colors.white,
-        borderRadius: BorderRadius.circular(16),
-        boxShadow: [
-          BoxShadow(
-            color: Colors.black.withOpacity(0.05),
-            blurRadius: 10,
-            offset: Offset(0, 4),
-          ),
-        ],
-      ),
-      child: Row(
-        children: [
-          Flexible(
-            flex: 0,
-            child: Container(
-              padding: EdgeInsets.all(10),
-              decoration: BoxDecoration(
-                color: color.withOpacity(0.1),
-                borderRadius: BorderRadius.circular(12),
-              ),
-              child: Icon(icon, color: color, size: 20),
+// Modern medication card
+  Widget _modernMedCard(String title, String dosage, IconData icon, Color color, bool isPast, {String? imagePath}) {
+    // If past, override color to grey
+    final displayColor = isPast ? Colors.grey : color;
+    final textColor = isPast ? Colors.grey[600] : Color(0xFF1A1A1A);
+    final bgColor = isPast ? Colors.grey[50] : Colors.white;
+
+    return Opacity(
+      opacity: isPast ? 0.7 : 1.0, // Fade out entire card if past
+      child: Container(
+        margin: const EdgeInsets.only(bottom: 12),
+        padding: const EdgeInsets.all(16),
+        decoration: BoxDecoration(
+          color: bgColor,
+          borderRadius: BorderRadius.circular(16),
+          boxShadow: isPast ? [] : [ // Remove shadow if past to look "flat"
+            BoxShadow(
+              color: Colors.black.withOpacity(0.05),
+              blurRadius: 10,
+              offset: Offset(0, 4),
             ),
-          ),
-          const SizedBox(width: 12),
-          Expanded(
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                Text(
-                  title,
-                  overflow: TextOverflow.ellipsis,
-                  maxLines: 2,
-                  style: TextStyle(
-                    fontSize: 18,
-                    fontWeight: FontWeight.w600,
-                    color: Color(0xFF1A1A1A),
+          ],
+          border: isPast ? Border.all(color: Colors.grey[300]!) : null, // Add border for definition
+        ),
+        child: Row(
+          children: [
+            Flexible(
+              flex: 0,
+              child: Container(
+                width: 60,
+                height: 60,
+                clipBehavior: Clip.antiAlias,
+                padding: (imagePath != null && imagePath.isNotEmpty) ? EdgeInsets.zero : EdgeInsets.all(10),
+                decoration: BoxDecoration(
+                  color: displayColor.withOpacity(0.1),
+                  borderRadius: BorderRadius.circular(12),
+                ),
+                child: (imagePath != null && imagePath.isNotEmpty)
+                    ? (imagePath.startsWith('http')
+                        ? Image.network(imagePath, fit: BoxFit.cover)
+                        : Image.file(File(imagePath), fit: BoxFit.cover, errorBuilder: (c, o, s) => Icon(icon, color: displayColor, size: 30)))
+                    : Icon(icon, color: displayColor, size: 30),
+              ),
+            ),
+            const SizedBox(width: 12),
+            Expanded(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  Text(
+                    title,
+                    overflow: TextOverflow.ellipsis,
+                    maxLines: 2,
+                    style: TextStyle(
+                      fontSize: 18,
+                      fontWeight: FontWeight.w600,
+                      color: textColor,
+                      decoration: isPast ? TextDecoration.lineThrough : null, // Cross out title if past
+                    ),
                   ),
-                ),
-                const SizedBox(height: 2),
-                Text(
-                  dosage,
-                  overflow: TextOverflow.ellipsis,
-                  maxLines: 1,
-                  style: TextStyle(
-                    color: Colors.grey[600],
-                    fontSize: 16,
+                  const SizedBox(height: 2),
+                  Text(
+                    dosage,
+                    overflow: TextOverflow.ellipsis,
+                    maxLines: 1,
+                    style: TextStyle(
+                      color: Colors.grey[600],
+                      fontSize: 16,
+                    ),
                   ),
-                ),
-              ],
-            ),
-          ),
-          const SizedBox(width: 8),
-          Flexible(
-            flex: 0,
-            child: Container(
-              padding: EdgeInsets.symmetric(horizontal: 12, vertical: 6),
-              decoration: BoxDecoration(
-                color: Color(0xFF10B981).withOpacity(0.1),
-                borderRadius: BorderRadius.circular(8),
-              ),
-              child: Text(
-                "Take",
-                style: TextStyle(
-                  color: Color(0xFF10B981),
-                  fontSize: 16,
-                  fontWeight: FontWeight.w600,
-                ),
+                ],
               ),
             ),
-          ),
-        ],
+            const SizedBox(width: 8),
+            // "Status" Badge Removed as per request
+          ],
+        ),
       ),
     );
   }

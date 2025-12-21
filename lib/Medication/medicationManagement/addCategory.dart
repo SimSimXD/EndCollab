@@ -61,36 +61,161 @@ class _MedCategoryPageState extends State<MedCategoryPage> {
   }
 
   void _handleSuggestedCategory() {
-    // First, check if medication already has categories
+    // 1. First, preserve any categories already attached to the medication object
     if (widget.medication.categories.isNotEmpty) {
-      // Use the categories from the medication model
-      selectedCategories.addAll(widget.medication.categories
-          .where((cat) => categories.contains(cat) && !selectedCategories.contains(cat)));
-    }
-
-    // Then check suggestedCategory parameter
-    if (widget.suggestedCategory != null) {
-      String suggested = widget.suggestedCategory!;
-
-      if (categories.contains(suggested)) {
-        if (!selectedCategories.contains(suggested)) {
-          selectedCategories.add(suggested);
+      for (final cat in widget.medication.categories) {
+        if (categories.contains(cat) && !selectedCategories.contains(cat)) {
+          selectedCategories.add(cat);
+        } else if (!categories.contains(cat)) {
+          // If it's a custom category already saved on the med, add it to our list
+          categories.insert(0, cat);
+          selectedCategories.add(cat);
         }
-      } else {
-        // Add to the beginning of the list
-        categories.insert(0, suggested);
-        if (!selectedCategories.contains(suggested)) {
-          selectedCategories.add(suggested);
-        }
-        filteredCategories = List.from(categories);
       }
     }
 
-    // If still no categories, try to auto-detect from medication name
+    // 2. Process the suggestedCategory from AI/OCR
+    if (widget.suggestedCategory != null && widget.suggestedCategory!.isNotEmpty) {
+      String suggested = widget.suggestedCategory!.trim();
+      String lowerSuggested = suggested.toLowerCase();
+      bool matchFound = false;
+
+      // A. Try Exact Match (Case Insensitive)
+      for (var cat in categories) {
+        if (cat.toLowerCase() == lowerSuggested) {
+          if (!selectedCategories.contains(cat)) selectedCategories.add(cat);
+          matchFound = true;
+          break;
+        }
+      }
+
+      // B. Smart Synonym/Keyword Mapping
+      if (!matchFound) {
+        final Map<String, String> synonymMap = {
+          'analgesic': 'Pain Relief',
+          'pain': 'Pain Relief',
+          'headache': 'Pain Relief',
+          'fever': 'Fever', 
+          'pyrexia': 'Fever',
+          'high blood pressure': 'Heart & BP',
+          'hypertension': 'Heart & BP',
+          'cardio': 'Heart & BP',
+          'heart': 'Heart & BP',
+          'cholesterol': 'Heart & BP',
+          'statin': 'Heart & BP',
+          'antibiotic': 'Antibiotics',
+          'bacterial': 'Antibiotics',
+          'infection': 'Infection',
+          'viral': 'Other', // Or Virus if you had it
+          'fungal': 'Antifungal',
+          'yeast': 'Antifungal',
+          'sugar': 'Diabetes',
+          'diabetic': 'Diabetes',
+          'insulin': 'Diabetes',
+          'glucose': 'Diabetes',
+          'vitamin': 'Vitamins',
+          'mineral': 'Supplement',
+          'dietary': 'Supplement',
+          'supplement': 'Supplement',
+          'gut': 'Gastrointestinal',
+          'stomach': 'Gastrointestinal',
+          'acid': 'Gastrointestinal',
+          'reflux': 'Gastrointestinal',
+          'digestion': 'Gastrointestinal',
+          'sleep': 'Sleep Aid',
+          'insomnia': 'Sleep Aid',
+          'skin': 'Skin Care',
+          'dermatolog': 'Skin Care',
+          'rash': 'Skin Care',
+          'itch': 'Skin Care',
+          'allergy': 'Allergy',
+          'allergic': 'Allergy',
+          'hay fever': 'Allergy',
+          'antihistamine': 'Allergy',
+          'mood': 'Mental Health',
+          'depression': 'Mental Health',
+          'anxiety': 'Mental Health',
+          'lung': 'Respiratory',
+          'breath': 'Respiratory',
+          'asthma': 'Respiratory',
+          'cough': 'Respiratory',
+        };
+
+        // Check synonyms
+        for (final entry in synonymMap.entries) {
+          if (lowerSuggested.contains(entry.key)) {
+            final targetCat = entry.value;
+            if (categories.contains(targetCat)) {
+              if (!selectedCategories.contains(targetCat)) selectedCategories.add(targetCat);
+              matchFound = true;
+              break; // Stop after first good match
+            }
+          }
+        }
+        
+        // C. Check containment (e.g. "Vitamin C" contains "Vitamin" -> maps to "Vitamins")
+        // Be careful: "Anti-viral" contains "al" -> no. "Multivitamin" contains "vitamin".
+        if (!matchFound) {
+           // Check if existing category name is essentially inside the suggested one
+           // e.g. Suggested: "Multivitamins", Cat: "Vitamins" -> Match
+           for (var cat in categories) {
+             // Skip generic "Other"
+             if (cat == 'Other') continue;
+             
+             // Check if "Vitamins" related to "Vitamin C" (Singularize basic check)
+             String rootCat = cat.toLowerCase();
+             if (rootCat.endsWith('s')) rootCat = rootCat.substring(0, rootCat.length - 1); // Vitamin(s)
+
+             if (lowerSuggested.contains(rootCat)) {
+                if (!selectedCategories.contains(cat)) selectedCategories.add(cat);
+                matchFound = true;
+                break;
+             }
+           }
+        }
+      }
+
+      // D. Fallback: If still no match, THEN add as new category
+      if (!matchFound) {
+        // Just double check we didn't miss it (e.g. already in list but failed match)
+        if (!categories.contains(suggested)) {
+           categories.insert(0, suggested);
+           filteredCategories = List.from(categories);
+        }
+        if (!selectedCategories.contains(suggested)) {
+          selectedCategories.add(suggested);
+        }
+      }
+    }
+
+    // 3. Fallback Auto-Detect from Name (Scan failsafe)
+    // If we still have no categories selected, try to guess from the Medication Name
     if (selectedCategories.isEmpty) {
       final name = widget.medication.name.toLowerCase();
-      final genericName = widget.medication.genericName?.toLowerCase() ?? '';
+      
+      // Re-use logic for name matching
+      // ... (Implementation of name matching similar to original but using our robust map logic above if desired, 
+      //      or keeping the simple list for specific drugs)
+      _autoDetectFromName(name);
+    }
+    
+    // 4. Update Filtered List
+    filteredCategories = List.from(categories);
+    
+    // Sort selected to top
+    if (selectedCategories.isNotEmpty) {
+      for (final category in selectedCategories.reversed) {
+        if (categories.contains(category)) {
+          categories.remove(category);
+          categories.insert(0, category);
+        }
+      }
+      filteredCategories = List.from(categories);
+    }
+  }
 
+  void _autoDetectFromName(String name) {
+     // Simple keyword scanner for common meds if AI category failed
       final categoryMapping = {
         'diabet': 'Diabetes',
         'insulin': 'Diabetes',
@@ -104,48 +229,24 @@ class _MedCategoryPageState extends State<MedCategoryPage> {
         'penicillin': 'Antibiotics',
         'allerg': 'Allergy',
         'antihistamine': 'Allergy',
-        'cetirizine': 'Allergy',
-        'loratadine': 'Allergy',
         'vitamin': 'Vitamins',
         'supplement': 'Supplement',
-        'heart': 'Heart & BP',
-        'blood pressure': 'Heart & BP',
+        'pressure': 'Heart & BP',
         'hypertension': 'Heart & BP',
         'stomach': 'Gastrointestinal',
-        'acid': 'Gastrointestinal',
         'omeprazole': 'Gastrointestinal',
-        'clotrimazole': 'Antifungal',
-        'miconazole': 'Antifungal',
-        'ketoconazole': 'Antifungal',
-        'nystatin': 'Antifungal',
-        'terbinafine': 'Antifungal',
         'fungal': 'Antifungal',
         'cream': 'Skin Care',
-        'ointment': 'Skin Care',
-        'lotion': 'Skin Care',
-        'topical': 'Skin Care',
       };
 
       for (final entry in categoryMapping.entries) {
-        if (name.contains(entry.key) || genericName.contains(entry.key)) {
+        if (name.contains(entry.key)) {
           if (categories.contains(entry.value) && !selectedCategories.contains(entry.value)) {
             selectedCategories.add(entry.value);
-            break;
+            // Don't break, might multiple apply
           }
         }
       }
-    }
-
-    // Reorder categories: selected ones first
-    if (selectedCategories.isNotEmpty) {
-      for (final category in selectedCategories.reversed) {
-        if (categories.contains(category)) {
-          categories.remove(category);
-          categories.insert(0, category);
-        }
-      }
-      filteredCategories = List.from(categories);
-    }
   }
 
   void _addNewCategory(String newCategory) {
@@ -395,7 +496,7 @@ class _MedCategoryPageState extends State<MedCategoryPage> {
                           ),
                           textAlign: TextAlign.center,
                           maxLines: 2,
-                          overflow: TextOverflow.visible,
+                          overflow: TextOverflow.ellipsis,
                         ),
                       ),
                       // Invisible container to balance the row and center the text

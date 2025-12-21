@@ -833,173 +833,190 @@ class _MedicationHomePageState extends State<MedicationHomePage> {
                 return Container(
                   margin: EdgeInsets.only(bottom: 16),
                   decoration: BoxDecoration(
-                    color: isSuspended
-                        ? Colors.grey[50]
-                        : criticalStock
-                            ? Colors.red[50] // Critical stock color
-                            : lowStock
-                                ? Colors.orange[50] // Low stock color
-                                : Colors.white,
-                    borderRadius: BorderRadius.circular(24),
-                    boxShadow: [BoxShadow(color: Colors.black.withOpacity(0.05), blurRadius: 15, offset: Offset(0, 4))],
-                    border: isSuspended
-                        ? Border.all(color: Colors.grey[300]!, width: 1.5)
-                        : criticalStock
-                             ? Border.all(color: Colors.red[200]!, width: 1.5)
-                             : lowStock
-                                  ? Border.all(color: Colors.orange[200]!, width: 1.5)
-                                  : null,
+                    color: Colors.white,
+                    borderRadius: BorderRadius.circular(20),
+                    boxShadow: [
+                      BoxShadow(
+                        color: Colors.black.withOpacity(0.04),
+                        blurRadius: 10,
+                        offset: Offset(0, 4),
+                      )
+                    ],
+                    border: Border.all(color: Colors.grey[100]!, width: 1),
                   ),
-                  child: Material(
-                    color: Colors.transparent,
-                    child: InkWell(
-                      borderRadius: BorderRadius.circular(24),
-                      onTap: () {
-                        Navigator.push(
-                          context,
-                          MaterialPageRoute(
-                            builder: (_) => MedicationDetailPage(
-                              medication: med,
-                              onMedicationUpdated: _loadMedications,
-                              accessLevel: widget.accessLevel,
-                              targetUserId: widget.targetUserId,
-                            ),
-                          ),
-                        );
-                      },
-                      child: Stack(
-                        children: [
-                          Padding(
-                            padding: EdgeInsets.all(16),
-                            child: Row(
-                              children: [
-                                // SIMPLE, CLEAN IMAGE/ICON CONTAINER
-                                _buildMedicationImage(med, isSuspended),
-                                SizedBox(width: 25),
-
-                                // Content
-                                Expanded(
-                                  child: Column(
-                                    crossAxisAlignment: CrossAxisAlignment.start,
-                                    children: [
-                                      Row(
-                                        children: [
-                                          Expanded(
-                                            child: Text(
-                                              med.name,
-                                              style: TextStyle(
-                                                fontWeight: FontWeight.bold,
-                                                fontSize: 18,
-                                                color: isSuspended ? Colors.grey[600] : Colors.grey[800],
-                                              ),
-                                            ),
-                                          ),
-                                        ],
-                                      ),
-
-                                      SizedBox(height: 8),
-                                      Row(
-                                        children: [
-                                          Icon(
-                                              Icons.inventory_2_outlined,
-                                              size: 16,
-                                              color: isSuspended ? Colors.grey[400] : Colors.grey[500]
-                                          ),
-                                          SizedBox(width: 4),
-                                          Text(
-                                            "${AppLocalizations.of(context)!.translate('stock')}: ${med.stock}",
-                                            style: TextStyle(
-                                              color: isSuspended ? Colors.grey[400] : Colors.grey[600],
-                                              fontSize: 13,
-                                              fontWeight: FontWeight.w500,
-                                            ),
-                                          ),
-                                          SizedBox(width: 12),
-
-                                        ],
-                                      ),
-
-                                      // Show all categories
-                                      if (med.categories.isNotEmpty)
-                                        Padding(
-                                          padding: const EdgeInsets.only(top: 6),
-                                          child: Wrap(
-                                            spacing: 6,
-                                            children: med.categories
-                                                .map((c) => Container(
-                                              padding: EdgeInsets.symmetric(horizontal: 8, vertical: 2),
-                                              decoration: BoxDecoration(color: Color(0xFF2E96B2).withOpacity(0.1), borderRadius: BorderRadius.circular(6)),
-                                              child: Text(c, style: TextStyle(color: Color(0xFF2E96B2), fontSize: 10, fontWeight: FontWeight.w500)),
-                                            ))
-                                                .toList(),
-                                          ),
-                                        ),
-                                      // Show suspension date if suspended
-                                      if (isSuspended && med.suspendedDate != null)
-                                        Padding(
-                                          padding: const EdgeInsets.only(top: 6),
-                                          child: Text(
-                                            "${AppLocalizations.of(context)!.translate('suspended_on')} ${med.suspendedDate!.toLocal().toString().split(' ')[0]}",
-                                            style: TextStyle(
-                                              color: Colors.grey[500],
-                                              fontSize: 11,
-                                              fontStyle: FontStyle.italic,
-                                            ),
-                                          ),
-                                        ),
-                                    ],
-                                  ),
-                                ),
-
-                                // Delete Button (now at the far right)
-                                Container(
-                                  decoration: BoxDecoration(
-                                      color: Colors.red.withOpacity(0.08),
-                                      borderRadius: BorderRadius.circular(12)
-                                  ),
-                                  child: IconButton(
-                                    icon: Icon(
-                                        Icons.delete_outline_rounded,
-                                        color: Colors.red[400],
-                                        size: 22
-                                    ),
-                                    onPressed: widget.accessLevel == 'manage' ? () => _showDeleteDialog(med) : null,
-                                  ),
-                                ),
-                              ],
-                            ),
-                          ),
-
-                          // Suspended indicator positioned at top right
-                          if (isSuspended)
-                            Positioned(
-                              top: 12,
-                              right: 15,
-                              child: Container(
-                                padding: EdgeInsets.symmetric(horizontal: 10, vertical: 4),
-                                decoration: BoxDecoration(
-                                  color: Colors.grey[100],
-                                  borderRadius: BorderRadius.circular(10),
-                                  border: Border.all(color: Colors.grey[300]!),
-                                ),
-                                child: Row(
-                                  mainAxisSize: MainAxisSize.min,
-                                  children: [
-                                    Icon(Icons.pause_rounded, size: 12, color: Colors.grey[600]),
-                                    SizedBox(width: 4),
-                                    Text(
-                                      AppLocalizations.of(context)!.translate('suspended_status'),
-                                      style: TextStyle(
-                                          color: Colors.grey[600],
-                                          fontWeight: FontWeight.bold,
-                                          fontSize: 11
-                                      ),
-                                    ),
-                                  ],
-                                ),
+                  child: ClipRRect(
+                    borderRadius: BorderRadius.circular(20),
+                    child: Material(
+                      color: Colors.transparent,
+                      child: InkWell(
+                        onTap: () {
+                          Navigator.push(
+                            context,
+                            MaterialPageRoute(
+                              builder: (_) => MedicationDetailPage(
+                                medication: med,
+                                onMedicationUpdated: _loadMedications,
+                                accessLevel: widget.accessLevel,
+                                targetUserId: widget.targetUserId,
                               ),
                             ),
-                        ],
+                          );
+                        },
+                        child: IntrinsicHeight(
+                          child: Stack(
+                            children: [
+                              Row(
+                                crossAxisAlignment: CrossAxisAlignment.stretch,
+                                children: [
+                                  // Status Strip
+                                  if (isSuspended || criticalStock || lowStock)
+                                    Container(
+                                      width: 6,
+                                      color: isSuspended
+                                          ? Colors.grey
+                                          : criticalStock
+                                              ? Colors.redAccent
+                                              : Colors.orange,
+                                    ),
+                                  
+                                  Expanded(
+                                    child: Padding(
+                                      padding: const EdgeInsets.all(16),
+                                      child: Row(
+                                        children: [
+                                          _buildMedicationImage(med, isSuspended),
+                                          SizedBox(width: 16),
+                                          Expanded(
+                                            child: Column(
+                                              crossAxisAlignment: CrossAxisAlignment.start,
+                                              children: [
+                                                // Name
+                                                Text(
+                                                  med.name,
+                                                  style: TextStyle(
+                                                    fontWeight: FontWeight.bold,
+                                                    fontSize: 18,
+                                                    color: isSuspended ? Colors.grey[600] : Colors.grey[900],
+                                                  ),
+                                                ),
+                                                SizedBox(height: 6),
+                                                
+                                                // Stock Info
+                                                Row(
+                                                  children: [
+                                                    Icon(
+                                                      Icons.inventory_2_outlined,
+                                                      size: 16,
+                                                      color: criticalStock
+                                                          ? Colors.redAccent
+                                                          : lowStock
+                                                              ? Colors.orange
+                                                              : Colors.grey[500],
+                                                    ),
+                                                    SizedBox(width: 4),
+                                                    Text(
+                                                      "${AppLocalizations.of(context)!.translate('stock')}: ${med.stock}",
+                                                      style: TextStyle(
+                                                        color: criticalStock
+                                                            ? Colors.redAccent
+                                                            : lowStock
+                                                                ? Colors.orange
+                                                                : Colors.grey[600],
+                                                        fontWeight: (criticalStock || lowStock)
+                                                            ? FontWeight.bold
+                                                            : FontWeight.w500,
+                                                        fontSize: 13,
+                                                      ),
+                                                    ),
+                                                  ],
+                                                ),
+                                                SizedBox(height: 8),
+
+                                                // Categories
+                                                if (med.categories.isNotEmpty)
+                                                  Wrap(
+                                                    spacing: 6,
+                                                    children: med.categories
+                                                        .map((c) => Container(
+                                                              padding: EdgeInsets.symmetric(horizontal: 8, vertical: 2),
+                                                              decoration: BoxDecoration(
+                                                                  color: Color(0xFF2E96B2).withOpacity(0.1),
+                                                                  borderRadius: BorderRadius.circular(6)),
+                                                              child: Text(c,
+                                                                  style: TextStyle(
+                                                                      color: Color(0xFF2E96B2),
+                                                                      fontSize: 10,
+                                                                      fontWeight: FontWeight.w500)),
+                                                            ))
+                                                        .toList(),
+                                                  ),
+                                                  
+                                                // Suspended Date
+                                                if (isSuspended && med.suspendedDate != null)
+                                                  Padding(
+                                                    padding: const EdgeInsets.only(top: 6),
+                                                    child: Text(
+                                                      "${AppLocalizations.of(context)!.translate('suspended_on')} ${med.suspendedDate!.toLocal().toString().split(' ')[0]}",
+                                                      style: TextStyle(
+                                                        color: Colors.grey[500],
+                                                        fontSize: 11,
+                                                        fontStyle: FontStyle.italic,
+                                                      ),
+                                                    ),
+                                                  ),
+                                              ],
+                                            ),
+                                          ),
+                                          
+                                          // Delete Button
+                                          if (widget.accessLevel == 'manage')
+                                            Container(
+                                              decoration: BoxDecoration(
+                                                  color: Colors.red.withOpacity(0.08),
+                                                  borderRadius: BorderRadius.circular(12)),
+                                              child: IconButton(
+                                                icon: Icon(Icons.delete_outline_rounded,
+                                                    color: Colors.red[400], size: 22),
+                                                onPressed: () => _showDeleteDialog(med),
+                                              ),
+                                            ),
+                                        ],
+                                      ),
+                                    ),
+                                  ),
+                                ],
+                              ),
+                              // Suspended indicator positioned at top right
+                              if (isSuspended)
+                                Positioned(
+                                  top: 12,
+                                  right: 15,
+                                  child: Container(
+                                    padding: EdgeInsets.symmetric(horizontal: 10, vertical: 4),
+                                    decoration: BoxDecoration(
+                                      color: Colors.grey[100],
+                                      borderRadius: BorderRadius.circular(10),
+                                      border: Border.all(color: Colors.grey[300]!),
+                                    ),
+                                    child: Row(
+                                      mainAxisSize: MainAxisSize.min,
+                                      children: [
+                                        Icon(Icons.pause_rounded, size: 12, color: Colors.grey[600]),
+                                        SizedBox(width: 4),
+                                        Text(
+                                          AppLocalizations.of(context)!.translate('suspended_status'),
+                                          style: TextStyle(
+                                              color: Colors.grey[600],
+                                              fontWeight: FontWeight.bold,
+                                              fontSize: 11),
+                                        ),
+                                      ],
+                                    ),
+                                  ),
+                                ),
+                            ],
+                          ),
+                        ),
                       ),
                     ),
                   ),
