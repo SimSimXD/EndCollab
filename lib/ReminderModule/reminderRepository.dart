@@ -318,17 +318,21 @@ class ReminderRepository {
     }
   }
 
-  Future<List<AdherenceLog>> getAdherenceLogs({DateTime? startDate}) async {
-    if (_userId == null) throw Exception('User not logged in');
+  Future<List<AdherenceLog>> getAdherenceLogs({DateTime? startDate, DateTime? endDate, String? userId}) async {
+    final effectiveUserId = userId ?? _userId;
+    if (effectiveUserId == null) throw Exception('User not logged in');
     try {
       Query<Map<String, dynamic>> query = _firestore
           .collection('users')
-          .doc(_userId)
+          .doc(effectiveUserId)
           .collection('adherenceLogs')
           .orderBy('scheduledTime', descending: true);
 
       if (startDate != null) {
         query = query.where('scheduledTime', isGreaterThanOrEqualTo: Timestamp.fromDate(startDate));
+      }
+      if (endDate != null) {
+        query = query.where('scheduledTime', isLessThanOrEqualTo: Timestamp.fromDate(endDate));
       }
       final snapshot = await query.get();
       return snapshot.docs.map((doc) => AdherenceLog.fromMap(doc.data(), doc.id)).toList();
