@@ -15,14 +15,15 @@ class ReminderRepository {
   String? get _userId => FirebaseAuth.instance.currentUser?.uid;
 
   /// Create a new reminder
-  Future<String> createReminder(Reminder reminder) async {
-    if (_userId == null) throw Exception('User not logged in');
+  Future<String> createReminder(Reminder reminder, {String? userId}) async {
+    final effectiveUserId = userId ?? _userId;
+    if (effectiveUserId == null) throw Exception('User not logged in');
 
     try {
       // Save to Firestore
       final docRef = await _firestore
           .collection('users')
-          .doc(_userId)
+          .doc(effectiveUserId)
           .collection('reminders')
           .add(reminder.toMap());
 
@@ -37,14 +38,40 @@ class ReminderRepository {
     }
   }
 
+  /// Get a stream of reminders for real-time updates
+  Stream<List<Reminder>> getRemindersStream({bool? activeOnly, String? medicationId, String? userId}) {
+    final effectiveUserId = userId ?? _userId;
+    if (effectiveUserId == null) return Stream.value([]);
+
+    Query<Map<String, dynamic>> query = _firestore
+        .collection('users')
+        .doc(effectiveUserId)
+        .collection('reminders');
+
+    if (medicationId != null) {
+      query = query.where('medicationId', isEqualTo: medicationId);
+    }
+
+    if (activeOnly == true) {
+      query = query.where('isActive', isEqualTo: true);
+    }
+
+    return query.snapshots().map((snapshot) {
+      return snapshot.docs
+          .map((doc) => Reminder.fromMap(doc.data(), doc.id))
+          .toList();
+    });
+  }
+
   /// Read all reminders for current user
-  Future<List<Reminder>> getReminders({bool? activeOnly, String? medicationId}) async {
-    if (_userId == null) throw Exception('User not logged in');
+  Future<List<Reminder>> getReminders({bool? activeOnly, String? medicationId, String? userId}) async {
+    final effectiveUserId = userId ?? _userId;
+    if (effectiveUserId == null) throw Exception('User not logged in');
 
     try {
       Query<Map<String, dynamic>> query = _firestore
           .collection('users')
-          .doc(_userId)
+          .doc(effectiveUserId)
           .collection('reminders');
 
       if (medicationId != null) {
@@ -66,8 +93,9 @@ class ReminderRepository {
   }
 
   /// Update an existing reminder
-  Future<void> updateReminder(Reminder reminder) async {
-    if (_userId == null) throw Exception('User not logged in');
+  Future<void> updateReminder(Reminder reminder, {String? userId}) async {
+    final effectiveUserId = userId ?? _userId;
+    if (effectiveUserId == null) throw Exception('User not logged in');
 
     try {
       // Cancel old notifications first (simple approach: cancel likely IDs)
@@ -80,7 +108,7 @@ class ReminderRepository {
       // Update in Firestore
       await _firestore
           .collection('users')
-          .doc(_userId)
+          .doc(effectiveUserId)
           .collection('reminders')
           .doc(reminder.id)
           .update(reminder.toMap());
@@ -103,8 +131,9 @@ class ReminderRepository {
   }
 
   /// Delete a reminder (with confirmation safety)
-  Future<void> deleteReminder(String reminderId, {bool confirmed = false}) async {
-    if (_userId == null) throw Exception('User not logged in');
+  Future<void> deleteReminder(String reminderId, {bool confirmed = false, String? userId}) async {
+    final effectiveUserId = userId ?? _userId;
+    if (effectiveUserId == null) throw Exception('User not logged in');
     if (!confirmed) throw Exception('Deletion must be confirmed');
 
     try {
@@ -112,7 +141,7 @@ class ReminderRepository {
       // (since IDs depend on the time strings)
       final doc = await _firestore
           .collection('users')
-          .doc(_userId)
+          .doc(effectiveUserId)
           .collection('reminders')
           .doc(reminderId)
           .get();
@@ -128,7 +157,7 @@ class ReminderRepository {
       // Delete from Firestore
       await _firestore
           .collection('users')
-          .doc(_userId)
+          .doc(effectiveUserId)
           .collection('reminders')
           .doc(reminderId)
           .delete();
@@ -139,17 +168,18 @@ class ReminderRepository {
     }
   }
 
-  /// Get adherence logs
   Future<List<AdherenceLog>> getAdherenceLogs({
     DateTime? startDate,
     DateTime? endDate,
+    String? userId,
   }) async {
-    if (_userId == null) throw Exception('User not logged in');
+    final effectiveUserId = userId ?? _userId;
+    if (effectiveUserId == null) throw Exception('User not logged in');
 
     try {
       Query<Map<String, dynamic>> query = _firestore
           .collection('users')
-          .doc(_userId)
+          .doc(effectiveUserId)
           .collection('adherenceLogs')
           .orderBy('scheduledTime', descending: true);
 
@@ -173,14 +203,15 @@ class ReminderRepository {
   }
 
   /// Log medication action (Taken, Skipped, etc.)
-  Future<void> logAdherence(AdherenceLog log) async {
-    if (_userId == null) throw Exception('User not logged in');
+  Future<void> logAdherence(AdherenceLog log, {String? userId}) async {
+    final effectiveUserId = userId ?? _userId;
+    if (effectiveUserId == null) throw Exception('User not logged in');
 
     try {
       // Save log
       await _firestore
           .collection('users')
-          .doc(_userId)
+          .doc(effectiveUserId)
           .collection('adherenceLogs')
           .doc(log.id)
           .set(log.toMap());

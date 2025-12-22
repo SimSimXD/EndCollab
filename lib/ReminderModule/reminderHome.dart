@@ -9,7 +9,16 @@ import '../Medication/medicationModel.dart';
 
 /// Reminder module UI that mirrors the current system styling.
 class ReminderModulePage extends StatefulWidget {
-  const ReminderModulePage({super.key});
+  final String? targetUserId;
+  final String? targetUserName;
+  final String? accessLevel;
+
+  const ReminderModulePage({
+    super.key,
+    this.targetUserId,
+    this.targetUserName,
+    this.accessLevel,
+  });
 
   @override
   State<ReminderModulePage> createState() => _ReminderModulePageState();
@@ -38,7 +47,9 @@ class _ReminderModulePageState extends State<ReminderModulePage> {
   Future<void> _loadReminders() async {
     setState(() => _isLoading = true);
     try {
-      final allReminders = await _reminderRepository.getReminders();
+      final allReminders = await _reminderRepository.getReminders(
+        userId: widget.targetUserId,
+      );
       setState(() {
         _activeReminders = allReminders.where((r) => r.isActive).toList();
         _inactiveReminders = allReminders.where((r) => !r.isActive).toList();
@@ -59,6 +70,7 @@ class _ReminderModulePageState extends State<ReminderModulePage> {
     try {
       final logs = await _reminderRepository.getAdherenceLogs(
         startDate: DateTime.now().subtract(const Duration(days: 30)),
+        userId: widget.targetUserId,
       );
       setState(() {
         _history = logs;
@@ -1181,7 +1193,10 @@ class _ReminderModulePageState extends State<ReminderModulePage> {
         createdAt: DateTime.now(),
       );
 
-      await _reminderRepository.logAdherence(log);
+      await _reminderRepository.logAdherence(
+        log,
+        userId: widget.targetUserId,
+      );
       await _loadHistory();
     } catch (e) {
       print('Error adding to history: $e');
@@ -1196,7 +1211,10 @@ class _ReminderModulePageState extends State<ReminderModulePage> {
         updatedAt: DateTime.now(),
       );
 
-      await _reminderRepository.updateReminder(updatedReminder);
+      await _reminderRepository.updateReminder(
+        updatedReminder,
+        userId: widget.targetUserId,
+      );
 
       // Reload reminders from Firebase
       await _loadReminders();
@@ -1289,7 +1307,11 @@ class _ReminderModulePageState extends State<ReminderModulePage> {
 
     if (result == true) {
       try {
-        await _reminderRepository.deleteReminder(reminder.id, confirmed: true);
+        await _reminderRepository.deleteReminder(
+          reminder.id,
+          confirmed: true,
+          userId: widget.targetUserId,
+        );
         await _loadReminders();
 
         if (mounted) {
@@ -1785,7 +1807,9 @@ class _ReminderModulePageState extends State<ReminderModulePage> {
 
   Future<void> _openCreateReminder(BuildContext context) async {
     // 1. Create the Future OUTSIDE the builder so it doesn't restart on every rebuild
-    final Future<List<Medication>> medicationsFuture = FirebaseService.getMedicationsFromFirebase();
+    final Future<List<Medication>> medicationsFuture = FirebaseService.getMedicationsFromFirebase(
+      userId: widget.targetUserId,
+    );
 
     await showModalBottomSheet(
       context: context,
@@ -2240,7 +2264,10 @@ class _ReminderModulePageState extends State<ReminderModulePage> {
                               );
 
                               try {
-                                await _reminderRepository.createReminder(newReminder);
+                                await _reminderRepository.createReminder(
+                                  newReminder,
+                                  userId: widget.targetUserId,
+                                );
                                 await _loadReminders();
                                 if (context.mounted) {
                                   Navigator.pop(context);
@@ -2272,7 +2299,9 @@ class _ReminderModulePageState extends State<ReminderModulePage> {
 
   Future<void> _openEditReminder(BuildContext context, Reminder reminder, bool active) async {
     // 1. Initialize Future OUTSIDE the builder to prevent reloading on typing
-    final Future<List<Medication>> medicationsFuture = FirebaseService.getMedicationsFromFirebase();
+    final Future<List<Medication>> medicationsFuture = FirebaseService.getMedicationsFromFirebase(
+      userId: widget.targetUserId,
+    );
 
     await showModalBottomSheet(
       context: context,
@@ -2664,7 +2693,10 @@ class _ReminderModulePageState extends State<ReminderModulePage> {
                               );
 
                               try {
-                                await _reminderRepository.updateReminder(updatedReminder);
+                                await _reminderRepository.updateReminder(
+                                  updatedReminder,
+                                  userId: widget.targetUserId,
+                                );
                                 await _loadReminders();
 
                                 if (context.mounted) {

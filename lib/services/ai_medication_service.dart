@@ -7,7 +7,7 @@ class AiMedicationService {
   static const String _apiKey = 'AIzaSyD6FfDRriJ-J1G9sQ6UvGejXaENEm-fyJY';
   
   static final _model = GenerativeModel(
-    model: 'models/gemini-2.5-flash',
+    model: 'gemini-2.5-flash', // Using stable 1.5 flash for high reliability
     apiKey: _apiKey,
   );
 
@@ -153,6 +153,11 @@ class AiMedicationService {
                  errorMsg.contains('connection')) {
         if (kDebugMode) print('AI OCR Analysis Error: Network issue');
         throw Exception('AI_NETWORK_ERROR: Network connection failed. Check your internet.');
+      } else if (errorMsg.contains('overloaded') || 
+                 errorMsg.contains('unavailable') || 
+                 errorMsg.contains('503')) {
+        if (kDebugMode) print('AI OCR Analysis Error: Server overloaded');
+        throw Exception('AI_SERVER_BUSY: The AI server is currently too busy to handle this request. Please try again in a few seconds.');
       }
       
       // Generic error - could be JSON parsing or other issues

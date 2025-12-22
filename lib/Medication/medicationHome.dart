@@ -9,6 +9,7 @@ import 'medicationManagement/addName.dart';
 import 'medicationModel.dart';
 import 'medicationReport.dart';
 import '../services/app_localizations.dart';
+import '../ReminderModule/reminderRepository.dart';
 
 
 class MedicationHomePage extends StatefulWidget {
@@ -34,6 +35,7 @@ class _MedicationHomePageState extends State<MedicationHomePage> {
   String selectedCategory = "All";
   bool showLowStockOnly = false;
   bool showSuspendedOnly = false;
+  final ReminderRepository _reminderRepo = ReminderRepository();
 
   @override
   void initState() {
@@ -63,6 +65,13 @@ class _MedicationHomePageState extends State<MedicationHomePage> {
       if (user == null) throw Exception("No user logged in");
       final userId = widget.targetUserId ?? user.uid;
 
+      // 1. Delete associated reminders first
+      final associatedReminders = await _reminderRepo.getReminders(medicationId: medicationId);
+      for (var reminder in associatedReminders) {
+        await _reminderRepo.deleteReminder(reminder.id, confirmed: true);
+      }
+
+      // 2. Delete the medication
       await FirebaseFirestore.instance
           .collection('users')
           .doc(userId)
@@ -165,6 +174,48 @@ class _MedicationHomePageState extends State<MedicationHomePage> {
     }
     // For ml, mg, etc., or if not a whole number, return as is (double string)
     return quantity.toString();
+  }
+
+  String _formatStockValue(double value) {
+     return value % 1 == 0 ? value.toInt().toString() : value.toString();
+  }
+
+  String _getLocalizedUnit(String unit) {
+    String key = '';
+    if (unit.contains('tablet')) key = 'unit_tablet';
+    else if (unit.contains('capsule')) key = 'unit_capsule';
+    else if (unit.contains('ml')) key = 'unit_ml';
+    else if (unit.contains('mg')) key = 'unit_mg';
+    else if (unit.contains('drops')) key = 'unit_drops';
+    else if (unit.contains('puff')) key = 'unit_puff';
+    else if (unit.contains('spray')) key = 'unit_spray';
+    else if (unit.contains('tsp')) key = 'unit_tsp';
+    else if (unit.contains('tbsp')) key = 'unit_tbsp';
+    else if (unit.contains('units')) key = 'unit_units';
+    else if (unit.contains('inhalation')) key = 'unit_inhalation';
+    else if (unit.contains('application')) key = 'unit_application';
+    else if (unit.contains('suppository')) key = 'unit_suppository';
+    else if (unit.contains('piece')) key = 'unit_piece';
+    else if (unit.contains('patch')) key = 'unit_patch';
+    else if (unit.contains('sachet')) key = 'unit_sachet';
+    else if (unit == 'g') key = 'unit_g';
+    
+    if (key.isNotEmpty) {
+      return AppLocalizations.of(context)!.translate(key);
+    }
+    return unit;
+  }
+
+  String _formatStockWithBottles(Medication med) {
+    if (med.packageSize != null && med.packageSize! > 0 && med.stock >= med.packageSize! && med.stock % med.packageSize! == 0) {
+      final bottles = (med.stock / med.packageSize!).toInt();
+      final size = med.packageSize!.toInt();
+      final unit = _getLocalizedUnit(med.dosageUnit);
+      final bottleStr = AppLocalizations.of(context)!.translate('bottle');
+      final s = AppLocalizations.of(context)!.locale.languageCode == 'zh' ? '' : '(s)';
+      return "$bottles $bottleStr$s";
+    }
+    return "${_formatStockValue(med.stock)} ${_getLocalizedUnit(med.dosageUnit)}";
   }
 
   // Method to build medication image/icon with minimal design
@@ -605,20 +656,20 @@ class _MedicationHomePageState extends State<MedicationHomePage> {
                       children: [
                         Expanded(
                           child: _buildStatCard(
-                              icon: Icons.medication_liquid,
-                              count: totalMeds.toString(),
-                              label: AppLocalizations.of(context)!.translate('total'),
-                              color: Colors.white),
+                            icon: Icons.medication_liquid,
+                            count: totalMeds.toString(),
+                            label: AppLocalizations.of(context)!.translate('total'),
+                            color: const Color(0xFF2E96B2),
+                          ),
                         ),
                         SizedBox(width: 12),
                         Expanded(
                           child: _buildStatCard(
-                              icon: Icons.warning_amber_rounded,
-                              count: lowStockCount.toString(),
-                              label: AppLocalizations.of(context)!.translate('low_stock'),
-                              color: lowStockCount > 0
-                                  ? Colors.orange[100]!
-                                  : Colors.white),
+                            icon: Icons.warning_amber_rounded,
+                            count: lowStockCount.toString(),
+                            label: AppLocalizations.of(context)!.translate('low_stock'),
+                            color: Colors.orange,
+                          ),
                         ),
                       ],
                     ),
@@ -915,7 +966,7 @@ class _MedicationHomePageState extends State<MedicationHomePage> {
                                                     ),
                                                     SizedBox(width: 4),
                                                     Text(
-                                                      "${AppLocalizations.of(context)!.translate('stock')}: ${med.stock}",
+                                                      "${AppLocalizations.of(context)!.translate('stock')}: ${_formatStockWithBottles(med)}",
                                                       style: TextStyle(
                                                         color: criticalStock
                                                             ? Colors.redAccent
@@ -1198,42 +1249,54 @@ class _MedicationHomePageState extends State<MedicationHomePage> {
     required Color color,
   }) {
     return Container(
-      padding: EdgeInsets.all(19),
+      padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 16),
       decoration: BoxDecoration(
-        color: color,
-        borderRadius: BorderRadius.circular(20),
+        color: Colors.white,
+        borderRadius: BorderRadius.circular(22),
+        boxShadow: [
+          BoxShadow(
+            color: Colors.black.withOpacity(0.04),
+            blurRadius: 10,
+            offset: const Offset(0, 4),
+          )
+        ],
       ),
       child: Row(
         children: [
           Container(
-            padding: EdgeInsets.all(6),
+            padding: const EdgeInsets.all(10),
             decoration: BoxDecoration(
-              color: Color(0xFF2E96B2).withOpacity(0.1),
-              borderRadius: BorderRadius.circular(12),
+              color: color.withOpacity(0.1),
+              shape: BoxShape.circle,
             ),
-            child: Icon(icon, color: Color(0xFF2E96B2), size: 24),
+            child: Icon(icon, color: color, size: 24),
           ),
-          SizedBox(width: 12),
-          Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Text(
-                count,
-                style: TextStyle(
-                  fontSize: 24,
-                  fontWeight: FontWeight.bold,
-                  color: Colors.grey[800],
+          const SizedBox(width: 12),
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                Text(
+                  count,
+                  style: TextStyle(
+                    fontSize: 28,
+                    fontWeight: FontWeight.w900,
+                    color: color,
+                    height: 1.1,
+                  ),
                 ),
-              ),
-              Text(
-                label,
-                style: TextStyle(
-                  fontSize: 12,
-                  color: Colors.grey[600],
-                  fontWeight: FontWeight.bold,
+                Text(
+                  label,
+                  style: TextStyle(
+                    fontSize: 15,
+                    color: Colors.grey[700],
+                    fontWeight: FontWeight.bold,
+                  ),
+                  overflow: TextOverflow.ellipsis,
                 ),
-              ),
-            ],
+              ],
+            ),
           ),
         ],
       ),

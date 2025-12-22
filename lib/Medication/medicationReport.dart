@@ -301,14 +301,7 @@ class _MedicationReportPageState extends State<MedicationReportPage> with Single
                   ),
                 ),
                 // Details Tab
-                SingleChildScrollView(
-                  padding: const EdgeInsets.fromLTRB(20, 10, 20, 40),
-                  child: Column(
-                    children: [
-                      _buildMedicationListSection(totalMeds, lowStockCount, outOfStockCount),
-                    ],
-                  ),
-                ),
+                _buildMedicationListTab(),
               ],
             ),
           ),
@@ -1100,43 +1093,60 @@ class _MedicationReportPageState extends State<MedicationReportPage> with Single
     );
   }
   // ---------------- NEW MEDICATION LIST SECTION ----------------
-  Widget _buildMedicationListSection(int totalMeds, int lowStockCount, int outOfStockCount) {
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.start,
-      children: [
-        _buildSearchBar(),
-        const SizedBox(height: 20),
-         if (filteredMedications.isEmpty)
-           Center(
-             child: Padding(
-               padding: const EdgeInsets.symmetric(vertical: 60),
-               child: Column(
-                 children: [
-                   Container(
-                     padding: const EdgeInsets.all(24),
-                     decoration: BoxDecoration(
-                       color: Colors.grey[100],
-                       shape: BoxShape.circle,
-                     ),
-                     child: Icon(Icons.search_off_rounded, size: 60, color: Colors.grey[300]),
-                   ),
-                   const SizedBox(height: 20),
-                   Text(
-                     AppLocalizations.of(context)!.translate('no_matching_medications'),
-                     style: TextStyle(fontSize: 18, color: Colors.grey[800], fontWeight: FontWeight.bold),
-                   ),
-                   const SizedBox(height: 8),
-                   Text(
-                     AppLocalizations.of(context)!.translate('no_matching_medications_desc'),
-                     style: TextStyle(color: Colors.grey[500]),
-                   ),
-                 ],
-               ),
-             ),
-           )
-         else
-           ...filteredMedications.map((med) => _buildMedicationCard(med)).toList(),
-      ],
+  Widget _buildMedicationListTab() {
+    if (filteredMedications.isEmpty) {
+      return SingleChildScrollView(
+        padding: const EdgeInsets.fromLTRB(20, 10, 20, 40),
+        child: Column(
+          children: [
+            _buildSearchBar(),
+            const SizedBox(height: 20),
+            Center(
+              child: Padding(
+                padding: const EdgeInsets.symmetric(vertical: 60),
+                child: Column(
+                  children: [
+                    Container(
+                      padding: const EdgeInsets.all(24),
+                      decoration: BoxDecoration(
+                        color: Colors.grey[100],
+                        shape: BoxShape.circle,
+                      ),
+                      child: Icon(Icons.search_off_rounded, size: 60, color: Colors.grey[300]),
+                    ),
+                    const SizedBox(height: 20),
+                    Text(
+                      AppLocalizations.of(context)!.translate('no_matching_medications'),
+                      style: TextStyle(fontSize: 18, color: Colors.grey[800], fontWeight: FontWeight.bold),
+                    ),
+                    const SizedBox(height: 8),
+                    Text(
+                      AppLocalizations.of(context)!.translate('no_matching_medications_desc'),
+                      style: TextStyle(color: Colors.grey[500]),
+                    ),
+                  ],
+                ),
+              ),
+            ),
+          ],
+        ),
+      );
+    }
+
+    return ListView.builder(
+      padding: const EdgeInsets.fromLTRB(20, 10, 20, 40),
+      itemCount: filteredMedications.length + 1, // +1 for Search Bar
+      itemBuilder: (context, index) {
+        if (index == 0) {
+          return Column(
+            children: [
+              _buildSearchBar(),
+              const SizedBox(height: 20),
+            ],
+          );
+        }
+        return _buildMedicationCard(filteredMedications[index - 1]);
+      },
     );
   }
 
@@ -1421,9 +1431,9 @@ class _MedicationReportPageState extends State<MedicationReportPage> with Single
                           style: const TextStyle(fontSize: 22, fontWeight: FontWeight.w900, color: Color(0xFF1F2937)),
                         ),
                         Builder(builder: (context) {
-                          final totalUnits = med.inventoryHistory.fold(0, (sum, item) => sum + (item['change'] as int).abs());
+                          final totalUnits = med.inventoryHistory.fold(0.0, (sum, item) => sum + (item['change'] as num).abs());
                           return Text(
-                            "${med.inventoryHistory.length} ${AppLocalizations.of(context)!.translate('records_found')} • $totalUnits ${AppLocalizations.of(context)!.translate('total_units_affected')}",
+                            "${med.inventoryHistory.length} ${AppLocalizations.of(context)!.translate('records_found')} • ${totalUnits.toStringAsFixed(totalUnits % 1 == 0 ? 0 : 1)} ${AppLocalizations.of(context)!.translate('total_units_affected')}",
                             style: TextStyle(fontSize: 12, color: Colors.grey[500], fontWeight: FontWeight.w600),
                           );
                         }),
@@ -1562,7 +1572,7 @@ class _MedicationReportPageState extends State<MedicationReportPage> with Single
                             borderRadius: BorderRadius.circular(6),
                           ),
                           child: Text(
-                            "${item['change'] > 0 ? '+' : ''}${item['change']} units",
+                            "${item['change'] > 0 ? '+' : ''}${item['change'].toStringAsFixed(item['change'] % 1 == 0 ? 0 : 1)} units",
                             style: TextStyle(
                               fontSize: 12, 
                               color: item['change'] > 0 ? Colors.green[700] : Colors.orange[700], 

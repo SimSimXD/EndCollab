@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import '../../services/app_localizations.dart';
 import '../../services/firebase_service.dart';
 import '../medicationHome.dart';
@@ -23,6 +24,19 @@ class _MedRefillPageState extends State<MedRefillPage> {
   bool _alertHasError = false;
   bool _remainingIsNegative = false;
   bool _alertIsNegative = false;
+  bool _remainingIsDecimalError = false;
+  bool _alertIsDecimalError = false;
+
+  // Calculator State
+  bool _showCalculator = false;
+  final TextEditingController containerSizeCtrl = TextEditingController();
+  final TextEditingController containerCountCtrl = TextEditingController();
+
+  bool _showCalculatorAlert = false;
+  final TextEditingController containerSizeAlertCtrl = TextEditingController();
+  final TextEditingController containerCountAlertCtrl = TextEditingController();
+  String? _sizeAlertError;
+  String? _qtyAlertError;
 
 
 
@@ -38,15 +52,78 @@ class _MedRefillPageState extends State<MedRefillPage> {
   void dispose() {
     remainingCtrl.removeListener(_checkFields);
     alertCtrl.removeListener(_checkFields);
+    
     remainingCtrl.dispose();
     alertCtrl.dispose();
+    
+    containerSizeCtrl.dispose();
+    containerCountCtrl.dispose();
+    containerSizeAlertCtrl.dispose();
+    containerCountAlertCtrl.dispose();
+    
     super.dispose();
+  }
+
+  void _updateTotalFromCalculator() {
+    if (!_showCalculator) return;
+
+    final sizeStr = containerSizeCtrl.text.trim();
+    final countStr = containerCountCtrl.text.trim();
+    
+    if (sizeStr.isEmpty || countStr.isEmpty) return;
+
+    final size = double.tryParse(sizeStr);
+    final count = double.tryParse(countStr);
+
+    if (size != null && count != null) {
+      final total = size * count;
+      if (total % 1 == 0) {
+        remainingCtrl.text = total.toInt().toString();
+      } else {
+        remainingCtrl.text = total.toStringAsFixed(1);
+      }
+    }
+  }
+
+  void _updateAlertFromCalculator() {
+    if (!_showCalculatorAlert) return;
+
+    final sizeStr = containerSizeAlertCtrl.text.trim();
+    final countStr = containerCountAlertCtrl.text.trim();
+    
+    if (sizeStr.isEmpty || countStr.isEmpty) return;
+
+    final size = double.tryParse(sizeStr);
+    final count = double.tryParse(countStr);
+
+    if (size != null && count != null) {
+      final total = size * count;
+      if (total % 1 == 0) {
+        alertCtrl.text = total.toInt().toString();
+      } else {
+        alertCtrl.text = total.toStringAsFixed(1);
+      }
+    }
   }
 
   // Validate that text contains only valid numbers
   bool _isValidNumber(String text) {
     if (text.isEmpty) return true; // Empty is valid for validation purposes
-    return int.tryParse(text) != null;
+    return double.tryParse(text) != null;
+  }
+
+  bool get isIntegerUnit {
+    final form = widget.medication.form?.toLowerCase() ?? '';
+    if (form.contains('injection')) return false;
+
+    final u = widget.medication.dosageUnit.toLowerCase();
+    // Removed 'patch', 'piece' to be more permissive if users cut them
+    return ['tablet', 'capsule', 'pill', 'suppository', 'unit_tablet', 'unit_capsule'].any((k) => u.contains(k));
+  }
+
+  String _formatNumber(double num) {
+    if (num % 1 == 0) return num.toInt().toString();
+    return num.toString();
   }
 
   bool _isNegative(String text) {
@@ -54,6 +131,57 @@ class _MedRefillPageState extends State<MedRefillPage> {
       final val = num.tryParse(text);
       return val != null && val < 0;
   }
+
+  void _validateAndCalculate(String val, bool isSize) {
+     final isInt = isIntegerUnit && isSize;
+     final numberPattern = isInt ? r'^\d+$' : r'^\d*\.?\d*$';
+     final isValid = RegExp(numberPattern).hasMatch(val);
+     
+     setState(() {
+        final errorMsg = isValid ? null : (isInt ? AppLocalizations.of(context)!.translate('whole_numbers_only') : AppLocalizations.of(context)!.translate('numbers_only'));
+        if (isSize) {
+           _sizeError = errorMsg;
+        } else {
+            // Count must be integer
+           if (RegExp(r'^\d+$').hasMatch(val)) {
+             _qtyError = null;
+           } else {
+             _qtyError = AppLocalizations.of(context)!.translate('whole_numbers_only');
+           }
+        }
+        
+        if (isValid && _qtyError == null) {
+           _updateTotalFromCalculator();
+        }
+     });
+  }
+
+  void _validateAndCalculateAlert(String val, bool isSize) {
+     final isInt = isIntegerUnit && isSize;
+     final numberPattern = isInt ? r'^\d+$' : r'^\d*\.?\d*$';
+     final isValid = RegExp(numberPattern).hasMatch(val);
+     
+     setState(() {
+        final errorMsg = isValid ? null : (isInt ? AppLocalizations.of(context)!.translate('whole_numbers_only') : AppLocalizations.of(context)!.translate('numbers_only'));
+        if (isSize) {
+           _sizeAlertError = errorMsg;
+        } else {
+           // Count must be integer
+           if (RegExp(r'^\d+$').hasMatch(val)) {
+             _qtyAlertError = null;
+           } else {
+             _qtyAlertError = AppLocalizations.of(context)!.translate('whole_numbers_only');
+           }
+        }
+        
+        if (isValid && _qtyAlertError == null) {
+           _updateAlertFromCalculator();
+        }
+     });
+  }
+
+  String? _sizeError;
+  String? _qtyError;
 
   void _checkFields() {
     final remainingText = remainingCtrl.text.trim();
@@ -65,6 +193,25 @@ class _MedRefillPageState extends State<MedRefillPage> {
       _alertHasError = !_isValidNumber(alertText);
       _remainingIsNegative = _isNegative(remainingText);
       _alertIsNegative = _isNegative(alertText);
+
+      // Check for decimal errors if unit requires integers
+      _remainingIsDecimalError = false;
+      _alertIsDecimalError = false;
+      
+      if (isIntegerUnit) {
+        if (remainingText.isNotEmpty && !_remainingHasError && !_remainingIsNegative) {
+             final val = double.tryParse(remainingText);
+             if (val != null && val % 1 != 0) {
+               _remainingIsDecimalError = true;
+             }
+        }
+        if (alertText.isNotEmpty && !_alertHasError && !_alertIsNegative) {
+             final val = double.tryParse(alertText);
+             if (val != null && val % 1 != 0) {
+               _alertIsDecimalError = true;
+             }
+        }
+      }
     });
 
     // Enable button only if both fields have text and contain no alphabets
@@ -74,7 +221,9 @@ class _MedRefillPageState extends State<MedRefillPage> {
         !_remainingHasError &&
         !_alertHasError &&
         !_remainingIsNegative &&
-        !_alertIsNegative;
+        !_alertIsNegative &&
+        !_remainingIsDecimalError &&
+        !_alertIsDecimalError;
 
     if (_isButtonEnabled != isEnabled) {
       setState(() {
@@ -84,8 +233,22 @@ class _MedRefillPageState extends State<MedRefillPage> {
   }
 
   void saveRefillData() {
-    widget.medication.stock = int.tryParse(remainingCtrl.text) ?? 0;
-    widget.medication.refillThreshold = int.tryParse(alertCtrl.text) ?? 0;
+    widget.medication.stock = double.tryParse(remainingCtrl.text) ?? 0.0;
+    widget.medication.refillThreshold = double.tryParse(alertCtrl.text) ?? 0.0;
+
+    // Save package size if calculator was used or size is entered
+    // Prioritize stock calculator, then alert calculator
+    if (containerSizeCtrl.text.isNotEmpty) {
+        final size = double.tryParse(containerSizeCtrl.text);
+        if (size != null && size > 0) {
+            widget.medication.packageSize = size;
+        }
+    } else if (containerSizeAlertCtrl.text.isNotEmpty) {
+        final size = double.tryParse(containerSizeAlertCtrl.text);
+        if (size != null && size > 0) {
+            widget.medication.packageSize = size;
+        }
+    }
   }
 
   void _showValidationMessage() {
@@ -119,6 +282,23 @@ class _MedRefillPageState extends State<MedRefillPage> {
     );
   }
 
+  String _getContainerLabel() {
+    final form = widget.medication.form?.toLowerCase() ?? '';
+    // Customize label based on form
+    if (form.contains('liquid') || form.contains('syrup') || form.contains('solu')) {
+      return AppLocalizations.of(context)!.translate('bottle');
+    } else if (form.contains('cream') || form.contains('gel') || form.contains('ointment')) {
+      return AppLocalizations.of(context)!.translate('tube');
+    } else if (form.contains('spray') || form.contains('inhaler')) {
+      return AppLocalizations.of(context)!.translate('canister');
+    } else if (form.contains('injection')) {
+       return AppLocalizations.of(context)!.translate('vial');
+    }
+    
+    // Default fallback
+    return AppLocalizations.of(context)!.translate('pack_bottle');
+  }
+
   void _saveAndNavigate() {
     // Check if either field contains alphabets
     if (_remainingHasError || _alertHasError) {
@@ -147,6 +327,26 @@ class _MedRefillPageState extends State<MedRefillPage> {
       return;
     }
 
+    // Consistency Check: If both are using calculator (By Pack), sizes must match
+    if (_showCalculator && _showCalculatorAlert) {
+      final stockSize = double.tryParse(containerSizeCtrl.text);
+      final refillSize = double.tryParse(containerSizeAlertCtrl.text);
+      if (stockSize != null && refillSize != null && stockSize != refillSize) {
+         ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(
+            content: Text(
+              AppLocalizations.of(context)!.translate('package_size_mismatch')
+                  .replaceAll('{size1}', _formatNumber(stockSize))
+                  .replaceAll('{size2}', _formatNumber(refillSize))
+            ),
+            backgroundColor: Colors.red,
+            duration: Duration(seconds: 4),
+          ),
+        );
+        return;
+      }
+    }
+
     saveRefillData();
     
     // Navigate to Review Page
@@ -161,7 +361,44 @@ class _MedRefillPageState extends State<MedRefillPage> {
     );
   }
 
-  Widget inputLabel(String title, bool hasError, bool isNegative) {
+  String _getLocalizedUnit() {
+    final unit = widget.medication.dosageUnit;
+    final loc = AppLocalizations.of(context);
+    if (loc == null) return unit;
+
+    final Map<String, String> unitKeyMap = {
+      'tablet(s)': 'unit_tablet',
+      'capsule(s)': 'unit_capsule',
+      'ml': 'unit_ml',
+      'mg': 'unit_mg',
+      'drops': 'unit_drops',
+      'puff(s)': 'unit_puff',
+      'spray(s)': 'unit_spray',
+      'g': 'unit_g',
+      'tsp': 'unit_tsp',
+      'tbsp': 'unit_tbsp',
+      'units': 'unit_units',
+      'inhalation(s)': 'unit_inhalation',
+      'application(s)': 'unit_application',
+      'suppository': 'unit_suppository',
+      'piece(s)': 'unit_piece',
+      'patch': 'unit_patch',
+      'sachet(s)': 'unit_sachet',
+    };
+
+    final key = unitKeyMap[unit] ?? unitKeyMap[unit.toLowerCase()];
+    if (key != null) {
+      return loc.translate(key);
+    }
+    
+    // Fallback: try to translate directly if no mapping found (e.g. if unit is already a key)
+    final directTrans = loc.translate(unit.toLowerCase());
+    if (!directTrans.startsWith('Key not found')) return directTrans;
+
+    return unit;
+  }
+
+  Widget inputLabel(String title, bool hasError, bool isNegative, bool isDecimalError) {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
@@ -170,7 +407,7 @@ class _MedRefillPageState extends State<MedRefillPage> {
           style: TextStyle(
             fontSize: 16,
             fontWeight: FontWeight.w600,
-            color: (hasError || isNegative) ? Colors.red : Colors.black87,
+            color: (hasError || isNegative || isDecimalError) ? Colors.red : Colors.black87,
           ),
         ),
         if (hasError)
@@ -178,6 +415,19 @@ class _MedRefillPageState extends State<MedRefillPage> {
             padding: EdgeInsets.only(top: 4.0),
             child: Text(
               AppLocalizations.of(context)!.translate('numbers_only'),
+              style: TextStyle(
+                fontSize: 12,
+                color: Colors.red,
+                fontStyle: FontStyle.italic,
+              ),
+              overflow: TextOverflow.visible,
+            ),
+          ),
+        if (isDecimalError)
+          Padding(
+            padding: EdgeInsets.only(top: 4.0),
+            child: Text(
+              AppLocalizations.of(context)!.translate('whole_numbers_only'),
               style: TextStyle(
                 fontSize: 12,
                 color: Colors.red,
@@ -316,22 +566,297 @@ class _MedRefillPageState extends State<MedRefillPage> {
                                 child: Column(
                                   crossAxisAlignment: CrossAxisAlignment.start,
                                   children: [
-                                    inputLabel(AppLocalizations.of(context)!.translate('remaining_dose'), _remainingHasError, _remainingIsNegative),
-                                    const SizedBox(height: 8),
-                                    _buildTextField(
-                                      remainingCtrl,
-                                      AppLocalizations.of(context)!.translate('enter_remaining_dose'),
-                                      Icons.medical_services_outlined,
-                                      hasError: _remainingHasError || _remainingIsNegative,
+                                    // Stock Input Section
+                                    Row(
+                                      mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                                      children: [
+                                        // Label
+                                        Expanded(
+                                          child: inputLabel(
+                                            "${AppLocalizations.of(context)!.translate('stock')}",
+                                            _remainingHasError,
+                                            _remainingIsNegative,
+                                            _remainingIsDecimalError,
+                                          ),
+                                        ),
+                                        // Toggle
+                                        Container(
+                                          decoration: BoxDecoration(
+                                            color: Colors.grey.shade100,
+                                            borderRadius: BorderRadius.circular(8),
+                                            border: Border.all(color: Colors.grey.shade300),
+                                          ),
+                                          child: Row(
+                                            children: [
+                                              _buildModeToggle(
+                                                title: _getLocalizedUnit().length < 8 ? _getLocalizedUnit() : AppLocalizations.of(context)!.translate('unit'),
+                                                isSelected: !_showCalculator,
+                                                onTap: () {
+                                                  setState(() {
+                                                    _showCalculator = false;
+                                                  });
+                                                },
+                                              ),
+                                              _buildModeToggle(
+                                                title: _getContainerLabel(),
+                                                isSelected: _showCalculator,
+                                                onTap: () {
+                                                  setState(() {
+                                                    _showCalculator = true;
+                                                  });
+                                                },
+                                              ),
+                                            ],
+                                          ),
+                                        ),
+                                      ],
                                     ),
+                                    const SizedBox(height: 12),
+
+                                    // Content based on mode
+                                    if (!_showCalculator) ...[
+                                      // BY UNIT MODE
+                                      _buildTextField(
+                                        remainingCtrl,
+                                        "${AppLocalizations.of(context)!.translate('enter_remaining_dose')} (e.g. 20)",
+                                        Icons.inventory_2_outlined,
+                                        hasError: _remainingHasError || _remainingIsNegative,
+                                      ),
+                                    ] else ...[
+                                       // BY PACK MODE
+                                       Container(
+                                        padding: const EdgeInsets.all(16),
+                                        decoration: BoxDecoration(
+                                          color: const Color(0xFF2E96B2).withOpacity(0.05),
+                                          borderRadius: BorderRadius.circular(16),
+                                          border: Border.all(color: const Color(0xFF2E96B2).withOpacity(0.2)),
+                                        ),
+                                        child: Column(
+                                          children: [
+                                            Row(
+                                              children: [
+                                                Expanded(
+                                                  child: Column(
+                                                    crossAxisAlignment: CrossAxisAlignment.start,
+                                                    children: [
+                                                      Text(
+                                                        "${AppLocalizations.of(context)!.translate('size_per_pack')} (${_getLocalizedUnit()})",
+                                                        style: TextStyle(fontSize: 12, color: Colors.grey[700], fontWeight: FontWeight.w500),
+                                                      ),
+                                                      const SizedBox(height: 4),
+                                                      _buildCompactTextField(
+                                                        containerSizeCtrl,
+                                                        "e.g. 30",
+                                                        Icons.fullscreen,
+                                                        errorText: _sizeError,
+                                                        onChanged: (val) => _validateAndCalculate(val, true),
+                                                      ),
+                                                    ],
+                                                  ),
+                                                ),
+                                                Padding(
+                                                  padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
+                                                  child: Text('×', style: TextStyle(fontSize: 24, fontWeight: FontWeight.bold, color: const Color(0xFF2E96B2))),
+                                                ),
+                                                Expanded(
+                                                  child: Column(
+                                                    crossAxisAlignment: CrossAxisAlignment.start,
+                                                    children: [
+                                                      Text(
+                                                        AppLocalizations.of(context)!.translate('quantity_label'),
+                                                        style: TextStyle(fontSize: 12, color: Colors.grey[700], fontWeight: FontWeight.w500),
+                                                      ),
+                                                      const SizedBox(height: 4),
+                                                      _buildCompactTextField(
+                                                        containerCountCtrl,
+                                                        "e.g. 2",
+                                                        Icons.numbers,
+                                                        isInteger: true,
+                                                        errorText: _qtyError,
+                                                        onChanged: (val) => _validateAndCalculate(val, false),
+                                                      ),
+                                                    ],
+                                                  ),
+                                                ),
+                                              ],
+                                            ),
+                                            const SizedBox(height: 12),
+                                            Container(
+                                              width: double.infinity,
+                                              padding: const EdgeInsets.symmetric(vertical: 10, horizontal: 12),
+                                              decoration: BoxDecoration(
+                                                color: Colors.white,
+                                                borderRadius: BorderRadius.circular(10),
+                                                border: Border.all(color: const Color(0xFF2E96B2).withOpacity(0.3)),
+                                              ),
+                                              child: Row(
+                                                mainAxisAlignment: MainAxisAlignment.center,
+                                                children: [
+                                                  Text(
+                                                    "${AppLocalizations.of(context)!.translate('total')}: ",
+                                                    style: TextStyle(color: Colors.grey[700], fontWeight: FontWeight.w500),
+                                                  ),
+                                                  Text(
+                                                    "${remainingCtrl.text.isEmpty ? '0' : remainingCtrl.text} ${_getLocalizedUnit()}",
+                                                    style: const TextStyle(
+                                                      color: Color(0xFF2E96B2),
+                                                      fontSize: 16,
+                                                      fontWeight: FontWeight.bold,
+                                                    ),
+                                                  ),
+                                                ],
+                                              ),
+                                            ),
+                                          ],
+                                        ),
+                                       ),
+                                    ],
+
                                     const SizedBox(height: 30),
-                                    inputLabel(AppLocalizations.of(context)!.translate('remind_when_left'), _alertHasError, _alertIsNegative),
-                                    _buildTextField(
-                                      alertCtrl,
-                                      AppLocalizations.of(context)!.translate('refill_when'),
-                                      Icons.notifications_outlined,
-                                      hasError: _alertHasError || _alertIsNegative,
+                                    
+                                    // Refill Alert Input Section
+                                    Row(
+                                      mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                                      children: [
+                                        Expanded(
+                                          child: inputLabel(
+                                              AppLocalizations.of(context)!.translate('refill_threshold_label'), 
+                                              _alertHasError, 
+                                              _alertIsNegative,
+                                              _alertIsDecimalError,
+                                          ),
+                                        ),
+                                        // Toggle
+                                        Container(
+                                          decoration: BoxDecoration(
+                                            color: Colors.grey.shade100,
+                                            borderRadius: BorderRadius.circular(8),
+                                            border: Border.all(color: Colors.grey.shade300),
+                                          ),
+                                          child: Row(
+                                            children: [
+                                              _buildModeToggle(
+                                                title: _getLocalizedUnit().length < 8 ? _getLocalizedUnit() : AppLocalizations.of(context)!.translate('unit'),
+                                                isSelected: !_showCalculatorAlert,
+                                                onTap: () {
+                                                  setState(() {
+                                                    _showCalculatorAlert = false;
+                                                  });
+                                                },
+                                              ),
+                                              _buildModeToggle(
+                                                title: _getContainerLabel(),
+                                                isSelected: _showCalculatorAlert,
+                                                onTap: () {
+                                                  setState(() {
+                                                    _showCalculatorAlert = true;
+                                                  });
+                                                },
+                                              ),
+                                            ],
+                                          ),
+                                        ),
+                                      ],
                                     ),
+                                    const SizedBox(height: 12),
+                                    
+                                    if (!_showCalculatorAlert) ...[
+                                      // BY UNIT MODE
+                                      _buildTextField(
+                                        alertCtrl,
+                                        AppLocalizations.of(context)!.translate('refill_when'),
+                                        Icons.notifications_outlined,
+                                        hasError: _alertHasError || _alertIsNegative,
+                                      ),
+                                    ] else ...[
+                                      // BY PACK MODE
+                                      Container(
+                                        padding: const EdgeInsets.all(16),
+                                        decoration: BoxDecoration(
+                                          color: const Color(0xFF2E96B2).withOpacity(0.05),
+                                          borderRadius: BorderRadius.circular(16),
+                                          border: Border.all(color: const Color(0xFF2E96B2).withOpacity(0.2)),
+                                        ),
+                                        child: Column(
+                                          children: [
+                                            Row(
+                                              children: [
+                                                Expanded(
+                                                  child: Column(
+                                                    crossAxisAlignment: CrossAxisAlignment.start,
+                                                    children: [
+                                                      Text(
+                                                        "${AppLocalizations.of(context)!.translate('size_per_pack')} (${_getLocalizedUnit()})",
+                                                        style: TextStyle(fontSize: 12, color: Colors.grey[700], fontWeight: FontWeight.w500),
+                                                      ),
+                                                      const SizedBox(height: 4),
+                                                      _buildCompactTextField(
+                                                        containerSizeAlertCtrl,
+                                                        "e.g. 30",
+                                                        Icons.fullscreen,
+                                                        errorText: _sizeAlertError,
+                                                        onChanged: (val) => _validateAndCalculateAlert(val, true),
+                                                      ),
+                                                    ],
+                                                  ),
+                                                ),
+                                                Padding(
+                                                  padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
+                                                  child: Text('×', style: TextStyle(fontSize: 24, fontWeight: FontWeight.bold, color: const Color(0xFF2E96B2))),
+                                                ),
+                                                Expanded(
+                                                  child: Column(
+                                                    crossAxisAlignment: CrossAxisAlignment.start,
+                                                    children: [
+                                                      Text(
+                                                        AppLocalizations.of(context)!.translate('quantity_label'),
+                                                        style: TextStyle(fontSize: 12, color: Colors.grey[700], fontWeight: FontWeight.w500),
+                                                      ),
+                                                      const SizedBox(height: 4),
+                                                      _buildCompactTextField(
+                                                        containerCountAlertCtrl,
+                                                        "e.g. 1",
+                                                        Icons.numbers,
+                                                        isInteger: true,
+                                                        errorText: _qtyAlertError,
+                                                        onChanged: (val) => _validateAndCalculateAlert(val, false),
+                                                      ),
+                                                    ],
+                                                  ),
+                                                ),
+                                              ],
+                                            ),
+                                            const SizedBox(height: 12),
+                                            Container(
+                                              width: double.infinity,
+                                              padding: const EdgeInsets.symmetric(vertical: 10, horizontal: 12),
+                                              decoration: BoxDecoration(
+                                                color: Colors.white,
+                                                borderRadius: BorderRadius.circular(10),
+                                                border: Border.all(color: const Color(0xFF2E96B2).withOpacity(0.3)),
+                                              ),
+                                              child: Row(
+                                                mainAxisAlignment: MainAxisAlignment.center,
+                                                children: [
+                                                  Text(
+                                                    "${AppLocalizations.of(context)!.translate('total')}: ",
+                                                    style: TextStyle(color: Colors.grey[700], fontWeight: FontWeight.w500),
+                                                  ),
+                                                  Text(
+                                                    "${alertCtrl.text.isEmpty ? '0' : alertCtrl.text} ${_getLocalizedUnit()}",
+                                                    style: const TextStyle(
+                                                      color: Color(0xFF2E96B2),
+                                                      fontSize: 16,
+                                                      fontWeight: FontWeight.bold,
+                                                    ),
+                                                  ),
+                                                ],
+                                              ),
+                                            ),
+                                          ],
+                                        ),
+                                       ),
+                                    ],
                                   ],
                                 ),
                               ),
@@ -394,58 +919,136 @@ class _MedRefillPageState extends State<MedRefillPage> {
     );
   }
 
-  Widget _buildTextField(TextEditingController ctrl, String hint, IconData icon, {bool hasError = false}) {
-    return Container(
-      padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
-      margin: const EdgeInsets.symmetric(vertical: 8),
-      decoration: BoxDecoration(
-        color: Colors.white,
-        borderRadius: BorderRadius.circular(12),
-        border: Border.all(
-          color: hasError ? Colors.red : Colors.grey.shade300,
-          width: hasError ? 2.0 : 1.0,
-        ),
-        boxShadow: [
-          BoxShadow(
-            color: hasError ? Colors.red.withOpacity(0.1) : Colors.black.withOpacity(0.05),
-            blurRadius: 4,
-            offset: const Offset(0, 2),
+  Widget _buildTextField(TextEditingController ctrl, String hint, IconData icon, {bool hasError = false, String? errorText, Function(String)? onChanged}) {
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Container(
+          padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+          margin: const EdgeInsets.symmetric(vertical: 8),
+          decoration: BoxDecoration(
+            color: Colors.white,
+            borderRadius: BorderRadius.circular(12),
+            border: Border.all(
+              color: (hasError || errorText != null) ? Colors.red : Colors.grey.shade300,
+              width: (hasError || errorText != null) ? 2.0 : 1.0,
+            ),
+            boxShadow: [
+              BoxShadow(
+                color: (hasError || errorText != null) ? Colors.red.withOpacity(0.1) : Colors.black.withOpacity(0.05),
+                blurRadius: 4,
+                offset: const Offset(0, 2),
+              ),
+            ],
           ),
-        ],
-      ),
-      child: Row(
-        children: [
-          Icon(
-            icon,
-            color: hasError ? Colors.red : Colors.grey,
-          ),
-          const SizedBox(width: 8),
-          Expanded(
-            child: TextField(
-              controller: ctrl,
-              keyboardType: TextInputType.number,
-              decoration: InputDecoration(
-                hintText: hint,
-                border: InputBorder.none,
-                hintStyle: TextStyle(
-                  color: hasError ? Colors.red.shade300 : null,
+          child: Row(
+            children: [
+              Icon(icon, color: (hasError || errorText != null) ? Colors.red : const Color(0xFF2E96B2)),
+              const SizedBox(width: 10),
+              Expanded(
+                child: TextField(
+                  controller: ctrl,
+                  keyboardType: const TextInputType.numberWithOptions(decimal: true),
+                  onChanged: onChanged,
+                  decoration: InputDecoration(
+                    border: InputBorder.none,
+                    hintText: hint,
+                    hintStyle: TextStyle(color: Colors.grey.shade400),
+                  ),
                 ),
               ),
+              if (hasError || errorText != null)
+                const Padding(
+                  padding: EdgeInsets.only(left: 8.0),
+                  child: Icon(
+                    Icons.error_outline,
+                    color: Colors.red,
+                    size: 18,
+                  ),
+                ),
+            ],
+          ),
+        ),
+        if (errorText != null)
+          Padding(
+            padding: const EdgeInsets.only(left: 4, top: 4),
+            child: Text(
+              errorText,
               style: TextStyle(
-                color: hasError ? Colors.red : Colors.black,
+                color: Colors.red,
+                fontSize: 12,
               ),
             ),
           ),
-          if (hasError)
-            const Padding(
-              padding: EdgeInsets.only(left: 8.0),
-              child: Icon(
-                Icons.error_outline,
-                color: Colors.red,
-                size: 18,
-              ),
+      ],
+    );
+  }
+
+  Widget _buildCompactTextField(TextEditingController ctrl, String hint, IconData icon, {String? errorText, Function(String)? onChanged, bool isInteger = false}) {
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Container(
+          height: 48,
+          padding: const EdgeInsets.symmetric(horizontal: 10),
+          decoration: BoxDecoration(
+            color: Colors.white,
+            borderRadius: BorderRadius.circular(10),
+            border: Border.all(
+              color: errorText != null ? Colors.red : Colors.grey.shade300,
             ),
-        ],
+          ),
+          child: Row(
+            children: [
+              Icon(icon, size: 20, color: errorText != null ? Colors.red : Colors.grey[600]),
+              const SizedBox(width: 8),
+              Expanded(
+                child: TextField(
+                  controller: ctrl,
+                  keyboardType: TextInputType.numberWithOptions(decimal: !isInteger),
+                  inputFormatters: isInteger ? [FilteringTextInputFormatter.digitsOnly] : [],
+                  onChanged: onChanged,
+                  style: const TextStyle(fontSize: 14),
+                  decoration: InputDecoration(
+                    border: InputBorder.none,
+                    hintText: hint,
+                    hintStyle: TextStyle(fontSize: 14, color: Colors.grey.shade400),
+                    contentPadding: const EdgeInsets.only(bottom: 2), // Adjust alignment
+                  ),
+                ),
+              ),
+            ],
+          ),
+        ),
+        if (errorText != null)
+           Padding(
+            padding: const EdgeInsets.only(left: 4, top: 4),
+            child: Text(errorText, style: const TextStyle(color: Colors.red, fontSize: 10)),
+          ),
+      ],
+    );
+  }
+
+  Widget _buildModeToggle({required String title, required bool isSelected, required VoidCallback onTap}) {
+    return GestureDetector(
+      onTap: onTap,
+      child: Container(
+        padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+        decoration: BoxDecoration(
+          color: isSelected ? Colors.white : Colors.transparent,
+          borderRadius: BorderRadius.circular(6),
+          boxShadow: isSelected 
+              ? [BoxShadow(color: Colors.black.withOpacity(0.1), blurRadius: 2, offset: const Offset(0, 1))]
+              : null,
+        ),
+        child: Text(
+          title, 
+          style: TextStyle(
+            fontSize: 13, 
+            fontWeight: isSelected ? FontWeight.w600 : FontWeight.w500,
+            color: isSelected ? const Color(0xFF2E96B2) : Colors.grey[600],
+          ),
+        ),
       ),
     );
   }

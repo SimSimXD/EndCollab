@@ -1,6 +1,7 @@
 import 'dart:io';
 
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:firebase_auth/firebase_auth.dart';
 import 'package:image_picker/image_picker.dart';
@@ -29,6 +30,8 @@ class _MedicationDetailPageState extends State<MedicationDetailPage> {
   late Medication _medication;
   late Medication _medicationBackup;
   bool _isEditing = false;
+  String? _originalImagePath; // Track path before editing starts
+  String? _originalPreviousPath; // Track previous path before editing starts
   final ImagePicker _picker = ImagePicker();
   String? _tempImagePath; // For storing temporary image path before upload
   bool _showAllHistory = false; // Add state for expanding history
@@ -159,29 +162,34 @@ class _MedicationDetailPageState extends State<MedicationDetailPage> {
   Widget _buildMedicationImage(bool isSuspended) {
     // Priority 1: Show temporary image if available (immediate feedback)
     if (_tempImagePath != null && _tempImagePath!.isNotEmpty) {
-      print("Showing temporary image: $_tempImagePath");
+      print("[DEBUG] Showing temporary image: $_tempImagePath");
       try {
-        return ClipOval(
-          child: Image.file(
-            File(_tempImagePath!),
-            width: 220,
-            height: 220,
-            fit: BoxFit.cover,
-            errorBuilder: (context, error, stackTrace) {
-              print("Error loading temp image: $error");
-              return _buildMedicationIcon(isSuspended);
-            },
-          ),
-        );
+        final file = File(_tempImagePath!);
+        if (file.existsSync()) {
+          return ClipOval(
+            child: Image.file(
+              file,
+              width: 220,
+              height: 220,
+              fit: BoxFit.cover,
+              key: ValueKey(_tempImagePath), // Add key to force refresh
+              errorBuilder: (context, error, stackTrace) {
+                print("[DEBUG] Error loading temp image: $error");
+                return _buildMedicationIcon(isSuspended);
+              },
+            ),
+          );
+        } else {
+          print("[DEBUG] Temp image file does not exist at: $_tempImagePath");
+        }
       } catch (e) {
-        print("Exception loading temp image: $e");
-        return _buildMedicationIcon(isSuspended);
+        print("[DEBUG] Exception loading temp image: $e");
       }
     }
 
     // Priority 2: Show stored image if available
     if (_medication.imagePath.isNotEmpty) {
-      print("Showing stored image: ${_medication.imagePath}");
+      print("[DEBUG] Showing stored image: ${_medication.imagePath}");
 
       // Check if it's a network URL (starts with http)
       if (_medication.imagePath.startsWith('http://') ||
@@ -204,7 +212,7 @@ class _MedicationDetailPageState extends State<MedicationDetailPage> {
               );
             },
             errorBuilder: (context, error, stackTrace) {
-              print("Network image error: $error");
+              print("[DEBUG] Network image error: $error");
               return _buildMedicationIcon(isSuspended);
             },
           ),
@@ -213,27 +221,32 @@ class _MedicationDetailPageState extends State<MedicationDetailPage> {
       // Otherwise assume it's a local file path
       else {
         try {
-          return ClipOval(
-            child: Image.file(
-              File(_medication.imagePath),
-              width: 220,
-              height: 220,
-              fit: BoxFit.cover,
-              errorBuilder: (context, error, stackTrace) {
-                print("Local image error: $error");
-                return _buildMedicationIcon(isSuspended);
-              },
-            ),
-          );
+          final file = File(_medication.imagePath);
+          if (file.existsSync()) {
+            return ClipOval(
+              child: Image.file(
+                file,
+                width: 220,
+                height: 220,
+                fit: BoxFit.cover,
+                key: ValueKey(_medication.imagePath), // Add key to force refresh
+                errorBuilder: (context, error, stackTrace) {
+                  print("[DEBUG] Local image error: $error");
+                  return _buildMedicationIcon(isSuspended);
+                },
+              ),
+            );
+          } else {
+            print("[DEBUG] Stored local image file does not exist at: ${_medication.imagePath}");
+          }
         } catch (e) {
-          print("Exception loading local image: $e");
-          return _buildMedicationIcon(isSuspended);
+          print("[DEBUG] Exception loading local image: $e");
         }
       }
     }
 
     // No image, show icon
-    print("No image available, showing icon");
+    print("[DEBUG] No image available, showing icon");
     return _buildMedicationIcon(isSuspended);
   }
 
@@ -246,6 +259,20 @@ class _MedicationDetailPageState extends State<MedicationDetailPage> {
       _medication.categories = []; // Ensure it's not null and new list
     }
     print("Medication image path on init: ${_medication.imagePath}");
+  }
+
+  @override
+  void didUpdateWidget(MedicationDetailPage oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (widget.medication != oldWidget.medication) {
+      setState(() {
+        if (!_isEditing) {
+          _medication = widget.medication.copyWith();
+          _medicationBackup = _medication.copyWith();
+          _tempImagePath = null; // Reset temp image on external update
+        }
+      });
+    }
   }
 
   Future<void> _updateMedicationInFirebase() async {
@@ -293,9 +320,6 @@ class _MedicationDetailPageState extends State<MedicationDetailPage> {
       medMap['imagePath'] = _medication.imagePath; // Store image path
       medMap['description'] = _medication.description;
 
-      medMap['imagePath'] = _medication.imagePath; // Store image path
-      medMap['description'] = _medication.description;
-
       // Ensure suspension history is saved
       medMap['suspensionHistory'] = _medication.suspensionHistory.map((item) {
         return {
@@ -309,8 +333,11 @@ class _MedicationDetailPageState extends State<MedicationDetailPage> {
       await medsCollection.doc(_medication.id).update(medMap);
       widget.onMedicationUpdated();
 
-      // Keep temp image for display
-      print("Update successful, keeping temp image: $_tempImagePath");
+      // Clear temp image after successful save if not in global edit mode
+      if (!_isEditing) {
+        _tempImagePath = null;
+      }
+      print("Update successful, image updated: ${_medication.imagePath}");
     } catch (e) {
       print("Error updating medication: $e");
       rethrow;
@@ -342,31 +369,33 @@ class _MedicationDetailPageState extends State<MedicationDetailPage> {
     }
   }
 
-  Future<void> _updateStock(int newStock, {String action = 'update', String? reason}) async {
-    final int oldStock = _medication.stock;
-    final int change = newStock - oldStock;
+  Future<void> _updateStock(double newStock, {String action = 'update', String? reason, bool recordHistory = true}) async {
+    final double oldStock = _medication.stock;
+    final double change = newStock - oldStock;
 
     setState(() {
       _medication.stock = newStock;
 
-      // Create new history item
-      final newHistoryItem = {
-        'action': action,
-        'date': DateTime.now(),
-        'previousStock': oldStock,
-        'newStock': newStock,
-        'change': change,
-        'reason': reason ?? (change > 0 ? 'Stock Refill' : 'Manual Correction'),
-      };
+      if (recordHistory) {
+        // Create new history item
+        final newHistoryItem = {
+          'action': action,
+          'date': DateTime.now(),
+          'previousStock': oldStock,
+          'newStock': newStock,
+          'change': change,
+          'reason': reason ?? (change > 0 ? 'Stock Refill' : 'Manual Correction'),
+        };
 
-      // Update history list
-      final newHistory = List<Map<String, dynamic>>.from(_medication.inventoryHistory)
-        ..add(newHistoryItem);
-      
-      // Sort by date descending (newest first)
-      newHistory.sort((a, b) => (b['date'] as DateTime).compareTo(a['date'] as DateTime));
-      
-      _medication.inventoryHistory = newHistory;
+        // Update history list
+        final newHistory = List<Map<String, dynamic>>.from(_medication.inventoryHistory)
+          ..add(newHistoryItem);
+        
+        // Sort by date descending (newest first)
+        newHistory.sort((a, b) => (b['date'] as DateTime).compareTo(a['date'] as DateTime));
+        
+        _medication.inventoryHistory = newHistory;
+      }
     });
 
     // For updates outside of global edit mode, we should save immediately
@@ -390,6 +419,12 @@ class _MedicationDetailPageState extends State<MedicationDetailPage> {
       if (!_isEditing) {
         // Entering edit mode: Create a fresh backup of current state
         _medicationBackup = _medication.copyWith();
+        _originalImagePath = _medication.imagePath;
+        _originalPreviousPath = _medication.previousImagePath;
+        // Clear temp path if it's already been "committed" to the medication object
+        if (_tempImagePath == _medication.imagePath) {
+          _tempImagePath = null;
+        }
       }
       _isEditing = !_isEditing;
     });
@@ -399,6 +434,9 @@ class _MedicationDetailPageState extends State<MedicationDetailPage> {
     await _updateMedicationInFirebase();
     setState(() {
       _isEditing = false;
+      _tempImagePath = null; // Clear temp image after confirmed save
+      _originalImagePath = _medication.imagePath;
+      _originalPreviousPath = _medication.previousImagePath;
     });
     ScaffoldMessenger.of(context).showSnackBar(
       SnackBar(
@@ -669,22 +707,131 @@ class _MedicationDetailPageState extends State<MedicationDetailPage> {
       return number != null && number > 0;
     }
   }
-
   bool _isValidDosageUnit(String value) {
     return value.isNotEmpty && !RegExp(r'^[0-9]+$').hasMatch(value);
   }
 
-  bool _isValidStock(String value) {
-    if (value.isEmpty) return false;
-    final number = int.tryParse(value);
-    return number != null && number >= 0;
+  bool _isIntegerUnit() {
+    final form = _medication.dosageForm?.toLowerCase() ?? '';
+    final unit = _medication.dosageUnit.toLowerCase();
+    return form.contains('tablet') || form.contains('capsule') || form.contains('pill') ||
+           unit.contains('tablet') || unit.contains('capsule') || unit.contains('pill') ||
+           unit.contains('patch') || unit.contains('puff') || unit.contains('spray') ||
+           unit.contains('application') || unit.contains('drops') || unit.contains('suppository') ||
+           unit.contains('sachet') || unit.contains('piece');
   }
 
-  // Updated: Removed the stock comparison validation
+  String _formatValue(double value) {
+    if (value % 1 == 0) return value.toInt().toString();
+    // Use up to 2 decimal places, removing trailing zeros
+    String formatted = value.toStringAsFixed(2);
+    if (formatted.endsWith('.00')) return value.toInt().toString();
+    if (formatted.endsWith('0')) return formatted.substring(0, formatted.length - 1);
+    return formatted;
+  }
+
+  bool _isValidStock(String value) {
+    if (value.isEmpty) return true;
+    final double? val = double.tryParse(value);
+    if (val == null || val < 0) return false;
+    if (_isIntegerUnit() && value.contains('.')) return false;
+    return true;
+  }
+
   bool _isValidRefillThreshold(String value) {
-    if (value.isEmpty) return false;
-    final number = int.tryParse(value);
-    return number != null && number >= 0;
+    if (value.isEmpty) return true;
+    final double? val = double.tryParse(value);
+    if (val == null || val < 0) return false;
+    if (_isIntegerUnit() && value.contains('.')) return false;
+    return true;
+  }
+
+  String _getContainerLabel() {
+    final form = _medication.dosageForm.toLowerCase();
+    if (form.contains('liquid') || form.contains('syrup') || form.contains('solu')) {
+      return AppLocalizations.of(context)!.translate('bottle');
+    } else if (form.contains('cream') || form.contains('gel') || form.contains('ointment')) {
+      return AppLocalizations.of(context)!.translate('tube');
+    } else if (form.contains('spray') || form.contains('inhaler')) {
+      return AppLocalizations.of(context)!.translate('canister');
+    } else if (form.contains('injection')) {
+       return AppLocalizations.of(context)!.translate('vial');
+    }
+    return AppLocalizations.of(context)!.translate('pack_bottle');
+  }
+
+  Widget _buildCompactTextField(TextEditingController ctrl, String hint, IconData icon, {String? errorText, Function(String)? onChanged, bool isInteger = false}) {
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Container(
+          height: 48,
+          padding: const EdgeInsets.symmetric(horizontal: 10),
+          decoration: BoxDecoration(
+            color: Colors.white,
+            borderRadius: BorderRadius.circular(10),
+            border: Border.all(
+              color: errorText != null ? Colors.red : Colors.grey.shade300,
+            ),
+          ),
+          child: Row(
+            children: [
+              Icon(icon, size: 20, color: errorText != null ? Colors.red : Colors.grey[600]),
+              const SizedBox(width: 8),
+              Expanded(
+                child: TextField(
+                  controller: ctrl,
+                  keyboardType: TextInputType.numberWithOptions(decimal: !isInteger),
+                  inputFormatters: isInteger ? [FilteringTextInputFormatter.digitsOnly] : [],
+                  onChanged: onChanged,
+                  style: const TextStyle(fontSize: 16),
+                  decoration: InputDecoration(
+                    border: InputBorder.none,
+                    hintText: hint,
+                    hintStyle: TextStyle(fontSize: 16, color: Colors.grey.shade400),
+                    contentPadding: const EdgeInsets.only(bottom: 2),
+                  ),
+                ),
+              ),
+            ],
+          ),
+        ),
+        Padding(
+          padding: const EdgeInsets.only(left: 4, top: 4),
+          child: ConstrainedBox(
+            constraints: const BoxConstraints(minHeight: 16),
+            child: Text(
+              errorText ?? "", 
+              style: const TextStyle(color: Colors.red, fontSize: 12),
+            ),
+          ),
+        ),
+      ],
+    );
+  }
+
+  Widget _buildModeToggle({required String title, required bool isSelected, required VoidCallback onTap}) {
+    return GestureDetector(
+      onTap: onTap,
+      child: Container(
+        padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+        decoration: BoxDecoration(
+          color: isSelected ? Colors.white : Colors.transparent,
+          borderRadius: BorderRadius.circular(6),
+          boxShadow: isSelected 
+              ? [BoxShadow(color: Colors.black.withOpacity(0.1), blurRadius: 2, offset: const Offset(0, 1))]
+              : null,
+        ),
+        child: Text(
+          title, 
+          style: TextStyle(
+            fontSize: 15, 
+            fontWeight: isSelected ? FontWeight.w600 : FontWeight.w500,
+            color: isSelected ? const Color(0xFF2E96B2) : Colors.grey[600],
+          ),
+        ),
+      ),
+    );
   }
 
   // FIXED: Method to pick image from gallery
@@ -790,15 +937,16 @@ class _MedicationDetailPageState extends State<MedicationDetailPage> {
         _tempImagePath = localImagePath;
       });
 
-      // Save to Firebase DEFERRED
-      // print("Saving to Firebase...");
-      // await _updateMedicationInFirebase();
-
-      // Force a refresh
-      setState(() {});
+      // Save to Firebase immediately if not in global edit mode
+      if (!_isEditing) {
+        print("Saving to Firebase...");
+        await _updateMedicationInFirebase();
+      }
 
       ScaffoldMessenger.of(context).hideCurrentSnackBar();
-      // _showSuccessSnackbar("Image uploaded successfully!"); // Defer message
+      if (!_isEditing) {
+        _showSuccessSnackbar(AppLocalizations.of(context)!.translate('stock_updated_msg')); // Reusing for success, or add a new msg
+      }
       print("Image upload completed successfully!");
 
     } catch (e) {
@@ -837,14 +985,24 @@ class _MedicationDetailPageState extends State<MedicationDetailPage> {
   }
 
   Future<void> _restorePreviousImage() async {
-    if (_medication.previousImagePath == null || _medication.previousImagePath!.isEmpty) return;
+    // If editing, "previous" could mean restoring what was there before editing started
+    final String? pathToRestore = _isEditing ? _originalImagePath : _medication.previousImagePath;
+
+    if (pathToRestore == null || (pathToRestore.isEmpty && !_isEditing)) return;
 
     try {
-      setState(() {
+    setState(() {
         _medication = _medication.copyWith(
-          imagePath: _medication.previousImagePath!,
+          imagePath: pathToRestore,
+          // If we restored the original, we should also restore the original's previous
+          previousImagePath: _isEditing ? _originalPreviousPath : _medication.previousImagePath,
         );
-        // We can keep or clear previous path. Keeping it allows toggling back and forth if needed.
+        _tempImagePath = null; // Clear temp image so we see the restored path
+        
+        // If we just restored to the original path, sync the trackers
+        if (_isEditing && pathToRestore == _originalImagePath) {
+          _tempImagePath = null;
+        }
       });
 
       if (!_isEditing) {
@@ -997,10 +1155,14 @@ class _MedicationDetailPageState extends State<MedicationDetailPage> {
                   _markImageForRemoval();
                 },
               ),
-            if (_medication.previousImagePath != null && _medication.previousImagePath!.isNotEmpty && _medication.previousImagePath != _medication.imagePath)
+            if (_isEditing 
+                ? (_originalImagePath != null && _originalImagePath!.isNotEmpty && _medication.imagePath != _originalImagePath)
+                : (_medication.previousImagePath != null && _medication.previousImagePath!.isNotEmpty && _medication.previousImagePath != _medication.imagePath))
               ListTile(
                 leading: const Icon(Icons.restore, color: Color(0xFF2E96B2)),
-                title: Text(AppLocalizations.of(context)!.translate('use_previous_image')),
+                title: Text(_isEditing 
+                    ? AppLocalizations.of(context)!.translate('use_previous_image') // "Restore Original" effectively
+                    : AppLocalizations.of(context)!.translate('use_previous_image')),
                 subtitle: Text(AppLocalizations.of(context)!.translate('use_previous_image_subtitle')),
                 onTap: () {
                   Navigator.pop(context);
@@ -1218,44 +1380,43 @@ class _MedicationDetailPageState extends State<MedicationDetailPage> {
                           Expanded(
                             child: _buildEditableInfoCard(
                               title: AppLocalizations.of(context)!.translate('stock'),
-                              value: _medication.stock.toString(),
+                                value: (_medication.packageSize != null && _medication.packageSize! > 0 && _medication.stock >= _medication.packageSize! && _medication.stock % _medication.packageSize! == 0)
+                                  ? "${_formatValue(_medication.stock / _medication.packageSize!)} ${AppLocalizations.of(context)!.translate('bottle')}${AppLocalizations.of(context)!.locale.languageCode == 'zh' ? '' : '(s)'} (${_formatValue(_medication.packageSize!)} ${_getLocalizedUnit(_medication.dosageUnit)})"
+                                  : "${_formatValue(_medication.stock)} ${_getLocalizedUnit(_medication.dosageUnit)}",
                               icon: Icons.inventory_2_outlined,
                               accentColor: isSuspended ? Colors.grey[600]! : const Color(0xFF8B5CF6),
                               onTap: _isEditing && !isSuspended
                                   ? () => _showSimpleStockEditDialog(context)
                                   : null,
                               extraAction: !_isEditing && !isSuspended && widget.accessLevel == 'manage'
-                                  ? SizedBox(
-                                      width: double.infinity,
-                                      child: ElevatedButton(
-                                        onPressed: () => _showUpdateStockDialog(context),
-                                        style: ElevatedButton.styleFrom(
-                                          backgroundColor: const Color(0xFF8B5CF6).withOpacity(0.1),
-                                          foregroundColor: const Color(0xFF8B5CF6),
-                                          elevation: 0,
-                                          padding: const EdgeInsets.symmetric(vertical: 4, horizontal: 8),
-                                          minimumSize: const Size(0, 36),
-                                          shape: RoundedRectangleBorder(
-                                            borderRadius: BorderRadius.circular(10),
-                                            side: BorderSide(color: const Color(0xFF8B5CF6).withOpacity(0.2)),
-                                          ),
+                                  ? ElevatedButton(
+                                      onPressed: () => _showUpdateStockDialog(context),
+                                      style: ElevatedButton.styleFrom(
+                                        backgroundColor: const Color(0xFF8B5CF6).withOpacity(0.1),
+                                        foregroundColor: const Color(0xFF8B5CF6),
+                                        elevation: 0,
+                                        padding: const EdgeInsets.symmetric(vertical: 4, horizontal: 8),
+                                        minimumSize: const Size(double.infinity, 36),
+                                        shape: RoundedRectangleBorder(
+                                          borderRadius: BorderRadius.circular(10),
+                                          side: BorderSide(color: const Color(0xFF8B5CF6).withOpacity(0.2)),
                                         ),
-                                        child: Row(
-                                          mainAxisAlignment: MainAxisAlignment.center,
-                                          children: [
-                                            const Icon(Icons.add_shopping_cart_rounded, size: 14),
-                                            const SizedBox(width: 4),
-                                            Flexible(
-                                              child: Text(
-                                                MediaQuery.of(context).size.width > 340 
-                                                    ? AppLocalizations.of(context)!.translate('update_stock') 
-                                                    : AppLocalizations.of(context)!.translate('update'),
-                                                style: const TextStyle(fontSize: 11, fontWeight: FontWeight.w600),
-                                                overflow: TextOverflow.ellipsis,
-                                              ),
+                                      ),
+                                      child: Row(
+                                        mainAxisAlignment: MainAxisAlignment.center,
+                                        children: [
+                                          const Icon(Icons.add_shopping_cart_rounded, size: 14),
+                                          const SizedBox(width: 4),
+                                          Flexible(
+                                            child: Text(
+                                              MediaQuery.of(context).size.width > 340 
+                                                  ? AppLocalizations.of(context)!.translate('update_stock') 
+                                                  : AppLocalizations.of(context)!.translate('update'),
+                                              style: const TextStyle(fontSize: 11, fontWeight: FontWeight.w600),
+                                              overflow: TextOverflow.ellipsis,
                                             ),
-                                          ],
-                                        ),
+                                          ),
+                                        ],
                                       ),
                                     )
                                   : null,
@@ -1286,7 +1447,9 @@ class _MedicationDetailPageState extends State<MedicationDetailPage> {
                           Expanded(
                             child: _buildEditableInfoCard(
                               title: AppLocalizations.of(context)!.translate('refill_at'),
-                              value: _medication.refillThreshold.toString(),
+                              value: (_medication.packageSize != null && _medication.packageSize! > 0 && _medication.refillThreshold >= _medication.packageSize! && _medication.refillThreshold % _medication.packageSize! == 0)
+                                  ? "${_formatValue(_medication.refillThreshold / _medication.packageSize!)} ${AppLocalizations.of(context)!.translate('bottle')}${AppLocalizations.of(context)!.locale.languageCode == 'zh' ? '' : '(s)'} (${_formatValue(_medication.packageSize!)} ${_getLocalizedUnit(_medication.dosageUnit)})"
+                                  : "${_formatValue(_medication.refillThreshold)} ${_getLocalizedUnit(_medication.dosageUnit)}",
                               icon: Icons.refresh_rounded,
                               accentColor: isSuspended ? Colors.grey[600]! : const Color(0xFFEC4899),
                               onTap: _isEditing && !isSuspended
@@ -1826,23 +1989,17 @@ class _MedicationDetailPageState extends State<MedicationDetailPage> {
               ElevatedButton(
                 onPressed: () async {
                   onChanged(selectedCategories); 
-                   try {
-                    if (!_isEditing) {
-                      await _updateMedicationInFirebase();
+                    try {
+                      if (!_isEditing) {
+                        await _updateMedicationInFirebase();
+                      }
+                      final successMsg = AppLocalizations.of(context)!.translate('categories_updated_success');
+                      Navigator.pop(context);
+                      _showSuccessSnackbar(successMsg);
+                    } catch (e) {
+                      _showErrorSnackbar("Error updating categories: $e");
                     }
-                    Navigator.pop(context);
-                    _showSuccessSnackbar(AppLocalizations.of(context)!.translate('categories_updated_success'));
-                   } catch (e) {
-                     Navigator.pop(context);
-                     ScaffoldMessenger.of(context).showSnackBar(
-                       SnackBar(
-                         content: Text("Error updating categories: $e"),
-                         backgroundColor: Colors.red,
-                         duration: const Duration(seconds: 2),
-                       ),
-                     );
-                   }
-                },
+                  },
                 style: ElevatedButton.styleFrom(
                   backgroundColor: const Color(0xFF2E96B2),
                   foregroundColor: Colors.white,
@@ -1895,17 +2052,11 @@ class _MedicationDetailPageState extends State<MedicationDetailPage> {
                   if (!_isEditing) {
                     await _updateMedicationInFirebase();
                   }
+                  final successMsg = "${AppLocalizations.of(context)!.translate('name_updated_msg')} ${nameController.text}";
                   Navigator.pop(context);
-                  _showSuccessSnackbar("${AppLocalizations.of(context)!.translate('name_updated_msg')} ${nameController.text}");
+                  _showSuccessSnackbar(successMsg);
                 } catch (e) {
-                  Navigator.pop(context);
-                  ScaffoldMessenger.of(context).showSnackBar(
-                    SnackBar(
-                      content: Text("${AppLocalizations.of(context)!.translate('error_saving_medication')} $e"),
-                      backgroundColor: Colors.red,
-                      duration: const Duration(seconds: 2),
-                    ),
-                  );
+                  _showErrorSnackbar("${AppLocalizations.of(context)!.translate('error_saving_medication')} $e");
                 }
               }
             },
@@ -2028,6 +2179,9 @@ class _MedicationDetailPageState extends State<MedicationDetailPage> {
                   decoration: InputDecoration(
                     labelText: "${AppLocalizations.of(context)!.translate('dosage_quantity')} *",
                     errorText: dosageQuantityError,
+                    helperText: ' ',
+                    helperStyle: const TextStyle(fontSize: 12),
+                    errorStyle: const TextStyle(fontSize: 12),
                     hintText: currentUnit.toLowerCase().contains('tablet') ||
                         currentUnit.toLowerCase().contains('capsule') ||
                         currentUnit.toLowerCase().contains('pill')
@@ -2126,19 +2280,13 @@ class _MedicationDetailPageState extends State<MedicationDetailPage> {
                     if (!_isEditing) {
                       await _updateMedicationInFirebase();
                     }
-                    Navigator.pop(context);
-                    _showSuccessSnackbar(AppLocalizations.of(context)!.translate('dosage_updated_msg')
+                    final successMsg = AppLocalizations.of(context)!.translate('dosage_updated_msg')
                         .replaceAll('{dosage}', dosageQuantityController.text)
-                        .replaceAll('{unit}', _getLocalizedUnit(currentUnit)));
-                  } catch (e) {
+                        .replaceAll('{unit}', _getLocalizedUnit(currentUnit));
                     Navigator.pop(context);
-                    ScaffoldMessenger.of(context).showSnackBar(
-                      SnackBar(
-                        content: Text("Error updating dosage: $e"),
-                        backgroundColor: Colors.red,
-                        duration: const Duration(seconds: 2),
-                      ),
-                    );
+                    _showSuccessSnackbar(successMsg);
+                  } catch (e) {
+                    _showErrorSnackbar("Error updating dosage: $e");
                   }
                 }
                     : null,
@@ -2225,18 +2373,12 @@ class _MedicationDetailPageState extends State<MedicationDetailPage> {
                     if (!_isEditing) {
                       await _updateMedicationInFirebase();
                     }
+                    final successMsg = AppLocalizations.of(context)!.translate('frequency_updated_msg')
+                        .replaceAll('{frequency}', _getLocalizedDisplayValue(currentFrequency));
                     Navigator.pop(context);
-                    _showSuccessSnackbar(AppLocalizations.of(context)!.translate('frequency_updated_msg')
-                        .replaceAll('{frequency}', _getLocalizedDisplayValue(currentFrequency)));
+                    _showSuccessSnackbar(successMsg);
                   } catch (e) {
-                    Navigator.pop(context);
-                    ScaffoldMessenger.of(context).showSnackBar(
-                      SnackBar(
-                        content: Text("Error updating frequency: $e"),
-                        backgroundColor: Colors.red,
-                        duration: const Duration(seconds: 2),
-                      ),
-                    );
+                    _showErrorSnackbar("Error updating frequency: $e");
                   }
                 },
                 style: ElevatedButton.styleFrom(
@@ -2324,18 +2466,12 @@ class _MedicationDetailPageState extends State<MedicationDetailPage> {
                     if (!_isEditing) {
                       await _updateMedicationInFirebase();
                     }
+                    final successMsg = AppLocalizations.of(context)!.translate('meal_timing_updated_msg')
+                        .replaceAll('{timing}', _getLocalizedDisplayValue(currentMealTiming));
                     Navigator.pop(context);
-                    _showSuccessSnackbar(AppLocalizations.of(context)!.translate('meal_timing_updated_msg')
-                        .replaceAll('{timing}', _getLocalizedDisplayValue(currentMealTiming)));
+                    _showSuccessSnackbar(successMsg);
                   } catch (e) {
-                    Navigator.pop(context);
-                    ScaffoldMessenger.of(context).showSnackBar(
-                      SnackBar(
-                        content: Text("Error updating meal timing: $e"),
-                        backgroundColor: Colors.red,
-                        duration: const Duration(seconds: 2),
-                      ),
-                    );
+                    _showErrorSnackbar("Error updating meal timing: $e");
                   }
                 },
                 style: ElevatedButton.styleFrom(
@@ -2353,14 +2489,54 @@ class _MedicationDetailPageState extends State<MedicationDetailPage> {
 
   void _showRefillEditDialog(BuildContext context) {
     final refillController = TextEditingController(
-      text: _medication.refillThreshold.toString(),
+      text: _medication.refillThreshold % 1 == 0
+          ? _medication.refillThreshold.toInt().toString()
+          : _medication.refillThreshold.toString(),
     );
+
+    // Calculator Controllers
+    final containerSizeCtrl = TextEditingController(
+      text: _medication.packageSize != null && _medication.packageSize! > 0
+          ? (_medication.packageSize! % 1 == 0 ? _medication.packageSize!.toInt().toString() : _medication.packageSize!.toString())
+          : "",
+    );
+    final containerCountCtrl = TextEditingController();
+
+    bool showCalculator = false;
     String? refillError;
+    String? sizeError;
+    String? qtyError;
 
     showDialog(
       context: context,
       builder: (context) => StatefulBuilder(
         builder: (context, setDialogState) {
+          void updateFromCalculator() {
+            final size = double.tryParse(containerSizeCtrl.text);
+            final count = double.tryParse(containerCountCtrl.text);
+            if (size != null && count != null && size > 0) {
+              final total = size * count;
+              refillController.text = total % 1 == 0 ? total.toInt().toString() : total.toString();
+              setDialogState(() {
+                refillError = null;
+                // Check for mismatch with current stored size
+                if (_medication.packageSize != null && _medication.packageSize! > 0 && size != _medication.packageSize) {
+                  sizeError = AppLocalizations.of(context)!.translate('package_size_mismatch')
+                      .replaceAll('{size1}', (size % 1 == 0 ? size.toInt().toString() : size.toString()))
+                      .replaceAll('{size2}', (_medication.packageSize! % 1 == 0 ? _medication.packageSize!.toInt().toString() : _medication.packageSize!.toString()));
+                } else {
+                  sizeError = null;
+                }
+              });
+            } else {
+                setDialogState(() {
+                  if (size != null && size <= 0) {
+                    sizeError = AppLocalizations.of(context)!.translate('must_be_positive');
+                  }
+                });
+            }
+          }
+
           return AlertDialog(
             shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(24)),
             title: Row(
@@ -2377,45 +2553,183 @@ class _MedicationDetailPageState extends State<MedicationDetailPage> {
                   ),
                 ),
                 const SizedBox(width: 12),
-                const SizedBox(width: 12),
-                Text(AppLocalizations.of(context)!.translate('refill_threshold'), style: TextStyle(fontSize: 20, fontWeight: FontWeight.bold)),
+                Expanded(
+                  child: Text(
+                    AppLocalizations.of(context)!.translate('refill_threshold'),
+                    style: const TextStyle(fontSize: 20, fontWeight: FontWeight.bold)
+                  ),
+                ),
               ],
             ),
-            content: Column(
-              mainAxisSize: MainAxisSize.min,
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Text(
-                  AppLocalizations.of(context)!.translate('alert_stock'),
-                  style: TextStyle(color: Colors.grey[600], fontSize: 13),
-                ),
-                const SizedBox(height: 12),
-                TextField(
-                  controller: refillController,
-                  keyboardType: TextInputType.number,
-                  autofocus: true,
-                  decoration: InputDecoration(
-                    hintText: "e.g., 10",
-                    errorText: refillError,
-                    border: OutlineInputBorder(
-                      borderRadius: BorderRadius.circular(12),
-                    ),
-                    focusedBorder: OutlineInputBorder(
-                      borderRadius: BorderRadius.circular(12),
-                      borderSide: const BorderSide(color: Color(0xFF2E96B2), width: 2),
-                    ),
+            content: SingleChildScrollView(
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Row(
+                    mainAxisAlignment: MainAxisAlignment.end,
+                    children: [
+                      Container(
+                        margin: const EdgeInsets.only(bottom: 12),
+                        decoration: BoxDecoration(
+                          color: Colors.grey.shade100,
+                          borderRadius: BorderRadius.circular(8),
+                          border: Border.all(color: Colors.grey.shade300),
+                        ),
+                        child: Row(
+                          children: [
+                            _buildModeToggle(
+                              title: _getLocalizedUnit(_medication.dosageUnit).length < 8
+                                  ? _getLocalizedUnit(_medication.dosageUnit)
+                                  : AppLocalizations.of(context)!.translate('unit'),
+                              isSelected: !showCalculator,
+                              onTap: () => setDialogState(() => showCalculator = false),
+                            ),
+                            _buildModeToggle(
+                              title: _getContainerLabel(),
+                              isSelected: showCalculator,
+                              onTap: () => setDialogState(() => showCalculator = true),
+                            ),
+                          ],
+                        ),
+                      ),
+                    ],
                   ),
-                  onChanged: (value) {
-                    setDialogState(() {
-                      if (!_isValidRefillThreshold(value) && value.isNotEmpty) {
-                        refillError = AppLocalizations.of(context)!.translate('valid_threshold_error');
-                      } else {
-                        refillError = null;
-                      }
-                    });
-                  },
-                ),
-              ],
+
+                  if (!showCalculator) ...[
+                    Text(
+                      AppLocalizations.of(context)!.translate('alert_stock'),
+                      style: TextStyle(color: Colors.grey[600], fontSize: 13),
+                    ),
+                    const SizedBox(height: 12),
+                    TextField(
+                      controller: refillController,
+                      keyboardType: const TextInputType.numberWithOptions(decimal: true),
+                      autofocus: true,
+                      decoration: InputDecoration(
+                        hintText: "e.g., 10",
+                        errorText: refillError,
+                        helperText: ' ',
+                        helperStyle: const TextStyle(fontSize: 12),
+                        errorStyle: const TextStyle(fontSize: 12),
+                        border: OutlineInputBorder(borderRadius: BorderRadius.circular(12)),
+                        focusedBorder: OutlineInputBorder(
+                          borderRadius: BorderRadius.circular(12),
+                          borderSide: const BorderSide(color: Color(0xFF2E96B2), width: 2),
+                        ),
+                      ),
+                      onChanged: (value) {
+                        setDialogState(() {
+                          final val = double.tryParse(value);
+                          if (val == null && value.isNotEmpty) {
+                            refillError = AppLocalizations.of(context)!.translate('enter_valid_number');
+                          } else if (_isIntegerUnit() && value.contains('.')) {
+                            refillError = AppLocalizations.of(context)!.translate('whole_numbers_only');
+                          } else {
+                            refillError = null;
+                          }
+                        });
+                      },
+                    ),
+                  ] else ...[
+                    // CALCULATOR MODE
+                    Container(
+                      padding: const EdgeInsets.all(16),
+                      decoration: BoxDecoration(
+                        color: const Color(0xFF2E96B2).withOpacity(0.05),
+                        borderRadius: BorderRadius.circular(16),
+                        border: Border.all(color: const Color(0xFF2E96B2).withOpacity(0.2)),
+                      ),
+                      child: Column(
+                        children: [
+                          Row(
+                            children: [
+                              Expanded(
+                                child: Text(
+                                  "${AppLocalizations.of(context)!.translate('size_per_pack')} (${_getLocalizedUnit(_medication.dosageUnit)})",
+                                  style: TextStyle(fontSize: 12, color: Colors.grey[700], fontWeight: FontWeight.w500),
+                                ),
+                              ),
+                              const SizedBox(width: 36), // Space for '×'
+                              Expanded(
+                                child: Text(
+                                  AppLocalizations.of(context)!.translate('quantity_label'),
+                                  style: TextStyle(fontSize: 12, color: Colors.grey[700], fontWeight: FontWeight.w500),
+                                ),
+                              ),
+                            ],
+                          ),
+                          const SizedBox(height: 6),
+                          Row(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              Expanded(
+                                child: _buildCompactTextField(
+                                  containerSizeCtrl, "e.g. 30", Icons.fullscreen,
+                                  errorText: sizeError,
+                                  onChanged: (val) {
+                                    setDialogState(() {
+                                      final isInt = _isIntegerUnit();
+                                      if (val.isEmpty) sizeError = AppLocalizations.of(context)!.translate('field_required');
+                                      else if (double.tryParse(val) == null) sizeError = AppLocalizations.of(context)!.translate('enter_valid_number');
+                                      else if (double.parse(val) <= 0) sizeError = AppLocalizations.of(context)!.translate('must_be_positive');
+                                      else if (isInt && val.contains('.')) sizeError = AppLocalizations.of(context)!.translate('whole_numbers_only');
+                                      else sizeError = null;
+                                      updateFromCalculator();
+                                    });
+                                  },
+                                ),
+                              ),
+                              Padding(
+                                padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 12),
+                                child: Text('×', style: TextStyle(fontSize: 20, fontWeight: FontWeight.bold, color: const Color(0xFF2E96B2))),
+                              ),
+                              Expanded(
+                                child: _buildCompactTextField(
+                                  containerCountCtrl, "e.g. 1", Icons.numbers,
+                                  isInteger: true,
+                                  errorText: qtyError,
+                                  onChanged: (val) {
+                                    setDialogState(() {
+                                      if (val.isEmpty) qtyError = AppLocalizations.of(context)!.translate('field_required');
+                                      else if (int.tryParse(val) == null) qtyError = AppLocalizations.of(context)!.translate('whole_numbers_only');
+                                      else qtyError = null;
+                                      if (qtyError == null) updateFromCalculator();
+                                    });
+                                  },
+                                ),
+                              ),
+                            ],
+                          ),
+                          const SizedBox(height: 12),
+                          Container(
+                            width: double.infinity,
+                            padding: const EdgeInsets.symmetric(vertical: 10, horizontal: 12),
+                            decoration: BoxDecoration(
+                              color: Colors.white,
+                              borderRadius: BorderRadius.circular(10),
+                              border: Border.all(color: const Color(0xFF2E96B2).withOpacity(0.3)),
+                            ),
+                            child: Row(
+                              mainAxisAlignment: MainAxisAlignment.center,
+                              children: [
+                                Text(
+                                  "${AppLocalizations.of(context)!.translate('total')}: ",
+                                  style: TextStyle(color: Colors.grey[700], fontWeight: FontWeight.w500),
+                                ),
+                                Text(
+                                  "${refillController.text.isEmpty ? '0' : refillController.text} ${_getLocalizedUnit(_medication.dosageUnit)}",
+                                  style: const TextStyle(color: Color(0xFF2E96B2), fontSize: 16, fontWeight: FontWeight.bold),
+                                ),
+                              ],
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                  ],
+                ],
+              ),
             ),
             actions: [
               TextButton(
@@ -2428,22 +2742,27 @@ class _MedicationDetailPageState extends State<MedicationDetailPage> {
                   foregroundColor: Colors.white,
                   disabledBackgroundColor: Colors.grey[300],
                   padding: const EdgeInsets.symmetric(horizontal: 24, vertical: 12),
-                  shape: RoundedRectangleBorder(
-                    borderRadius: BorderRadius.circular(12),
-                  ),
+                  shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
                 ),
-                onPressed: refillError == null && refillController.text.isNotEmpty
+                onPressed: (refillError == null && refillController.text.isNotEmpty && (showCalculator ? (sizeError == null && qtyError == null && containerCountCtrl.text.isNotEmpty) : true))
                     ? () async {
+                        double newVal = double.parse(refillController.text);
                         setState(() {
-                          _medication.refillThreshold = int.parse(refillController.text);
+                          _medication.refillThreshold = newVal;
+                          if (showCalculator && containerSizeCtrl.text.isNotEmpty) {
+                            _medication.packageSize = double.tryParse(containerSizeCtrl.text);
+                          }
                         });
                         try {
+                          final successMsg = AppLocalizations.of(context)!.translate('refill_threshold_updated_success');
                           Navigator.pop(context);
-                          if (!_isEditing) {
-                            await _updateMedicationInFirebase();
-                          }
-                          _showSuccessSnackbar(AppLocalizations.of(context)!.translate('refill_threshold_updated_success'));
+                          await _updateMedicationInFirebase();
+                          _showSuccessSnackbar(successMsg);
                         } catch (e) {
+                          print("Error saving refill threshold: $e");
+                          // Don't pop twice if already popped, but here we only pop on success. 
+                          // If it fails before pop, we show error in dialog or pop and show error.
+                          // Existing code pops then updates. If update fails, context is already gone.
                           _showErrorSnackbar("Error updating refill threshold: $e");
                         }
                       }
@@ -2861,17 +3180,11 @@ class _MedicationDetailPageState extends State<MedicationDetailPage> {
                 if (!_isEditing) {
                   await _updateMedicationInFirebase();
                 }
+                final successMsg = AppLocalizations.of(context)!.translate('description_updated_success');
                 Navigator.pop(context);
-                _showSuccessSnackbar(AppLocalizations.of(context)!.translate('description_updated_success'));
+                _showSuccessSnackbar(successMsg);
               } catch (e) {
-                Navigator.pop(context);
-                ScaffoldMessenger.of(context).showSnackBar(
-                  SnackBar(
-                    content: Text("Error updating description: $e"),
-                    backgroundColor: Colors.red,
-                    duration: const Duration(seconds: 2),
-                  ),
-                );
+                _showErrorSnackbar("Error updating description: $e");
               }
             },
             style: ElevatedButton.styleFrom(
@@ -2886,116 +3199,53 @@ class _MedicationDetailPageState extends State<MedicationDetailPage> {
   }
 
   void _showSimpleStockEditDialog(BuildContext context) {
-    final stockController = TextEditingController(text: _medication.stock.toString());
-    String? stockError;
-
-    showDialog(
-      context: context,
-      builder: (context) => StatefulBuilder(
-        builder: (context, setDialogState) {
-          return AlertDialog(
-            shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(24)),
-            title: Row(
-              children: [
-                Container(
-                  padding: const EdgeInsets.all(8),
-                  decoration: BoxDecoration(
-                    color: const Color(0xFF2E96B2).withOpacity(0.1),
-                    borderRadius: BorderRadius.circular(12),
-                  ),
-                  child: const Icon(
-                    Icons.inventory_2_outlined,
-                    color: Color(0xFF2E96B2),
-                  ),
-                ),
-                const SizedBox(width: 12),
-                Text(
-                  AppLocalizations.of(context)!.translate('edit_stock_level'),
-                  style: TextStyle(fontSize: 20, fontWeight: FontWeight.bold),
-                ),
-              ],
-            ),
-            content: Column(
-              mainAxisSize: MainAxisSize.min,
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Text(
-                  AppLocalizations.of(context)!.translate('set_total_stock'),
-                  style: TextStyle(color: Colors.grey[600], fontSize: 13),
-                ),
-                const SizedBox(height: 12),
-                TextField(
-                  controller: stockController,
-                  keyboardType: TextInputType.number,
-                  autofocus: true,
-                  decoration: InputDecoration(
-                    hintText: "e.g., 60",
-                    errorText: stockError,
-                    border: OutlineInputBorder(
-                      borderRadius: BorderRadius.circular(12),
-                    ),
-                    focusedBorder: OutlineInputBorder(
-                      borderRadius: BorderRadius.circular(12),
-                      borderSide: const BorderSide(color: Color(0xFF2E96B2), width: 2),
-                    ),
-                  ),
-                  onChanged: (value) {
-                    setDialogState(() {
-                      if (!_isValidStock(value) && value.isNotEmpty) {
-                        stockError = AppLocalizations.of(context)!.translate('enter_valid_number');
-                      } else {
-                        stockError = null;
-                      }
-                    });
-                  },
-                ),
-              ],
-            ),
-            actions: [
-              TextButton(
-                onPressed: () => Navigator.pop(context),
-                child: Text(AppLocalizations.of(context)!.translate('cancel'), style: const TextStyle(color: Colors.grey)),
-              ),
-              ElevatedButton(
-                style: ElevatedButton.styleFrom(
-                  backgroundColor: const Color(0xFF2E96B2),
-                  foregroundColor: Colors.white,
-                  disabledBackgroundColor: Colors.grey[300],
-                  padding: const EdgeInsets.symmetric(horizontal: 24, vertical: 12),
-                  shape: RoundedRectangleBorder(
-                    borderRadius: BorderRadius.circular(12),
-                  ),
-                ),
-                onPressed: stockError == null && stockController.text.isNotEmpty
-                    ? () async {
-                        final newStock = int.parse(stockController.text);
-                        await _updateStock(newStock, action: 'manual_edit', reason: 'Manual Adjustment');
-                        Navigator.pop(context);
-                        _showSuccessSnackbar(AppLocalizations.of(context)!.translate('stock_updated_msg')
-                            .replaceAll('{stock}', newStock.toString()));
-                      }
-                    : null,
-                child: Text(AppLocalizations.of(context)!.translate('save')),
-              ),
-            ],
-          );
-        },
-      ),
+    final stockController = TextEditingController(
+      text: _medication.stock % 1 == 0 
+          ? _medication.stock.toInt().toString() 
+          : _medication.stock.toString(),
     );
-  }
-
-  void _showUpdateStockDialog(BuildContext context) {
-    final stockController = TextEditingController();
-    int previewStock = _medication.stock;
+    
+    // Calculator Controllers
+    final containerSizeCtrl = TextEditingController(
+      text: _medication.packageSize != null && _medication.packageSize! > 0 
+          ? (_medication.packageSize! % 1 == 0 ? _medication.packageSize!.toInt().toString() : _medication.packageSize!.toString())
+          : "",
+    );
+    final containerCountCtrl = TextEditingController();
+    
+    bool showCalculator = false;
     String? stockError;
+    String? sizeError;
+    String? qtyError;
 
     showDialog(
       context: context,
       builder: (context) => StatefulBuilder(
         builder: (context, setDialogState) {
-          void updatePreview() {
-            final inputVal = int.tryParse(stockController.text) ?? 0;
-            previewStock = _medication.stock + inputVal;
+          void updateFromCalculator() {
+            final size = double.tryParse(containerSizeCtrl.text);
+            final count = double.tryParse(containerCountCtrl.text);
+            if (size != null && count != null && size > 0) {
+              final total = size * count;
+              stockController.text = total % 1 == 0 ? total.toInt().toString() : total.toString();
+              setDialogState(() {
+                stockError = null;
+                // Check for mismatch with current stored size
+                if (_medication.packageSize != null && _medication.packageSize! > 0 && size != _medication.packageSize) {
+                  sizeError = AppLocalizations.of(context)!.translate('package_size_mismatch')
+                      .replaceAll('{size1}', (size % 1 == 0 ? size.toInt().toString() : size.toString()))
+                      .replaceAll('{size2}', (_medication.packageSize! % 1 == 0 ? _medication.packageSize!.toInt().toString() : _medication.packageSize!.toString()));
+                } else {
+                  sizeError = null;
+                }
+              });
+            } else {
+              setDialogState(() {
+                if (size != null && size <= 0) {
+                  sizeError = AppLocalizations.of(context)!.translate('must_be_positive');
+                }
+              });
+            }
           }
 
           return AlertDialog(
@@ -3016,8 +3266,8 @@ class _MedicationDetailPageState extends State<MedicationDetailPage> {
                 const SizedBox(width: 12),
                 Expanded(
                   child: Text(
-                    AppLocalizations.of(context)!.translate('quick_refill'),
-                    style: TextStyle(fontSize: 20, fontWeight: FontWeight.bold),
+                    AppLocalizations.of(context)!.translate('edit_stock_level'), 
+                    style: const TextStyle(fontSize: 20, fontWeight: FontWeight.bold)
                   ),
                 ),
               ],
@@ -3027,115 +3277,169 @@ class _MedicationDetailPageState extends State<MedicationDetailPage> {
                 mainAxisSize: MainAxisSize.min,
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
-                Text(
-                  AppLocalizations.of(context)!.translate('quantity_added'),
-                  style: TextStyle(color: Colors.grey[600], fontSize: 13),
-                ),
-                const SizedBox(height: 12),
-                TextField(
-                  controller: stockController,
-                  keyboardType: TextInputType.number,
-                  autofocus: true,
-                  decoration: InputDecoration(
-                    hintText: AppLocalizations.of(context)!.translate('stock_hint_30'),
-                    errorText: stockError,
-                    border: OutlineInputBorder(
-                      borderRadius: BorderRadius.circular(12),
-                      borderSide: BorderSide(color: Colors.grey.shade300),
-                    ),
-                    enabledBorder: OutlineInputBorder(
-                      borderRadius: BorderRadius.circular(12),
-                      borderSide: BorderSide(color: Colors.grey.shade300),
-                    ),
-                    focusedBorder: OutlineInputBorder(
-                      borderRadius: BorderRadius.circular(12),
-                      borderSide: const BorderSide(color: Color(0xFF2E96B2), width: 2),
-                    ),
-                  ),
-                  onChanged: (value) {
-                    setDialogState(() {
-                      if (!_isValidStock(value) && value.isNotEmpty) {
-                        stockError = AppLocalizations.of(context)!.translate('enter_valid_number');
-                      } else {
-                        stockError = null;
-                      }
-                      updatePreview();
-                    });
-                  },
-                ),
-                const SizedBox(height: 24),
-
-                // Real-time Preview Card
-                Container(
-                  width: double.infinity,
-                  padding: const EdgeInsets.all(16),
-                  decoration: BoxDecoration(
-                    color: const Color(0xFFF8FAFB),
-                    borderRadius: BorderRadius.circular(16),
-                    border: Border.all(color: Colors.blue.withOpacity(0.1)),
-                  ),
-                  child: Column(
+                   Row(
+                    mainAxisAlignment: MainAxisAlignment.end,
                     children: [
-                      Row(
-                        mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                        children: [
-                          Text(AppLocalizations.of(context)!.translate('current_stock'), style: TextStyle(color: Colors.grey[600])),
-                          Flexible(
-                            child: Text(
-                              "${_medication.stock}",
-                              style: const TextStyle(fontWeight: FontWeight.bold),
-                              overflow: TextOverflow.ellipsis,
-                            ),
-                          ),
-                        ],
-                      ),
-                      const SizedBox(height: 8),
-                      Row(
-                        mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                        children: [
-                          Text(AppLocalizations.of(context)!.translate('new_total_stock'), style: TextStyle(fontWeight: FontWeight.w600)),
-                          Flexible(
-                            child: Text(
-                              "$previewStock",
-                              style: const TextStyle(
-                                fontSize: 18,
-                                fontWeight: FontWeight.w800,
-                                color: Color(0xFF2E96B2),
-                              ),
-                              overflow: TextOverflow.ellipsis,
-                            ),
-                          ),
-                        ],
-                      ),
-                      if (_medication.refillThreshold > 0) ...[
-                        const Divider(height: 24),
-                        Row(
+                      Container(
+                        margin: const EdgeInsets.only(bottom: 12),
+                        decoration: BoxDecoration(
+                          color: Colors.grey.shade100,
+                          borderRadius: BorderRadius.circular(8),
+                          border: Border.all(color: Colors.grey.shade300),
+                        ),
+                        child: Row(
                           children: [
-                            Icon(
-                              previewStock <= _medication.refillThreshold ? Icons.warning_amber_rounded : Icons.check_circle_outline,
-                              size: 16,
-                              color: previewStock <= _medication.refillThreshold ? Colors.orange : Colors.green,
+                            _buildModeToggle(
+                              title: _getLocalizedUnit(_medication.dosageUnit).length < 8 
+                                  ? _getLocalizedUnit(_medication.dosageUnit) 
+                                  : AppLocalizations.of(context)!.translate('unit'),
+                              isSelected: !showCalculator,
+                              onTap: () => setDialogState(() => showCalculator = false),
                             ),
-                            const SizedBox(width: 8),
-                            Expanded(
-                                child: Text(
-                                  previewStock <= _medication.refillThreshold
-                                      ? "${AppLocalizations.of(context)!.translate('stock_low_warning')} (${_medication.refillThreshold})"
-                                      : AppLocalizations.of(context)!.translate('stock_sufficient_message'),
-                                  style: TextStyle(
-                                    fontSize: 15,
-                                    color: previewStock <= _medication.refillThreshold ? Colors.orange[800] : Colors.green[800],
-                                    fontWeight: FontWeight.w600,
-                                  ),
-                                ),
+                            _buildModeToggle(
+                              title: _getContainerLabel(),
+                              isSelected: showCalculator,
+                              onTap: () => setDialogState(() => showCalculator = true),
                             ),
                           ],
                         ),
-                      ],
+                      ),
                     ],
                   ),
-                ),
-              ],
+
+                  if (!showCalculator) ...[
+                    Text(
+                      AppLocalizations.of(context)!.translate('set_total_stock'),
+                      style: TextStyle(color: Colors.grey[600], fontSize: 13),
+                    ),
+                    const SizedBox(height: 12),
+                    TextField(
+                      controller: stockController,
+                      keyboardType: const TextInputType.numberWithOptions(decimal: true),
+                      autofocus: true,
+                      decoration: InputDecoration(
+                        hintText: "e.g., 60",
+                        errorText: stockError,
+                        helperText: ' ',
+                        helperStyle: const TextStyle(fontSize: 12),
+                        errorStyle: const TextStyle(fontSize: 12),
+                        border: OutlineInputBorder(borderRadius: BorderRadius.circular(12)),
+                        focusedBorder: OutlineInputBorder(
+                          borderRadius: BorderRadius.circular(12),
+                          borderSide: const BorderSide(color: Color(0xFF2E96B2), width: 2),
+                        ),
+                      ),
+                      onChanged: (value) {
+                        setDialogState(() {
+                          final val = double.tryParse(value);
+                          if (val == null && value.isNotEmpty) {
+                            stockError = AppLocalizations.of(context)!.translate('enter_valid_number');
+                          } else if (_isIntegerUnit() && value.contains('.')) {
+                            stockError = AppLocalizations.of(context)!.translate('whole_numbers_only');
+                          } else {
+                            stockError = null;
+                          }
+                        });
+                      },
+                    ),
+                  ] else ...[
+                    // CALCULATOR MODE
+                    Container(
+                      padding: const EdgeInsets.all(16),
+                      decoration: BoxDecoration(
+                        color: const Color(0xFF2E96B2).withOpacity(0.05),
+                        borderRadius: BorderRadius.circular(16),
+                        border: Border.all(color: const Color(0xFF2E96B2).withOpacity(0.2)),
+                      ),
+                      child: Column(
+                        children: [
+                          Row(
+                            children: [
+                              Expanded(
+                                child: Text(
+                                  "${AppLocalizations.of(context)!.translate('size_per_pack')} (${_getLocalizedUnit(_medication.dosageUnit)})",
+                                  style: TextStyle(fontSize: 12, color: Colors.grey[700], fontWeight: FontWeight.w500),
+                                ),
+                              ),
+                              const SizedBox(width: 36), // Space for '×'
+                              Expanded(
+                                child: Text(
+                                  AppLocalizations.of(context)!.translate('quantity_label'),
+                                  style: TextStyle(fontSize: 12, color: Colors.grey[700], fontWeight: FontWeight.w500),
+                                ),
+                              ),
+                            ],
+                          ),
+                          const SizedBox(height: 6),
+                          Row(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              Expanded(
+                                child: _buildCompactTextField(
+                                  containerSizeCtrl, "e.g. 30", Icons.fullscreen,
+                                  errorText: sizeError,
+                                  onChanged: (val) {
+                                    setDialogState(() {
+                                      final isInt = _isIntegerUnit();
+                                      if (val.isEmpty) sizeError = AppLocalizations.of(context)!.translate('field_required');
+                                      else if (double.tryParse(val) == null) sizeError = AppLocalizations.of(context)!.translate('enter_valid_number');
+                                      else if (double.parse(val) <= 0) sizeError = AppLocalizations.of(context)!.translate('must_be_positive');
+                                      else if (isInt && val.contains('.')) sizeError = AppLocalizations.of(context)!.translate('whole_numbers_only');
+                                      else sizeError = null;
+                                      updateFromCalculator();
+                                    });
+                                  },
+                                ),
+                              ),
+                              Padding(
+                                padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 12),
+                                child: Text('×', style: TextStyle(fontSize: 20, fontWeight: FontWeight.bold, color: const Color(0xFF2E96B2))),
+                              ),
+                              Expanded(
+                                child: _buildCompactTextField(
+                                  containerCountCtrl, "e.g. 2", Icons.numbers,
+                                  isInteger: true,
+                                  errorText: qtyError,
+                                  onChanged: (val) {
+                                    setDialogState(() {
+                                      if (val.isEmpty) qtyError = AppLocalizations.of(context)!.translate('field_required');
+                                      else if (int.tryParse(val) == null) qtyError = AppLocalizations.of(context)!.translate('whole_numbers_only');
+                                      else qtyError = null;
+                                      if (qtyError == null) updateFromCalculator();
+                                    });
+                                  },
+                                ),
+                              ),
+                            ],
+                          ),
+                          const SizedBox(height: 12),
+                          Container(
+                            width: double.infinity,
+                            padding: const EdgeInsets.symmetric(vertical: 10, horizontal: 12),
+                            decoration: BoxDecoration(
+                              color: Colors.white,
+                              borderRadius: BorderRadius.circular(10),
+                              border: Border.all(color: const Color(0xFF2E96B2).withOpacity(0.3)),
+                            ),
+                            child: Row(
+                              mainAxisAlignment: MainAxisAlignment.center,
+                              children: [
+                                Text(
+                                  "${AppLocalizations.of(context)!.translate('total')}: ",
+                                  style: TextStyle(color: Colors.grey[700], fontWeight: FontWeight.w500),
+                                ),
+                                Text(
+                                  "${stockController.text.isEmpty ? '0' : stockController.text} ${_getLocalizedUnit(_medication.dosageUnit)}",
+                                  style: const TextStyle(color: Color(0xFF2E96B2), fontSize: 16, fontWeight: FontWeight.bold),
+                                ),
+                              ],
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                  ],
+                ],
               ),
             ),
             actions: [
@@ -3149,19 +3453,22 @@ class _MedicationDetailPageState extends State<MedicationDetailPage> {
                   foregroundColor: Colors.white,
                   disabledBackgroundColor: Colors.grey[300],
                   padding: const EdgeInsets.symmetric(horizontal: 24, vertical: 12),
-                  shape: RoundedRectangleBorder(
-                    borderRadius: BorderRadius.circular(12),
-                  ),
+                  shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
                 ),
-                onPressed: stockError == null && stockController.text.isNotEmpty
+                onPressed: (stockError == null && stockController.text.isNotEmpty && (showCalculator ? (sizeError == null && qtyError == null && containerCountCtrl.text.isNotEmpty) : true))
                     ? () async {
-                        await _updateStock(previewStock, action: 'refill', reason: 'Quick Refill');
+                        final newStock = double.parse(stockController.text);
+                        if (showCalculator && containerSizeCtrl.text.isNotEmpty) {
+                           _medication.packageSize = double.tryParse(containerSizeCtrl.text);
+                        }
+                        final successMsg = AppLocalizations.of(context)!.translate('stock_updated_msg')
+                            .replaceAll('{stock}', newStock % 1 == 0 ? newStock.toInt().toString() : newStock.toString());
                         Navigator.pop(context);
-                        _showSuccessSnackbar(AppLocalizations.of(context)!.translate('stock_updated_msg')
-                            .replaceAll('{stock}', previewStock.toString()));
+                        await _updateStock(newStock, action: 'manual_edit', reason: 'Manual Adjustment', recordHistory: false);
+                        _showSuccessSnackbar(successMsg);
                       }
                     : null,
-                child: Text(AppLocalizations.of(context)!.translate('refill_stock')),
+                child: Text(AppLocalizations.of(context)!.translate('save')),
               ),
             ],
           );
@@ -3169,6 +3476,633 @@ class _MedicationDetailPageState extends State<MedicationDetailPage> {
       ),
     );
   }
+
+  void _showUpdateStockDialog(BuildContext context) {
+    final stockController = TextEditingController();
+    
+    // Calculator Controllers
+    final containerSizeCtrl = TextEditingController(
+      text: _medication.packageSize != null && _medication.packageSize! > 0 
+          ? (_medication.packageSize! % 1 == 0 ? _medication.packageSize!.toInt().toString() : _medication.packageSize!.toString())
+          : "",
+    );
+    final containerCountCtrl = TextEditingController();
+
+// 0: Add/Refill, 1: Reduce
+    int stockUpdateMode = 0;
+    bool showCalculator = false;
+    double previewStock = _medication.stock;
+    String? stockError;
+    String? sizeError;
+    String? qtyError;
+
+    showDialog(
+      context: context,
+      builder: (context) => StatefulBuilder(
+        builder: (context, setDialogState) {
+          void updatePreview() {
+            final double inputVal = double.tryParse(stockController.text) ?? 0.0;
+            
+            if (stockUpdateMode == 0) {
+              previewStock = _medication.stock + inputVal;
+            } else {
+              previewStock = _medication.stock - inputVal;
+              if (previewStock < 0) previewStock = 0.0;
+            }
+          }
+
+          void updateFromCalculator() {
+            final size = double.tryParse(containerSizeCtrl.text);
+            final count = double.tryParse(containerCountCtrl.text);
+            if (size != null && count != null && size > 0) {
+              final total = size * count;
+              stockController.text = total % 1 == 0 ? total.toInt().toString() : total.toString();
+              setDialogState(() {
+                stockError = null;
+                // Check for mismatch with current stored size
+                if (_medication.packageSize != null && _medication.packageSize! > 0 && size != _medication.packageSize) {
+                  sizeError = AppLocalizations.of(context)!.translate('package_size_mismatch')
+                      .replaceAll('{size1}', (size % 1 == 0 ? size.toInt().toString() : size.toString()))
+                      .replaceAll('{size2}', (_medication.packageSize! % 1 == 0 ? _medication.packageSize!.toInt().toString() : _medication.packageSize!.toString()));
+                } else {
+                  sizeError = null;
+                }
+              });
+            } else {
+              setDialogState(() {
+                if (size != null && size <= 0) {
+                  sizeError = AppLocalizations.of(context)!.translate('must_be_positive');
+                } else if (size == null) {
+                  sizeError = AppLocalizations.of(context)!.translate('enter_valid_number');
+                }
+                stockController.text = "";
+              });
+            }
+            updatePreview();
+          }
+
+          IconData titleIcon;
+          Color accentColor;
+          if (stockUpdateMode == 0) {
+            titleIcon = Icons.add_shopping_cart_rounded;
+            accentColor = const Color(0xFF2E96B2);
+          } else {
+            titleIcon = Icons.remove_shopping_cart_rounded;
+            accentColor = Colors.orange[800]!;
+          }
+
+          final double? inputSize = double.tryParse(containerSizeCtrl.text);
+          final double effectivePackageSize = (showCalculator && inputSize != null && inputSize > 0)
+              ? inputSize
+              : (_medication.packageSize ?? 0.0);
+
+          return AlertDialog(
+            shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(24)),
+            title: Row(
+              children: [
+                Container(
+                  padding: const EdgeInsets.all(8),
+                  decoration: BoxDecoration(
+                    color: accentColor.withOpacity(0.1),
+                    borderRadius: BorderRadius.circular(12),
+                  ),
+                  child: Icon(titleIcon, color: accentColor),
+                ),
+                const SizedBox(width: 12),
+                Expanded(
+                  child: Text(
+                    AppLocalizations.of(context)!.translate('update_stock'),
+                    style: const TextStyle(fontSize: 22, fontWeight: FontWeight.bold),
+                  ),
+                ),
+              ],
+            ),
+            content: SingleChildScrollView(
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  // Toggle: Refill vs Reduce
+                  Container(
+                    margin: const EdgeInsets.only(bottom: 20),
+                    padding: const EdgeInsets.all(4),
+                    decoration: BoxDecoration(
+                      color: Colors.grey[100],
+                      borderRadius: BorderRadius.circular(12),
+                      border: Border.all(color: Colors.grey[300]!),
+                    ),
+                    child: Row(
+                      children: [
+                        _buildModeButton(
+                          title: AppLocalizations.of(context)!.translate('add_refill'),
+                          icon: Icons.add,
+                          isSelected: stockUpdateMode == 0,
+                          onTap: () => setDialogState(() { stockUpdateMode = 0; updatePreview(); }),
+                          selectedColor: const Color(0xFF2E96B2),
+                        ),
+                        _buildModeButton(
+                          title: AppLocalizations.of(context)!.translate('reduce_remove'),
+                          icon: Icons.remove,
+                          isSelected: stockUpdateMode == 1,
+                          onTap: () => setDialogState(() { stockUpdateMode = 1; updatePreview(); }),
+                          selectedColor: Colors.orange[800]!,
+                        ),
+                      ],
+                    ),
+                  ),
+
+                  // By Unit / By Pack Toggle
+                  Row(
+                    mainAxisAlignment: MainAxisAlignment.end,
+                    children: [
+                      Container(
+                        margin: const EdgeInsets.only(bottom: 12),
+                        decoration: BoxDecoration(
+                          color: Colors.grey.shade100,
+                          borderRadius: BorderRadius.circular(8),
+                          border: Border.all(color: Colors.grey.shade300),
+                        ),
+                        child: Row(
+                          children: [
+                            _buildModeToggle(
+                              title: _getLocalizedUnit(_medication.dosageUnit).length < 8 
+                                  ? _getLocalizedUnit(_medication.dosageUnit) 
+                                  : AppLocalizations.of(context)!.translate('unit'),
+                              isSelected: !showCalculator,
+                              onTap: () => setDialogState(() => showCalculator = false),
+                            ),
+                            _buildModeToggle(
+                              title: _getContainerLabel(),
+                              isSelected: showCalculator,
+                              onTap: () => setDialogState(() => showCalculator = true),
+                            ),
+                          ],
+                        ),
+                      ),
+                    ],
+                  ),
+
+                  if (!showCalculator) ...[
+                    Text(
+                      stockUpdateMode == 0 
+                        ? AppLocalizations.of(context)!.translate('quantity_added')
+                        : AppLocalizations.of(context)!.translate('quantity_removed'),
+                      style: TextStyle(color: Colors.grey[600], fontSize: 15, fontWeight: FontWeight.w500),
+                    ),
+                    const SizedBox(height: 12),
+                    TextField(
+                      controller: stockController,
+                      keyboardType: const TextInputType.numberWithOptions(decimal: true),
+                      autofocus: true,
+                      decoration: InputDecoration(
+                        hintText: "e.g., 20",
+                        errorText: stockError,
+                        helperText: ' ',
+                        helperStyle: const TextStyle(fontSize: 12),
+                        labelStyle: const TextStyle(fontSize: 16),
+                        hintStyle: const TextStyle(fontSize: 16),
+                        errorStyle: const TextStyle(fontSize: 12),
+                        border: OutlineInputBorder(
+                          borderRadius: BorderRadius.circular(12),
+                          borderSide: BorderSide(color: Colors.grey.shade300),
+                        ),
+                        enabledBorder: OutlineInputBorder(
+                          borderRadius: BorderRadius.circular(12),
+                          borderSide: BorderSide(color: Colors.grey.shade300),
+                        ),
+                        focusedBorder: OutlineInputBorder(
+                          borderRadius: BorderRadius.circular(12),
+                          borderSide: BorderSide(color: accentColor, width: 2),
+                        ),
+                      ),
+                      style: const TextStyle(fontSize: 18, fontWeight: FontWeight.bold),
+                      onChanged: (value) {
+                        setDialogState(() {
+                          final val = double.tryParse(value);
+                          if (val == null && value.isNotEmpty) {
+                            stockError = AppLocalizations.of(context)!.translate('enter_valid_number');
+                          } else if (_isIntegerUnit() && value.contains('.')) {
+                            stockError = AppLocalizations.of(context)!.translate('whole_numbers_only');
+                          } else {
+                            stockError = null;
+                          }
+                          updatePreview();
+                        });
+                      },
+                    ),
+                  ] else ...[
+                    // CALCULATOR MODE
+                    Container(
+                      padding: const EdgeInsets.all(16),
+                      decoration: BoxDecoration(
+                        color: accentColor.withOpacity(0.05),
+                        borderRadius: BorderRadius.circular(16),
+                        border: Border.all(color: accentColor.withOpacity(0.2)),
+                      ),
+                      child: Column(
+                        children: [
+                          Row(
+                            children: [
+                              Expanded(
+                                child: Text(
+                                  "${AppLocalizations.of(context)!.translate('size_per_pack')} (${_getLocalizedUnit(_medication.dosageUnit)})",
+                                  style: TextStyle(fontSize: 14, color: Colors.grey[700], fontWeight: FontWeight.w600),
+                                ),
+                              ),
+                              const SizedBox(width: 40), // Space for '×'
+                              Expanded(
+                                child: Text(
+                                  AppLocalizations.of(context)!.translate('quantity_label'),
+                                  style: TextStyle(fontSize: 14, color: Colors.grey[700], fontWeight: FontWeight.w600),
+                                ),
+                              ),
+                            ],
+                          ),
+                          const SizedBox(height: 6),
+                          Row(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              Expanded(
+                                child: _buildCompactTextField(
+                                  containerSizeCtrl, "e.g. 30", Icons.fullscreen,
+                                  errorText: sizeError,
+                                  onChanged: (val) {
+                                    setDialogState(() {
+                                      final isInt = _isIntegerUnit();
+                                      if (val.isEmpty) sizeError = AppLocalizations.of(context)!.translate('field_required');
+                                      else if (double.tryParse(val) == null) sizeError = AppLocalizations.of(context)!.translate('enter_valid_number');
+                                      else if (double.parse(val) <= 0) sizeError = AppLocalizations.of(context)!.translate('must_be_positive');
+                                      else if (isInt && val.contains('.')) sizeError = AppLocalizations.of(context)!.translate('whole_numbers_only');
+                                      else sizeError = null;
+                                      updateFromCalculator();
+                                    });
+                                  },
+                                ),
+                              ),
+                              Padding(
+                                padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 12),
+                                child: Text('×', style: TextStyle(fontSize: 20, fontWeight: FontWeight.bold, color: accentColor)),
+                              ),
+                              Expanded(
+                                child: _buildCompactTextField(
+                                  containerCountCtrl, "e.g. 1", Icons.numbers,
+                                  isInteger: true,
+                                  errorText: qtyError,
+                                  onChanged: (val) {
+                                    setDialogState(() {
+                                      if (val.isEmpty) qtyError = AppLocalizations.of(context)!.translate('field_required');
+                                      else if (int.tryParse(val) == null) qtyError = AppLocalizations.of(context)!.translate('whole_numbers_only');
+                                      else qtyError = null;
+                                      if (qtyError == null) updateFromCalculator();
+                                    });
+                                  },
+                                ),
+                              ),
+                            ],
+                          ),
+                          const SizedBox(height: 12),
+                          Container(
+                            width: double.infinity,
+                            padding: const EdgeInsets.symmetric(vertical: 10, horizontal: 12),
+                            decoration: BoxDecoration(
+                              color: Colors.white,
+                              borderRadius: BorderRadius.circular(10),
+                              border: Border.all(color: accentColor.withOpacity(0.3)),
+                            ),
+                            child: Row(
+                              mainAxisAlignment: MainAxisAlignment.center,
+                              children: [
+                                Text(
+                                  "${AppLocalizations.of(context)!.translate('total')}: ",
+                                  style: TextStyle(color: Colors.grey[700], fontWeight: FontWeight.w500),
+                                ),
+                                Text(
+                                  "${stockController.text.isEmpty ? '0' : stockController.text} ${_getLocalizedUnit(_medication.dosageUnit)}",
+                                  style: TextStyle(color: accentColor, fontSize: 18, fontWeight: FontWeight.bold),
+                                ),
+                              ],
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                  ],
+
+                  const SizedBox(height: 24),
+
+
+                  // Real-time Preview Card
+                  Container(
+                    width: double.infinity,
+                    padding: const EdgeInsets.all(20),
+                    decoration: BoxDecoration(
+                      color: Colors.white,
+                      borderRadius: BorderRadius.circular(20),
+                      border: Border.all(color: accentColor.withOpacity(0.15)),
+                      boxShadow: [
+                        BoxShadow(
+                          color: accentColor.withOpacity(0.05),
+                          blurRadius: 10,
+                          offset: const Offset(0, 4),
+                        ),
+                      ],
+                    ),
+                    child: Column(
+                      children: [
+                        Row(
+                          children: [
+                            // Current Stock Column
+                            Expanded(
+                              child: Column(
+                                crossAxisAlignment: CrossAxisAlignment.start,
+                                children: [
+                                  Text(
+                                    AppLocalizations.of(context)!.translate('current_stock'),
+                                    style: TextStyle(color: Colors.grey[500], fontSize: 14, fontWeight: FontWeight.w500),
+                                  ),
+                                  const SizedBox(height: 4),
+                                  Text(
+                                    "${_formatValue(_medication.stock)} ${_getLocalizedUnit(_medication.dosageUnit)}",
+                                    style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 18),
+                                  ),
+                                  if (effectivePackageSize > 0)
+                                    Text(
+                                      "≈ ${_formatValue(_medication.stock / effectivePackageSize)} ${AppLocalizations.of(context)!.translate('bottle')}${AppLocalizations.of(context)!.locale.languageCode == 'zh' ? '' : '(s)'}",
+                                      style: TextStyle(color: Colors.grey[600], fontSize: 13),
+                                    ),
+                                ],
+                              ),
+                            ),
+                            
+                            Icon(Icons.arrow_forward_rounded, color: accentColor.withOpacity(0.3), size: 24),
+                            
+                            // New Total Column
+                            Expanded(
+                              child: Column(
+                                crossAxisAlignment: CrossAxisAlignment.end,
+                                children: [
+                                  Text(
+                                    AppLocalizations.of(context)!.translate('new_total_stock'),
+                                    style: TextStyle(color: accentColor.withOpacity(0.8), fontSize: 14, fontWeight: FontWeight.bold),
+                                  ),
+                                  const SizedBox(height: 4),
+                                  Text(
+                                    "${_formatValue(previewStock)} ${_getLocalizedUnit(_medication.dosageUnit)}",
+                                    style: TextStyle(fontWeight: FontWeight.w900, fontSize: 22, color: accentColor),
+                                  ),
+                                  if (effectivePackageSize > 0)
+                                    Text(
+                                      "≈ ${_formatValue(previewStock / effectivePackageSize)} ${AppLocalizations.of(context)!.translate('bottle')}${AppLocalizations.of(context)!.locale.languageCode == 'zh' ? '' : '(s)'}",
+                                      style: TextStyle(color: accentColor.withOpacity(0.7), fontSize: 13),
+                                    ),
+                                ],
+                              ),
+                            ),
+                          ],
+                        ),
+
+                        if (_medication.refillThreshold > 0) ...[
+                          const SizedBox(height: 16),
+                          Container(
+                            padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
+                            decoration: BoxDecoration(
+                              color: (previewStock <= _medication.refillThreshold ? Colors.orange : Colors.green).withOpacity(0.08),
+                              borderRadius: BorderRadius.circular(12),
+                            ),
+                            child: Row(
+                              children: [
+                                Icon(
+                                  previewStock <= _medication.refillThreshold ? Icons.warning_amber_rounded : Icons.check_circle_outline,
+                                  size: 18,
+                                  color: previewStock <= _medication.refillThreshold ? Colors.orange[800] : Colors.green[700],
+                                ),
+                                const SizedBox(width: 10),
+                                Expanded(
+                                  child: Column(
+                                    crossAxisAlignment: CrossAxisAlignment.start,
+                                    children: [
+                                      Text(
+                                        previewStock <= _medication.refillThreshold
+                                            ? AppLocalizations.of(context)!.translate('stock_low_warning')
+                                            : AppLocalizations.of(context)!.translate('stock_sufficient_message'),
+                                        style: TextStyle(
+                                          fontSize: 15,
+                                          color: previewStock <= _medication.refillThreshold ? Colors.orange[900] : Colors.green[800],
+                                          fontWeight: FontWeight.bold,
+                                        ),
+                                      ),
+                                      Text(
+                                        "${AppLocalizations.of(context)!.translate('threshold_label')}: ${_formatValue(_medication.refillThreshold)} ${_getLocalizedUnit(_medication.dosageUnit)}",
+                                        style: TextStyle(
+                                          fontSize: 13,
+                                          color: (previewStock <= _medication.refillThreshold ? Colors.orange[800] : Colors.green[700])!.withOpacity(0.8),
+                                        ),
+                                      ),
+                                    ],
+                                  ),
+                                ),
+                              ],
+                            ),
+                          ),
+                        ],
+                      ],
+                    ),
+                  ),
+                ],
+              ),
+            ),
+            actions: [
+              TextButton(
+                onPressed: () => Navigator.pop(context),
+                child: Text(
+                  AppLocalizations.of(context)!.translate('cancel'), 
+                  style: const TextStyle(color: Colors.grey, fontSize: 16),
+                ),
+              ),
+              ElevatedButton(
+                style: ElevatedButton.styleFrom(
+                  backgroundColor: accentColor,
+                  foregroundColor: Colors.white,
+                  disabledBackgroundColor: Colors.grey[300],
+                  padding: const EdgeInsets.symmetric(horizontal: 24, vertical: 12),
+                  shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
+                ),
+                onPressed: (stockError == null && stockController.text.isNotEmpty && (showCalculator ? (sizeError == null && qtyError == null && containerCountCtrl.text.isNotEmpty) : true))
+                    ? () async {
+                        setState(() {
+                           if (showCalculator && containerSizeCtrl.text.isNotEmpty) {
+                              _medication.packageSize = double.tryParse(containerSizeCtrl.text);
+                           }
+                        });
+                        final successMsg = AppLocalizations.of(context)!.translate('stock_updated_msg')
+                            .replaceAll('{stock}', _formatValue(previewStock));
+                        Navigator.pop(context);
+                        
+                        String action = stockUpdateMode == 0 ? 'refill' : 'manual_edit';
+                        String reason = stockUpdateMode == 0 ? 'Manual Refill' : 'Manual Reduction';
+                        
+                        await _updateStock(
+                          previewStock, 
+                          action: action, 
+                          reason: reason,
+                          recordHistory: true, // Detailed dialog always records history
+                        );
+                        _showSuccessSnackbar(successMsg);
+                      }
+                    : null,
+                child: Text(
+                  AppLocalizations.of(context)!.translate('save'),
+                  style: const TextStyle(fontSize: 16, fontWeight: FontWeight.bold),
+                ),
+              ),
+            ],
+          );
+        },
+      ),
+    );
+  }
+
+  Widget _buildModeButton({
+    required String title,
+    required IconData icon,
+    required bool isSelected,
+    required VoidCallback onTap,
+    required Color selectedColor,
+  }) {
+    return Expanded(
+      child: GestureDetector(
+        onTap: onTap,
+        child: Container(
+          padding: const EdgeInsets.symmetric(vertical: 10),
+          decoration: BoxDecoration(
+            color: isSelected ? Colors.white : Colors.transparent,
+            borderRadius: BorderRadius.circular(11),
+            boxShadow: isSelected
+                ? [BoxShadow(color: Colors.black.withOpacity(0.05), blurRadius: 4)]
+                : null,
+          ),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Icon(icon, size: 20, color: isSelected ? selectedColor : Colors.grey[600]),
+              const SizedBox(height: 2),
+              Text(
+                title,
+                textAlign: TextAlign.center,
+                style: TextStyle(
+                  fontSize: 14,
+                  fontWeight: FontWeight.w600,
+                  color: isSelected ? selectedColor : Colors.grey[600],
+                ),
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+
+  void _showPackageConfigDialog(BuildContext context) {
+    final sizeController = TextEditingController(
+      text: _medication.packageSize != null && _medication.packageSize! > 0
+          ? _medication.packageSize.toString()
+          : '',
+    );
+    String? errorText;
+
+    showDialog(
+      context: context,
+      builder: (context) => StatefulBuilder(
+        builder: (context, setDialogState) {
+          return AlertDialog(
+            shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(20)),
+            title: Text(AppLocalizations.of(context)!.translate('configure_package'), style: const TextStyle(fontWeight: FontWeight.bold)),
+            content: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(
+                  AppLocalizations.of(context)!.translate('package_size_desc')
+                      .replaceAll('{unit}', _getLocalizedUnit(_medication.dosageUnit)),
+                  style: TextStyle(color: Colors.grey[600], fontSize: 13),
+                ),
+                const SizedBox(height: 16),
+                TextField(
+                  controller: sizeController,
+                  keyboardType: const TextInputType.numberWithOptions(decimal: true),
+                  decoration: InputDecoration(
+                    labelText: AppLocalizations.of(context)!.translate('size_per_bottle_pack'),
+                    hintText: "e.g., 100",
+                    suffixText: _getLocalizedUnit(_medication.dosageUnit),
+                    errorText: errorText,
+                    helperText: ' ',
+                    helperStyle: const TextStyle(fontSize: 12),
+                    errorStyle: const TextStyle(fontSize: 12),
+                    border: OutlineInputBorder(borderRadius: BorderRadius.circular(12)),
+                  ),
+                  onChanged: (val) {
+                     setDialogState(() {
+                        if (val.isNotEmpty && double.tryParse(val) == null) {
+                          errorText = AppLocalizations.of(context)!.translate('enter_valid_number');
+                        } else {
+                          errorText = null;
+                        }
+                     });
+                  },
+                ),
+              ],
+            ),
+            actions: [
+              TextButton(
+                onPressed: () => Navigator.pop(context),
+                child: Text(AppLocalizations.of(context)!.translate('cancel'), style: const TextStyle(color: Colors.grey)),
+              ),
+              ElevatedButton(
+                style: ElevatedButton.styleFrom(
+                  backgroundColor: const Color(0xFF2E96B2),
+                  foregroundColor: Colors.white,
+                  shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
+                ),
+                onPressed: () async {
+                  final val = double.tryParse(sizeController.text);
+                  setState(() {
+                      // If empty or 0, clear it (?) or just set to 0. Copylogic:
+                      if (sizeController.text.isEmpty) {
+                         // _medication.packageSize = null; // Can't set null if copyWith accepts double?
+                         // actually copyWith accepts nullable.
+                         _medication = _medication.copyWith(packageSize: 0.0); // Reset or use null logic
+                         // My copyWith implementation: packageSize: packageSize ?? this.packageSize.
+                         // Wait, if I pass null to copyWith, it keeps existing value unless I use a specific object to mean "unset".
+                         // Common Dart copyWith pattern issue.
+                         // I added packageSize to copyWith.
+                         // Let's check my copyWith implementation in medicationModel.dart.
+                         // packageSize: packageSize ?? this.packageSize
+                         // This means I CANNOT unset it using copyWith(packageSize: null).
+                         // I have to modify copyWith or access field directly if it's mutable (it is mutable in this file context `_medication`).
+                         // `_medication` is a local field in `MedicationDetailsPage`.
+                         // But `Medication` fields are final?
+                         // Let's check Medication model lines 5-33. They are NOT final.
+                         _medication.packageSize = null;
+                      } else {
+                         _medication.packageSize = val;
+                      }
+                  });
+                  await _updateMedicationInFirebase();
+                  final successMsg = AppLocalizations.of(context)!.translate('stock_updated_msg');
+                Navigator.pop(context);
+                _showSuccessSnackbar(successMsg);
+              },
+                child: Text(AppLocalizations.of(context)!.translate('save')),
+              ),
+            ],
+          );
+        },
+      ),
+    );
+  }
+
 
   void _showIconSelectionDialog(BuildContext context) {
     showDialog(
@@ -3703,31 +4637,36 @@ class _MedicationDetailPageState extends State<MedicationDetailPage> {
                   ),
                   const SizedBox(height: 6),
 
-                  // Special handling for duration card
-                  if (isDurationCard && value.contains("(") && value.contains(")"))
-                    Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        // Main duration text (before parentheses)
-                        Text(
-                          value.substring(0, value.indexOf("(")).trim(),
-                          style: TextStyle(
-                            fontSize: 20,
-                            fontWeight: FontWeight.w700,
-                            color: isSuspended ? Colors.grey[600]! : const Color(0xFF1A1A1A),
-                            letterSpacing: -0.5,
-                          ),
-                        ),
-                        const SizedBox(height: 4),
-                        Text(
-                          value.substring(value.indexOf("(")),
-                          style: TextStyle(
-                            fontSize: 10,
-                            fontWeight: FontWeight.w500,
-                            color: isSuspended ? Colors.grey[500]! : Colors.grey[700],
-                          ),
-                        ),
-                      ],
+                  // Handle cards with subtitle (text in parentheses) - looking for " (" to avoid splitting "(s)"
+                  if (value.contains(" (") && value.contains(")"))
+                    Builder(
+                      builder: (context) {
+                        final splitIndex = value.lastIndexOf(" (");
+                        return Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            // Main text (before the last metadata parentheses)
+                            Text(
+                              value.substring(0, splitIndex).trim(),
+                              style: TextStyle(
+                                fontSize: 20,
+                                fontWeight: FontWeight.w700,
+                                color: isSuspended ? Colors.grey[600]! : const Color(0xFF1A1A1A),
+                                letterSpacing: -0.5,
+                              ),
+                            ),
+                            // Subtitle text (the metadata parentheses content)
+                            Text(
+                              value.substring(splitIndex).trim(),
+                              style: TextStyle(
+                                fontSize: 12,
+                                fontWeight: FontWeight.w500,
+                                color: isSuspended ? Colors.grey[500]! : Colors.grey[700],
+                              ),
+                            ),
+                          ],
+                        );
+                      }
                     )
                   else
                     Text(
@@ -3989,9 +4928,9 @@ class _MedicationDetailPageState extends State<MedicationDetailPage> {
 
   Widget _buildInventoryTimelineItem(Map<String, dynamic> item, int index, bool isLast, bool isSuspended) {
     final DateTime date = item['date'] as DateTime;
-    final int previousStock = item['previousStock'] as int;
-    final int newStock = item['newStock'] as int;
-    final int change = item['change'] as int;
+    final double previousStock = (item['previousStock'] as num).toDouble();
+    final double newStock = (item['newStock'] as num).toDouble();
+    final double change = (item['change'] as num).toDouble();
     final String reason = item['reason'] as String;
     
     final bool isIncrease = change > 0;
@@ -4091,9 +5030,14 @@ class _MedicationDetailPageState extends State<MedicationDetailPage> {
                                         ? AppLocalizations.of(context)!.translate('stock_refill')
                                         : reason == 'Quick Refill'
                                           ? AppLocalizations.of(context)!.translate('quick_refill')
+
                                           : reason == 'Edit Total Stock'
                                             ? AppLocalizations.of(context)!.translate('edit_total_stock')
-                                            : reason,
+                                            : reason == 'Manual Refill'
+                                              ? AppLocalizations.of(context)!.translate('manual_refill')
+                                              : reason == 'Manual Reduction'
+                                                ? AppLocalizations.of(context)!.translate('manual_reduction')
+                                                : reason,
                                 style: TextStyle(
                                   fontSize: 15,
                                   fontWeight: FontWeight.w600,
@@ -4140,7 +5084,7 @@ class _MedicationDetailPageState extends State<MedicationDetailPage> {
                       ],
                     ),
                   ),
-                  if (!isSuspended && widget.accessLevel == 'manage')
+                  if (widget.accessLevel == 'manage')
                     GestureDetector(
                       onTap: () => _showDeleteInventoryHistoryDialog(index, item),
                       child: Container(
@@ -4164,79 +5108,194 @@ class _MedicationDetailPageState extends State<MedicationDetailPage> {
   void _showDeleteInventoryHistoryDialog(int index, Map<String, dynamic> item) {
     // Determine if this is the most recent entry
     final bool isLatest = index == 0;
-    final int previousValue = item['previousStock'] as int;
+    final double previousValue = (item['previousStock'] as num).toDouble();
 
     showDialog(
       context: context,
       builder: (context) => AlertDialog(
-        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(24)),
-        title: Row(
+        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(28)),
+        title: Column(
           children: [
-            const Icon(Icons.warning_amber_rounded, color: Colors.orange),
-            const SizedBox(width: 12),
-            Expanded(
-              child: Text(
-                AppLocalizations.of(context)!.translate('delete_history_title'),
-                style: const TextStyle(fontWeight: FontWeight.bold),
+            Container(
+              padding: const EdgeInsets.all(16),
+              decoration: BoxDecoration(
+                color: Colors.red[50],
+                shape: BoxShape.circle,
               ),
+              child: Icon(Icons.history_toggle_off, color: Colors.red[400], size: 32),
+            ),
+            const SizedBox(height: 16),
+            Text(
+              AppLocalizations.of(context)!.translate('delete_history_title'),
+              textAlign: TextAlign.center,
+              style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 20),
             ),
           ],
         ),
         content: Column(
           mainAxisSize: MainAxisSize.min,
-          crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-            Text(AppLocalizations.of(context)!.translate('delete_history_confirm')),
-            if (isLatest) ...[
-              const SizedBox(height: 16),
-              Container(
-                padding: const EdgeInsets.all(12),
-                decoration: BoxDecoration(
-                  color: Colors.blue.withOpacity(0.05),
-                  borderRadius: BorderRadius.circular(12),
-                  border: Border.all(color: Colors.blue.withOpacity(0.1)),
-                ),
-                child: Row(
-                  children: [
-                    const Icon(Icons.info_outline, size: 18, color: Color(0xFF2E96B2)),
-                    const SizedBox(width: 10),
-                    Expanded(
-                      child: Text(
-                        "${AppLocalizations.of(context)!.translate('latest_update_revert_warning')} $previousValue?",
-                        style: const TextStyle(fontSize: 13, color: Color(0xFF1E7A8F)),
-                      ),
+            Text(
+              AppLocalizations.of(context)!.translate('delete_history_confirm'),
+              textAlign: TextAlign.center,
+              style: TextStyle(color: Colors.grey[600], fontSize: 15),
+            ),
+            const SizedBox(height: 20),
+            
+            // Details of the entry being deleted
+            Container(
+              padding: const EdgeInsets.all(12),
+              decoration: BoxDecoration(
+                color: Colors.grey[50],
+                borderRadius: BorderRadius.circular(16),
+                border: Border.all(color: Colors.grey[200]!),
+              ),
+              child: Row(
+                children: [
+                   Container(
+                    padding: const EdgeInsets.all(8),
+                    decoration: BoxDecoration(
+                      color: (item['change'] > 0 ? const Color(0xFF2E96B2) : Colors.orange).withOpacity(0.1),
+                      borderRadius: BorderRadius.circular(8),
                     ),
-                  ],
-                ),
+                    child: Icon(
+                      item['change'] > 0 ? Icons.add_circle_outline : Icons.remove_circle_outline,
+                      color: item['change'] > 0 ? const Color(0xFF2E96B2) : Colors.orange,
+                    ),
+                  ),
+                  const SizedBox(width: 12),
+                  Expanded(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Text(
+                          item['reason'] == 'Manual Adjustment' ? 'Adjustment' : item['reason'],
+                          style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 14),
+                        ),
+                        Text(
+                          "${(item['date'] as DateTime).day}/${(item['date'] as DateTime).month}",
+                          style: TextStyle(color: Colors.grey[500], fontSize: 12),
+                        ),
+                      ],
+                    ),
+                  ),
+                  Text(
+                    item['change'] > 0 ? "+${item['change']}" : "${item['change']}",
+                    style: TextStyle(
+                      fontWeight: FontWeight.w900,
+                      color: item['change'] > 0 ? Colors.green[700] : Colors.orange[700],
+                    ),
+                  ),
+                ],
+              ),
+            ),
+
+            if (isLatest) ...[
+              const SizedBox(height: 24),
+              const Divider(),
+              const SizedBox(height: 16),
+              Text(
+                AppLocalizations.of(context)!.translate('stock_impact'),
+                style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 14, color: Colors.black54),
+              ),
+              const SizedBox(height: 12),
+              Row(
+                mainAxisAlignment: MainAxisAlignment.spaceEvenly,
+                children: [
+                  Column(
+                    children: [
+                      Text("Current", style: TextStyle(fontSize: 11, color: Colors.grey[500])),
+                      Text(
+                        "${_medication.stock % 1 == 0 ? _medication.stock.toInt() : _medication.stock}",
+                        style: const TextStyle(fontSize: 18, fontWeight: FontWeight.bold),
+                      ),
+                    ],
+                  ),
+                  const Icon(Icons.arrow_forward, color: Colors.grey, size: 16),
+                  Column(
+                    children: [
+                      const Text("If Reverted", style: TextStyle(fontSize: 11, color: Color(0xFF2E96B2), fontWeight: FontWeight.bold)),
+                      Text(
+                        "${previousValue % 1 == 0 ? previousValue.toInt() : previousValue}",
+                        style: const TextStyle(fontSize: 18, fontWeight: FontWeight.bold, color: Color(0xFF2E96B2)),
+                      ),
+                    ],
+                  ),
+                ],
               ),
             ],
           ],
         ),
+        actionsPadding: const EdgeInsets.fromLTRB(16, 0, 16, 20),
         actions: [
-          TextButton(
-            onPressed: () => Navigator.pop(context),
-            child: Text(AppLocalizations.of(context)!.translate('cancel'), style: const TextStyle(color: Colors.grey)),
-          ),
-          TextButton(
-            onPressed: () async {
-              Navigator.pop(context);
-              await _deleteInventoryHistoryItem(index, revertStock: false);
-            },
-            child: Text(AppLocalizations.of(context)!.translate('delete_only'), style: const TextStyle(color: Colors.red)),
-          ),
-          if (isLatest)
-            ElevatedButton(
-              onPressed: () async {
-                Navigator.pop(context);
-                await _deleteInventoryHistoryItem(index, revertStock: true);
-              },
-              style: ElevatedButton.styleFrom(
-                backgroundColor: const Color(0xFF2E96B2),
-                foregroundColor: Colors.white,
-                shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
+          Row(
+            children: [
+              Expanded(
+                child: OutlinedButton(
+                  onPressed: () => Navigator.pop(context),
+                  style: OutlinedButton.styleFrom(
+                    padding: const EdgeInsets.symmetric(vertical: 12),
+                    shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
+                  ),
+                  child: Text(AppLocalizations.of(context)!.translate('cancel')),
+                ),
               ),
-              child: Text(AppLocalizations.of(context)!.translate('delete_and_revert')),
+              const SizedBox(width: 8),
+              if (isLatest)
+                Expanded(
+                  child: ElevatedButton(
+                    onPressed: () async {
+                      Navigator.pop(context);
+                      await _deleteInventoryHistoryItem(index, revertStock: true);
+                    },
+                    style: ElevatedButton.styleFrom(
+                      backgroundColor: const Color(0xFF2E96B2),
+                      foregroundColor: Colors.white,
+                      padding: const EdgeInsets.symmetric(vertical: 12),
+                      elevation: 0,
+                      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
+                    ),
+                    child: Text(
+                      AppLocalizations.of(context)!.translate('revert_and_delete'),
+                      style: const TextStyle(fontSize: 13, fontWeight: FontWeight.bold),
+                    ),
+                  ),
+                )
+              else
+                Expanded(
+                  child: ElevatedButton(
+                    onPressed: () async {
+                      Navigator.pop(context);
+                      await _deleteInventoryHistoryItem(index, revertStock: false);
+                    },
+                    style: ElevatedButton.styleFrom(
+                      backgroundColor: Colors.red[400],
+                      foregroundColor: Colors.white,
+                      padding: const EdgeInsets.symmetric(vertical: 12),
+                      elevation: 0,
+                      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
+                    ),
+                    child: Text(AppLocalizations.of(context)!.translate('delete_only')),
+                  ),
+                ),
+            ],
+          ),
+          if (isLatest) ...[
+            const SizedBox(height: 8),
+            SizedBox(
+              width: double.infinity,
+              child: TextButton(
+                onPressed: () async {
+                  Navigator.pop(context);
+                  await _deleteInventoryHistoryItem(index, revertStock: false);
+                },
+                child: Text(
+                  AppLocalizations.of(context)!.translate('delete_only'),
+                  style: TextStyle(color: Colors.red[400], fontSize: 13),
+                ),
+              ),
             ),
+          ],
         ],
       ),
     );
@@ -4244,7 +5303,7 @@ class _MedicationDetailPageState extends State<MedicationDetailPage> {
 
   Future<void> _deleteInventoryHistoryItem(int index, {bool revertStock = false}) async {
     final item = _medication.inventoryHistory[index];
-    final int previousStock = item['previousStock'] as int;
+    final double previousStock = (item['previousStock'] as num).toDouble();
 
     setState(() {
       if (revertStock) {
@@ -4261,7 +5320,7 @@ class _MedicationDetailPageState extends State<MedicationDetailPage> {
         await _updateMedicationInFirebase();
       }
       _showSuccessSnackbar(revertStock 
-          ? AppLocalizations.of(context)!.translate('entry_deleted_reverted').replaceAll('{stock}', previousStock.toString())
+          ? AppLocalizations.of(context)!.translate('entry_deleted_reverted').replaceAll('{stock}', previousStock % 1 == 0 ? previousStock.toInt().toString() : previousStock.toString())
           : AppLocalizations.of(context)!.translate('history_entry_deleted'));
     } catch (e) {
       _showErrorSnackbar("Failed to update: $e");
