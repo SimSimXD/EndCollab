@@ -70,7 +70,6 @@ class _ReminderModulePageState extends State<ReminderModulePage> {
     try {
       final logs = await _reminderRepository.getAdherenceLogs(
         startDate: DateTime.now().subtract(const Duration(days: 30)),
-        userId: widget.targetUserId,
       );
       setState(() {
         _history = logs;
