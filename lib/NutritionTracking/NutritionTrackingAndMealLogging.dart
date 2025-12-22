@@ -10,7 +10,8 @@ import '../NutritionTracking/NutritionAnalytics.dart';
 
 // Export this class to be used by HomePage
 class NutritionMealPage extends StatefulWidget {
-  const NutritionMealPage({super.key});
+  final String? userName;
+  const NutritionMealPage({super.key, this.userName,});
 
   @override
   State<NutritionMealPage> createState() => _NutritionMealPageState();
@@ -33,10 +34,19 @@ class _NutritionMealPageState extends State<NutritionMealPage> {
     super.initState();
     _loadMealLogsFromFirebase();
     _loadCustomFoodsFromFirebase();
-    _fetchUserName();
+
+    // Use the passed userName from HomePage
+    if (widget.userName != null && widget.userName!.isNotEmpty) {
+      setState(() {
+        userName = widget.userName!;
+      });
+    } else {
+      // Fallback: fetch from Firebase if not passed
+      _fetchUserName();
+    }
   }
 
-  // Fetch user name from Firebase
+  // Fetch user name from Firebase (fallback only)
   Future<void> _fetchUserName() async {
     final user = FirebaseAuth.instance.currentUser;
     if (user == null) return;
@@ -48,7 +58,10 @@ class _NutritionMealPageState extends State<NutritionMealPage> {
 
     if (mounted) {
       setState(() {
-        userName = doc.data()?["userName"] ?? "User";
+        // Check both "userName" and "UserName" field names like in HomePage
+        userName = doc.data()?["userName"] ??
+            doc.data()?["UserName"] ??
+            "User";
       });
     }
   }
@@ -1879,7 +1892,8 @@ class _DailySummaryPageState extends State<DailySummaryPage> {
     );
   }
 
-  // SIMPLE ANALYTICS CARD - Designed for elderly users
+  // SIMPLE ANALYTICS CARD - Designed for elderly users (NOW UPDATED TO MATCH NUTRITION ANALYTICS)
+  // SIMPLE ANALYTICS CARD - Designed for elderly users (NOW UPDATED TO MATCH NUTRITION ANALYTICS)
   Widget _buildSimpleAnalyticsCard({
     required double totalCalories,
     required double totalProtein,
@@ -1915,42 +1929,39 @@ class _DailySummaryPageState extends State<DailySummaryPage> {
     final carbsGoalPercentage = (displayCarbs / dailyCarbsGoal) * 100;
     final fatGoalPercentage = (displayFat / dailyFatGoal) * 100;
 
-    // Get age-specific suggestion based on calories
-    String getCalorieSuggestion() {
-      if (_userAge != null && _userAge! >= 65) {
-        // Elderly-specific suggestions
-        if (calorieGoalPercentage < 50) return "You need more calories for healthy aging";
-        if (calorieGoalPercentage > 150) return "Consider balanced nutrition for healthy aging";
-        if (calorieGoalPercentage >= 80 && calorieGoalPercentage <= 120) return "Perfect for healthy aging!";
-        return "Good calorie balance for your age";
-      } else if (_userAge != null && _userAge! < 18) {
-        // Child/teen-specific suggestions
-        if (calorieGoalPercentage < 50) return "Growing bodies need more calories";
-        if (calorieGoalPercentage > 150) return "Monitor energy intake for healthy growth";
-        if (calorieGoalPercentage >= 80 && calorieGoalPercentage <= 120) return "Great for growth and development!";
-        return "Good calorie balance for growth";
-      } else {
-        // Adult suggestions
-        if (calorieGoalPercentage < 50) return "You need more calories today";
-        if (calorieGoalPercentage > 150) return "You've had plenty of calories";
-        if (calorieGoalPercentage >= 80 && calorieGoalPercentage <= 120) return "Good calorie balance!";
-        return "Your calories are on track";
-      }
+    // Get age group for personalized messages
+    final ageGroup = _getAgeGroupDescription(_userAge);
+
+    // Get calorie status (matching NutritionAnalyticsPage logic)
+    Color calorieStatusColor;
+    String calorieStatusText = "";
+
+    if (calorieGoalPercentage < 50) {
+      calorieStatusColor = Colors.red;
+      calorieStatusText = "Very Low Calories";
+    } else if (calorieGoalPercentage > 150) {
+      calorieStatusColor = Colors.red;
+      calorieStatusText = "Very High Calories";
+    } else if (calorieGoalPercentage > 120) {
+      calorieStatusColor = Colors.orange;
+      calorieStatusText = "Slightly High Calories";
+    } else if (calorieGoalPercentage < 80) {
+      calorieStatusColor = Colors.green;
+      calorieStatusText = "Slightly Low Calories";
+    } else {
+      calorieStatusColor = Colors.green;
+      calorieStatusText = "Good Calorie Balance";
     }
 
-    // Get age-specific protein suggestion
-    String getProteinSuggestion() {
-      if (_userAge != null && _userAge! >= 65) {
-        // Elderly need more protein
-        if (proteinPercentage < 20) return "Add protein to maintain muscle mass";
-        if (proteinPercentage > 35) return "Good protein for healthy aging";
-        return "Adequate protein for your age";
-      } else {
-        if (proteinPercentage < 15) return "Add more protein foods";
-        if (proteinPercentage > 30) return "Good protein intake";
-        return "Protein intake is good";
-      }
-    }
+    // Get age-specific calorie advice (matching NutritionAnalyticsPage)
+    final (title, message, recommendations) = _getAgeSpecificCalorieAdvice(
+      calorieGoalPercentage,
+      displayCalories,
+      ageGroup,
+      _userAge,
+      useAverage,
+      [], // Empty risks since we're removing the alert section
+    );
 
     return Container(
       padding: const EdgeInsets.all(16), // Reduced padding
@@ -2011,7 +2022,7 @@ class _DailySummaryPageState extends State<DailySummaryPage> {
           ),
           const SizedBox(height: 12),
 
-          // Calorie Summary
+          // Calorie Summary (WITHOUT the alert section above it)
           Container(
             padding: const EdgeInsets.all(12),
             decoration: BoxDecoration(
@@ -2050,11 +2061,20 @@ class _DailySummaryPageState extends State<DailySummaryPage> {
                 ),
                 const SizedBox(height: 8),
                 Text(
-                  getCalorieSuggestion(),
+                  title,
                   style: TextStyle(
-                    fontSize: 14, // Smaller font
+                    fontSize: 14,
                     color: Colors.white,
                     fontWeight: FontWeight.w600,
+                  ),
+                  textAlign: TextAlign.center,
+                ),
+                const SizedBox(height: 4),
+                Text(
+                  message,
+                  style: TextStyle(
+                    fontSize: 12,
+                    color: Colors.white.withOpacity(0.9),
                   ),
                   textAlign: TextAlign.center,
                 ),
@@ -2063,11 +2083,48 @@ class _DailySummaryPageState extends State<DailySummaryPage> {
           ),
           const SizedBox(height: 12),
 
-          // Macronutrient Summary - SIMPLE VISUAL
+          // Simple Suggestions
+          if (recommendations.isNotEmpty)
+            Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(
+                  "Recommendations:",
+                  style: TextStyle(
+                    fontSize: 14,
+                    fontWeight: FontWeight.w600,
+                    color: Colors.grey[700],
+                  ),
+                ),
+                const SizedBox(height: 8),
+                ...recommendations.take(3).map((recommendation) => Padding(
+                  padding: const EdgeInsets.only(bottom: 6),
+                  child: Row(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Icon(Icons.check_circle_rounded, color: Color(0xFF2E96B2), size: 16),
+                      const SizedBox(width: 6),
+                      Expanded(
+                        child: Text(
+                          recommendation,
+                          style: TextStyle(
+                            fontSize: 13,
+                            color: Colors.grey[700],
+                          ),
+                        ),
+                      ),
+                    ],
+                  ),
+                )),
+                const SizedBox(height: 12),
+              ],
+            ),
+
+          // Macronutrient Summary
           Text(
             useAverage ? "Your Daily Average Food Balance:" : "Your Food Balance Today:",
             style: TextStyle(
-              fontSize: 14, // Smaller font
+              fontSize: 14,
               fontWeight: FontWeight.w600,
               color: Colors.grey[700],
             ),
@@ -2083,7 +2140,7 @@ class _DailySummaryPageState extends State<DailySummaryPage> {
                 goal: dailyProteinGoal,
                 percentage: proteinGoalPercentage,
                 color: Colors.blue,
-                suggestion: getProteinSuggestion(),
+                suggestion: _getProteinSuggestion(proteinPercentage),
                 useAverage: useAverage,
               ),
               const SizedBox(height: 8),
@@ -2111,7 +2168,7 @@ class _DailySummaryPageState extends State<DailySummaryPage> {
 
           const SizedBox(height: 12),
 
-          // Simple Suggestion
+          // Simple Tip
           Container(
             padding: const EdgeInsets.all(12),
             decoration: BoxDecoration(
@@ -2124,7 +2181,7 @@ class _DailySummaryPageState extends State<DailySummaryPage> {
                 Icon(
                   Icons.lightbulb_rounded,
                   color: Color(0xFF2E96B2),
-                  size: 20, // Smaller icon
+                  size: 20,
                 ),
                 const SizedBox(width: 10),
                 Expanded(
@@ -2158,6 +2215,138 @@ class _DailySummaryPageState extends State<DailySummaryPage> {
         ],
       ),
     );
+  }
+
+  // Helper method to get age-specific calorie advice (matching NutritionAnalyticsPage)
+  (String, String, List<String>) _getAgeSpecificCalorieAdvice(
+      double caloriePercentage,
+      double displayCalories,
+      String ageGroup,
+      int? age,
+      bool isAverage,
+      List<String> risks,
+      ) {
+    String title = "";
+    String message = "";
+    List<String> recommendations = [];
+
+    final calorieText = isAverage
+        ? "daily average of ${displayCalories.toInt()} kcal"
+        : "${displayCalories.toInt()} kcal";
+    final percentageText = "(${caloriePercentage.toInt()}% of recommended)";
+
+    if (age == null || age < 18) {
+      // For children and teenagers
+      if (caloriePercentage < 50) {
+        title = "Growing Bodies Need Energy";
+        message = "As a $ageGroup, your $calorieText is $percentageText. Adequate calories are crucial for growth and development.";
+        recommendations = [
+          "Include energy-dense snacks like nut butter on whole grain toast",
+          "Add healthy fats like avocado to meals",
+          "Drink milk or fortified plant-based alternatives",
+          "Include protein-rich foods for muscle development"
+        ];
+      } else if (caloriePercentage > 150) {
+        title = "Monitor Energy Intake";
+        message = "Your $calorieText is $percentageText. While active growth requires energy, balance is important.";
+        recommendations = [
+          "Focus on nutrient-dense rather than empty-calorie foods",
+          "Include plenty of fruits and vegetables",
+          "Stay active with age-appropriate exercise",
+          "Limit sugary drinks and snacks"
+        ];
+      } else if (caloriePercentage >= 80 && caloriePercentage <= 120) {
+        title = "Excellent Nutrition for Growth";
+        message = "Perfect! Your $calorieText supports healthy growth and development for a $ageGroup.";
+        recommendations = [
+          "Maintain this balanced approach",
+          "Continue with regular physical activity",
+          "Include calcium-rich foods for bone health",
+          "Eat a variety of colorful fruits and vegetables"
+        ];
+      }
+    } else if (age >= 65) {
+      // For elderly users
+      if (caloriePercentage < 50) {
+        title = "Important: Maintain Adequate Nutrition";
+        message = "Your $calorieText is $percentageText. As an older adult, maintaining nutrition is crucial for health and vitality.";
+        recommendations = [
+          "Add nutrient-dense but easy-to-digest foods like eggs and yogurt",
+          "Consider smaller, more frequent meals",
+          "Include protein at every meal to maintain muscle mass",
+          "Stay hydrated - drink water throughout the day"
+        ];
+      } else if (caloriePercentage > 150) {
+        title = "High Calorie Intake";
+        message = "Your $calorieText is $percentageText. Balance your meals for better health.";
+        recommendations = [
+          "Focus on nutrient density over quantity",
+          "Include fiber-rich foods for digestive health and fullness",
+          "Choose lean proteins and healthy fats",
+          "Stay active with gentle, regular exercise",
+          "Consider smaller portion sizes"
+        ];
+      } else if (caloriePercentage >= 80 && caloriePercentage <= 120) {
+        title = "Perfect for Healthy Aging";
+        message = "Excellent! Your $calorieText is ideal for maintaining health as an older adult.";
+        recommendations = [
+          "Continue with this balanced approach",
+          "Include antioxidant-rich foods like berries",
+          "Prioritize calcium and vitamin D for bone health",
+          "Stay socially active during meals"
+        ];
+      }
+    } else {
+      // For adults (18-64)
+      if (caloriePercentage < 50) {
+        title = "Low Calorie Intake";
+        message = "Your $calorieText is $percentageText. Consider increasing your intake with nutrient-rich foods.";
+        recommendations = [
+          "Add healthy snacks between meals",
+          "Include more protein and healthy fats",
+          "Choose whole, unprocessed foods",
+          "Stay consistent with meal timing"
+        ];
+      } else if (caloriePercentage > 150) {
+        title = "High Calorie Intake";
+        message = "Your $calorieText is $percentageText. Balance is key for maintaining a healthy weight.";
+        recommendations = [
+          "Choose nutrient-dense foods over empty calories",
+          "Increase physical activity",
+          "Monitor portion sizes",
+          "Stay hydrated with water"
+        ];
+      } else if (caloriePercentage > 120) {
+        title = "Slightly High Calorie Intake";
+        message = "Your $calorieText is $percentageText. Consider lighter options for your next meal.";
+        recommendations = [
+          "Balance with healthy carbs like whole grains",
+          "Include more fruits and vegetables",
+          "Ensure adequate fiber intake",
+          "Stay well-hydrated"
+        ];
+      } else if (caloriePercentage < 80) {
+        title = "Slightly Low Calorie Intake";
+        message = "You have room for a healthy snack or meal to meet your daily nutrition goals.";
+        recommendations = [
+          "Add a nutritious snack like nuts or yogurt",
+          "Include more healthy fats",
+          "Don't skip meals",
+          "Listen to your hunger cues"
+        ];
+      } else if (caloriePercentage >= 80 && caloriePercentage <= 120) {
+        title = "Excellent Calorie Balance";
+        message = "Great job! Your $calorieText is well-balanced for your daily needs.";
+        recommendations = [
+          "Maintain this balanced approach",
+          "Continue with regular physical activity",
+          "Include a variety of colorful fruits and vegetables",
+          "Stay consistent with your healthy habits"
+        ];
+      }
+    }
+
+    return (title, message, recommendations);
   }
 
   // calculate number of days in the selected filter
@@ -2220,11 +2409,13 @@ class _DailySummaryPageState extends State<DailySummaryPage> {
     return fatPercentage < 20 ? "Add healthy fats" : "Good fat balance";
   }
 
+  // Updated to match NutritionAnalyticsPage logic
   Color _getCalorieColor(double percentage) {
-    if (percentage < 50) return Colors.orange;
+    if (percentage < 50) return Colors.red;
     if (percentage > 150) return Colors.red;
-    if (percentage >= 80 && percentage <= 120) return Colors.green;
-    return Color(0xFF2E96B2);
+    if (percentage > 120) return Colors.orange;
+    if (percentage < 80) return Colors.green;
+    return Colors.green;
   }
 
   Widget _buildSimpleMacroBar({
@@ -2288,6 +2479,24 @@ class _DailySummaryPageState extends State<DailySummaryPage> {
         ),
       ],
     );
+  }
+
+  // Helper methods for macronutrient suggestions (updated to match NutritionAnalyticsPage)
+  String _getProteinSuggestion(double proteinPercentage) {
+    double minProteinPct = 15.0;
+    double maxProteinPct = 25.0;
+
+    if (_userAge != null && _userAge! >= 65) {
+      minProteinPct = 20.0;
+      maxProteinPct = 30.0;
+    }
+
+    if (proteinPercentage < minProteinPct) {
+      return "Add more protein for ${_userAge != null && _userAge! >= 65 ? 'muscle maintenance' : 'health'}";
+    } else if (proteinPercentage > maxProteinPct) {
+      return "Consider balancing with other macros";
+    }
+    return "Good protein balance";
   }
 
   String _getSimpleTip(double proteinPct, double carbsPct, double fatPct) {

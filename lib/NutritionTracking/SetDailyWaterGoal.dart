@@ -63,205 +63,230 @@ class _SetDailyWaterGoalState extends State<SetDailyWaterGoal> {
           ),
         ),
       ),
-      body: Padding(
-        padding: const EdgeInsets.all(20.0),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            // Current Goal Display
-            Container(
-              width: double.infinity,
-              padding: EdgeInsets.all(20),
-              decoration: BoxDecoration(
-                color: Colors.white,
-                borderRadius: BorderRadius.circular(20),
-                boxShadow: [
-                  BoxShadow(
-                    color: Colors.black.withOpacity(0.05),
-                    blurRadius: 15,
-                    offset: Offset(0, 4),
-                  ),
-                ],
-              ),
-              child: Column(
-                children: [
-                  Text(
-                    "Current Goal",
-                    style: TextStyle(
-                      fontSize: 16,
-                      color: Colors.grey[600],
-                      fontWeight: FontWeight.w500,
-                    ),
-                  ),
-                  SizedBox(height: 8),
-                  Text(
-                    "${widget.currentGoal ~/ glassSize} glasses • ${widget.currentGoal} ml",
-                    style: TextStyle(
-                      fontSize: 23,
-                      fontWeight: FontWeight.bold,
-                      color: Color(0xFF2E96B2),
-                    ),
-                  ),
-                ],
-              ),
-            ),
-
-            SizedBox(height: 30),
-
-            // Predefined Options
-            Text(
-              "Choose Goal",
-              style: TextStyle(
-                fontSize: 18,
-                fontWeight: FontWeight.bold,
-                color: Colors.grey[800],
-              ),
-            ),
-            SizedBox(height: 16),
-
-            // Predefined goal buttons
-            Row(
-              children: [
-                _buildGoalOption(6, "6 Glasses", "1500 ml"),
-                SizedBox(width: 13),
-                _buildGoalOption(8, "8 Glasses", "2000 ml"),
-                SizedBox(width: 13),
-                _buildGoalOption(10, "10 Glasses", "2500 ml"),
-              ],
-            ),
-
-            SizedBox(height: 20),
-
-            // Custom Option
-            GestureDetector(
-              onTap: () {
-                setState(() {
-                  isCustom = true;
-                });
-              },
-              child: Container(
-                padding: EdgeInsets.all(16),
+      body: SafeArea(
+        child: SingleChildScrollView(
+          padding: const EdgeInsets.all(20.0),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              // Current Goal Display
+              Container(
+                width: double.infinity,
+                padding: EdgeInsets.all(20),
                 decoration: BoxDecoration(
-                  color: isCustom ? Color(0xFF2E96B2).withOpacity(0.1) : Colors.white,
-                  borderRadius: BorderRadius.circular(16),
-                  border: Border.all(
-                    color: isCustom ? Color(0xFF2E96B2) : Colors.grey.shade300,
-                    width: isCustom ? 2 : 1,
-                  ),
-                ),
-                child: Row(
-                  children: [
-                    Container(
-                      width: 24,
-                      height: 24,
-                      decoration: BoxDecoration(
-                        shape: BoxShape.circle,
-                        border: Border.all(
-                          color: isCustom ? Color(0xFF2E96B2) : Colors.grey.shade400,
-                          width: 2,
-                        ),
-                        color: isCustom ? Color(0xFF2E96B2) : Colors.transparent,
-                      ),
-                      child: isCustom
-                          ? Icon(Icons.check, size: 16, color: Colors.white)
-                          : SizedBox(),
+                  color: Colors.white,
+                  borderRadius: BorderRadius.circular(20),
+                  boxShadow: [
+                    BoxShadow(
+                      color: Colors.black.withOpacity(0.05),
+                      blurRadius: 15,
+                      offset: Offset(0, 4),
                     ),
-                    SizedBox(width: 16),
-                    Expanded(
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [
-                          Text(
-                            "Custom",
-                            style: TextStyle(
-                              fontSize: 16,
-                              fontWeight: FontWeight.w600,
-                              color: Colors.grey[800],
-                            ),
-                          ),
-                          SizedBox(height: 4),
-                          Text(
-                            "Set your own daily goal",
-                            style: TextStyle(
-                              fontSize: 14,
-                              color: Colors.grey[600],
-                            ),
-                          ),
-                        ],
+                  ],
+                ),
+                child: Column(
+                  children: [
+                    Text(
+                      "Current Goal",
+                      style: TextStyle(
+                        fontSize: 15,
+                        color: Colors.grey[600],
+                        fontWeight: FontWeight.w500,
+                      ),
+                    ),
+                    SizedBox(height: 8),
+                    Text(
+                      "${widget.currentGoal ~/ glassSize} glasses • ${widget.currentGoal} ml",
+                      style: TextStyle(
+                        fontSize: 22,
+                        fontWeight: FontWeight.bold,
+                        color: Color(0xFF2E96B2),
                       ),
                     ),
                   ],
                 ),
               ),
-            ),
 
-            // Custom Input Field
-            if (isCustom) ...[
-              SizedBox(height: 20),
-              TextField(
-                controller: _customController,
-                keyboardType: TextInputType.number,
-                decoration: InputDecoration(
-                  labelText: "Number of Glasses",
-                  hintText: "Enter number of glasses...",
-                  border: OutlineInputBorder(
-                    borderRadius: BorderRadius.circular(16),
-                  ),
-                  focusedBorder: OutlineInputBorder(
-                    borderRadius: BorderRadius.circular(16),
-                    borderSide: BorderSide(color: Color(0xFF2E96B2)),
-                  ),
-                  suffixText: "glasses",
-                  suffixStyle: TextStyle(color: Colors.grey[600]),
+              SizedBox(height: 25),
+
+              // Predefined Options
+              Text(
+                "Choose Goal",
+                style: TextStyle(
+                  fontSize: 17,
+                  fontWeight: FontWeight.bold,
+                  color: Colors.grey[800],
                 ),
-                onChanged: (value) {
-                  if (value.isNotEmpty) {
-                    final glasses = int.tryParse(value) ?? 0;
-                    if (glasses >= 1 && glasses <= 20) {
-                      setState(() {
-                        selectedGoal = glasses * glassSize;
-                      });
-                    }
-                  }
-                },
               ),
-              SizedBox(height: 8),
-              if (_customController.text.isNotEmpty)
-                Text(
-                  "Equivalent to ${selectedGoal} ml per day",
-                  style: TextStyle(
-                    color: Color(0xFF2E96B2),
-                    fontSize: 14,
-                    fontWeight: FontWeight.w500,
+              SizedBox(height: 14),
+
+              // Predefined goal buttons
+              Row(
+                children: [
+                  _buildGoalOption(6, "6 Glasses", "1500 ml"),
+                  SizedBox(width: 12),
+                  _buildGoalOption(8, "8 Glasses", "2000 ml"),
+                  SizedBox(width: 12),
+                  _buildGoalOption(10, "10 Glasses", "2500 ml"),
+                ],
+              ),
+
+              SizedBox(height: 18),
+
+              // Custom Option
+              GestureDetector(
+                onTap: () {
+                  setState(() {
+                    isCustom = true;
+                  });
+                  // Close keyboard if it's open
+                  FocusScope.of(context).unfocus();
+                  // Delay focus to prevent immediate keyboard popup
+                  Future.delayed(Duration(milliseconds: 100), () {
+                    FocusScope.of(context).requestFocus(FocusNode());
+                  });
+                },
+                child: Container(
+                  padding: EdgeInsets.all(15),
+                  decoration: BoxDecoration(
+                    color: isCustom ? Color(0xFF2E96B2).withOpacity(0.1) : Colors.white,
+                    borderRadius: BorderRadius.circular(15),
+                    border: Border.all(
+                      color: isCustom ? Color(0xFF2E96B2) : Colors.grey.shade300,
+                      width: isCustom ? 2 : 1,
+                    ),
+                  ),
+                  child: Row(
+                    children: [
+                      Container(
+                        width: 22,
+                        height: 22,
+                        decoration: BoxDecoration(
+                          shape: BoxShape.circle,
+                          border: Border.all(
+                            color: isCustom ? Color(0xFF2E96B2) : Colors.grey.shade400,
+                            width: 2,
+                          ),
+                          color: isCustom ? Color(0xFF2E96B2) : Colors.transparent,
+                        ),
+                        child: isCustom
+                            ? Icon(Icons.check, size: 14, color: Colors.white)
+                            : SizedBox(),
+                      ),
+                      SizedBox(width: 14),
+                      Expanded(
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Text(
+                              "Custom",
+                              style: TextStyle(
+                                fontSize: 15,
+                                fontWeight: FontWeight.w600,
+                                color: Colors.grey[800],
+                              ),
+                            ),
+                            SizedBox(height: 3),
+                            Text(
+                              "Set your own daily goal",
+                              style: TextStyle(
+                                fontSize: 13,
+                                color: Colors.grey[600],
+                              ),
+                            ),
+                          ],
+                        ),
+                      ),
+                    ],
                   ),
                 ),
-            ],
+              ),
 
-            Spacer(),
-
-            // Save Button
-            Container(
-              width: double.infinity,
-              child: ElevatedButton(
-                onPressed: _saveGoal,
-                style: ElevatedButton.styleFrom(
-                  backgroundColor: Color(0xFF2E96B2),
-                  padding: EdgeInsets.symmetric(vertical: 16),
-                  shape: RoundedRectangleBorder(
-                    borderRadius: BorderRadius.circular(16),
-                  ),
-                ),
-                child: Text(
-                  "Save Goal",
+              // Custom Input Field
+              if (isCustom) ...[
+                SizedBox(height: 18),
+                TextField(
+                  controller: _customController,
+                  keyboardType: TextInputType.number,
                   style: TextStyle(
                     fontSize: 16,
-                    fontWeight: FontWeight.w600,
-                    color: Colors.white,
+                  ),
+                  decoration: InputDecoration(
+                    labelText: "Number of Glasses",
+                    labelStyle: TextStyle(
+                      fontSize: 15,
+                    ),
+                    hintText: "Enter number of glasses...",
+                    hintStyle: TextStyle(
+                      fontSize: 15,
+                    ),
+                    border: OutlineInputBorder(
+                      borderRadius: BorderRadius.circular(14),
+                    ),
+                    focusedBorder: OutlineInputBorder(
+                      borderRadius: BorderRadius.circular(14),
+                      borderSide: BorderSide(color: Color(0xFF2E96B2)),
+                    ),
+                    contentPadding: EdgeInsets.symmetric(
+                      horizontal: 16,
+                      vertical: 14,
+                    ),
+                    suffixText: "glasses",
+                    suffixStyle: TextStyle(
+                      color: Colors.grey[600],
+                      fontSize: 14,
+                    ),
+                  ),
+                  onChanged: (value) {
+                    if (value.isNotEmpty) {
+                      final glasses = int.tryParse(value) ?? 0;
+                      if (glasses >= 1 && glasses <= 20) {
+                        setState(() {
+                          selectedGoal = glasses * glassSize;
+                        });
+                      }
+                    }
+                  },
+                ),
+                SizedBox(height: 6),
+                if (_customController.text.isNotEmpty)
+                  Text(
+                    "Equivalent to ${selectedGoal} ml per day",
+                    style: TextStyle(
+                      color: Color(0xFF2E96B2),
+                      fontSize: 13,
+                      fontWeight: FontWeight.w500,
+                    ),
+                  ),
+              ],
+
+              SizedBox(height: 30), // Reduced space before button
+
+              // Save Button
+              Container(
+                width: double.infinity,
+                margin: EdgeInsets.only(bottom: 20), // Add bottom margin for safety
+                child: ElevatedButton(
+                  onPressed: _saveGoal,
+                  style: ElevatedButton.styleFrom(
+                    backgroundColor: Color(0xFF2E96B2),
+                    padding: EdgeInsets.symmetric(vertical: 15),
+                    shape: RoundedRectangleBorder(
+                      borderRadius: BorderRadius.circular(14),
+                    ),
+                  ),
+                  child: Text(
+                    "Save Goal",
+                    style: TextStyle(
+                      fontSize: 15,
+                      fontWeight: FontWeight.w600,
+                      color: Colors.white,
+                    ),
                   ),
                 ),
               ),
-            ),
-          ],
+            ],
+          ),
         ),
       ),
     );
