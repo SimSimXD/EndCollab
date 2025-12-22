@@ -56,7 +56,7 @@ class _NutritionAnalyticsPageState extends State<NutritionAnalyticsPage> {
       if (user == null) {
         setState(() {
           _isLoadingUserData = false;
-          _dailyCalorieGoal = 2000.0;
+          _dailyCalorieGoal = 2000.0; // Default goal
         });
         return;
       }
@@ -71,44 +71,52 @@ class _NutritionAnalyticsPageState extends State<NutritionAnalyticsPage> {
 
         setState(() {
           _userName = userData['UserName'] ?? 'User';
+
+          // Parse age from string
           final ageString = userData['UserAge']?.toString() ?? '';
           _userAge = int.tryParse(ageString);
+
+          // Set age-appropriate calorie goal
           _dailyCalorieGoal = _calculateAgeBasedCalorieGoal(_userAge);
+
           _isLoadingUserData = false;
         });
       } else {
         setState(() {
           _isLoadingUserData = false;
-          _dailyCalorieGoal = 2000.0;
+          _dailyCalorieGoal = 2000.0; // Default goal
         });
       }
     } catch (e) {
       print('Error fetching user data: $e');
       setState(() {
         _isLoadingUserData = false;
-        _dailyCalorieGoal = 2000.0;
+        _dailyCalorieGoal = 2000.0; // Default goal
       });
     }
 
+    // Calculate statistics after getting user data
     _calculateStatistics();
     _prepareChartData();
   }
 
   double _calculateAgeBasedCalorieGoal(int? age) {
-    if (age == null) return 2000.0;
+    if (age == null) return 2000.0; // Default if age not set
 
-    if (age <= 2) return 1000.0;
-    if (age <= 8) return 1400.0;
-    if (age <= 13) return 2000.0;
-    if (age <= 18) return 2400.0;
-    if (age <= 30) return 2200.0;
-    if (age <= 50) return 2000.0;
-    if (age <= 65) return 1800.0;
-    return 1600.0;
+    // Age-based calorie recommendations (approximate daily needs for sedentary adults)
+    if (age <= 2) return 1000.0; // Toddlers
+    if (age <= 8) return 1400.0; // Children
+    if (age <= 13) return 2000.0; // Pre-teens
+    if (age <= 18) return 2400.0; // Teenagers
+    if (age <= 30) return 2200.0; // Young adults
+    if (age <= 50) return 2000.0; // Middle-aged adults
+    if (age <= 65) return 1800.0; // Older adults
+    return 1600.0; // Elderly (65+)
   }
 
   String _getAgeGroupDescription(int? age) {
     if (age == null) return "adult";
+
     if (age <= 2) return "toddler";
     if (age <= 8) return "child";
     if (age <= 13) return "pre-teen";
@@ -122,11 +130,13 @@ class _NutritionAnalyticsPageState extends State<NutritionAnalyticsPage> {
   void _calculateStatistics() {
     final filteredMeals = _getFilteredMeals();
 
+    // Reset totals
     _totalCalories = 0;
     _totalProtein = 0;
     _totalCarbs = 0;
     _totalFat = 0;
 
+    // Calculate totals
     for (var meal in filteredMeals) {
       _totalCalories += meal.calories;
       _totalProtein += meal.protein;
@@ -185,6 +195,7 @@ class _NutritionAnalyticsPageState extends State<NutritionAnalyticsPage> {
   }
 
   void _prepareChartData() {
+    // Pie chart data for macronutrients (only if there are calories)
     if (_totalCalories > 0) {
       _pieChartData = [
         NutritionData('Protein', _totalProtein * 4, Colors.blue),
@@ -195,14 +206,20 @@ class _NutritionAnalyticsPageState extends State<NutritionAnalyticsPage> {
       _pieChartData = [];
     }
 
-    if (widget.filterType == 'Last 7 Days') {
-      _trendData = _prepareLast7DaysTrendData();
-    } else if (widget.filterType == 'This Month') {
-      _trendData = _prepareMonthlyTrendData();
-    } else if (widget.filterType == 'All Time') {
-      _trendData = _prepareAllTimeTrendData();
+    // Prepare trend data only if there are meals
+    final filteredMeals = _getFilteredMeals();
+    if (filteredMeals.isNotEmpty) {
+      if (widget.filterType == 'Last 7 Days') {
+        _trendData = _prepareLast7DaysTrendData();
+      } else if (widget.filterType == 'This Month') {
+        _trendData = _prepareMonthlyTrendData();
+      } else if (widget.filterType == 'All Time') {
+        _trendData = _prepareAllTimeTrendData();
+      } else {
+        _trendData = [];
+      }
     } else {
-      _trendData = [];
+      _trendData = []; // Ensure empty trend data when no meals
     }
   }
 
@@ -213,6 +230,8 @@ class _NutritionAnalyticsPageState extends State<NutritionAnalyticsPage> {
     for (int i = 6; i >= 0; i--) {
       final date = now.subtract(Duration(days: i));
       final formattedDate = DateFormat('MMM dd').format(date);
+
+      // Calculate calories for this day
       double dailyCalories = 0;
       final allMeals = widget.mealLogs.entries.expand((entry) => entry.value).toList();
 
@@ -238,9 +257,13 @@ class _NutritionAnalyticsPageState extends State<NutritionAnalyticsPage> {
 
     for (int day = 1; day <= daysInMonth; day++) {
       final date = DateTime(now.year, now.month, day);
+
+      // Skip future dates
       if (date.isAfter(now)) break;
 
       final formattedDate = DateFormat('MMM dd').format(date);
+
+      // Calculate calories for this day
       double dailyCalories = 0;
       final allMeals = widget.mealLogs.entries.expand((entry) => entry.value).toList();
 
@@ -262,6 +285,7 @@ class _NutritionAnalyticsPageState extends State<NutritionAnalyticsPage> {
     final List<CalorieTrendData> trendData = [];
     final allMeals = widget.mealLogs.entries.expand((entry) => entry.value).toList();
 
+    // Group by month
     final Map<String, double> monthlyCalories = {};
 
     for (var meal in allMeals) {
@@ -269,9 +293,11 @@ class _NutritionAnalyticsPageState extends State<NutritionAnalyticsPage> {
       monthlyCalories[monthYear] = (monthlyCalories[monthYear] ?? 0) + meal.calories;
     }
 
+    // Sort by date
     final sortedMonths = monthlyCalories.keys.toList()
       ..sort((a, b) => DateFormat('MMM yyyy').parse(a).compareTo(DateFormat('MMM yyyy').parse(b)));
 
+    // Take last 12 months or all if less
     final displayMonths = sortedMonths.length > 12 ? sortedMonths.sublist(sortedMonths.length - 12) : sortedMonths;
 
     for (var month in displayMonths) {
@@ -281,6 +307,7 @@ class _NutritionAnalyticsPageState extends State<NutritionAnalyticsPage> {
     return trendData;
   }
 
+  // Calculate number of days in the selected filter
   int _calculateFilterDays() {
     switch (widget.filterType) {
       case 'Today':
@@ -294,14 +321,17 @@ class _NutritionAnalyticsPageState extends State<NutritionAnalyticsPage> {
         final lastDayOfMonth = DateTime(now.year, now.month + 1, 0);
         return lastDayOfMonth.day;
       case 'All Time':
+      // Calculate based on actual meal data
         final allMeals = widget.mealLogs.entries.expand((entry) => entry.value).toList();
         if (allMeals.isEmpty) return 1;
 
+        // Get earliest and latest meal dates
         final dates = allMeals.map((meal) => meal.date).toList();
         dates.sort();
         final earliestDate = dates.first;
         final latestDate = dates.last;
 
+        // Calculate days between earliest and latest meal
         final daysDifference = latestDate.difference(earliestDate).inDays + 1;
         return daysDifference > 0 ? daysDifference : 1;
       default:
@@ -309,61 +339,127 @@ class _NutritionAnalyticsPageState extends State<NutritionAnalyticsPage> {
     }
   }
 
+  // Check if we should use average values
   bool _shouldUseAverageValues() {
     return widget.filterType == 'Last 7 Days' ||
         widget.filterType == 'This Month' ||
         widget.filterType == 'All Time';
   }
 
+  // Get calorie risk information
+  List<String> _getCalorieRisks(double caloriePercentage) {
+    final risks = <String>[];
+
+    if (caloriePercentage < 50) {
+      // Very low calories
+      if (_userAge != null && _userAge! >= 65) {
+        risks.addAll([
+          "Weakness and fatigue",
+          "Muscle loss (sarcopenia)",
+          "Weakened immune system",
+          "Poor wound healing",
+          "Nutrient deficiencies"
+        ]);
+      } else {
+        risks.addAll([
+          "Low energy and fatigue",
+          "Nutrient deficiencies",
+          "Metabolic slowdown",
+          "Loss of muscle mass",
+          "Weakened immune function"
+        ]);
+      }
+    } else if (caloriePercentage > 150) {
+      // Very high calories
+      if (_userAge != null && _userAge! >= 65) {
+        risks.addAll([
+          "Weight gain (harder to lose)",
+          "Joint pain and stress",
+          "Heart strain",
+          "Blood sugar issues",
+          "Digestive problems"
+        ]);
+      } else {
+        risks.addAll([
+          "Weight gain and obesity",
+          "Increased risk of type 2 diabetes",
+          "Cardiovascular disease risk",
+          "Metabolic syndrome",
+          "Liver problems"
+        ]);
+      }
+    } else if (caloriePercentage > 120) {
+      // Slightly high calories
+      if (_userAge != null && _userAge! >= 65) {
+        risks.addAll([
+          "Gradual weight gain",
+          "Joint discomfort",
+          "Digestive issues"
+        ]);
+      } else {
+        risks.addAll([
+          "Slow weight gain over time",
+          "Increased body fat percentage",
+          "Energy fluctuations"
+        ]);
+      }
+    } else if (caloriePercentage < 80) {
+      // Slightly low calories
+      if (_userAge != null && _userAge! >= 65) {
+        risks.addAll([
+          "Reduced energy",
+          "Muscle maintenance issues",
+          "Weaker bones"
+        ]);
+      } else {
+        risks.addAll([
+          "Low energy levels",
+          "Difficulty building muscle",
+          "Nutrient gaps"
+        ]);
+      }
+    }
+
+    return risks;
+  }
+
+  // Get age-specific calorie suggestions
   List<NutritionSuggestion> _getCalorieSuggestions() {
     final suggestions = <NutritionSuggestion>[];
-    if (_totalCalories <= 0) return suggestions;
+    final filteredMeals = _getFilteredMeals();
+    if (filteredMeals.isEmpty) return suggestions;
 
     final filterDays = _calculateFilterDays();
     final shouldUseAverage = _shouldUseAverageValues();
 
+    // Calculate appropriate values
     double displayCalories = _totalCalories;
     if (shouldUseAverage) {
       displayCalories = _totalCalories / filterDays;
     }
 
     final caloriePercentage = (displayCalories / _dailyCalorieGoal) * 100;
+    final ageGroup = _getAgeGroupDescription(_userAge);
+    final calorieRisks = _getCalorieRisks(caloriePercentage);
 
+    // Get age-specific messages
     final (title, message, recommendations) = _getAgeSpecificCalorieAdvice(
       caloriePercentage,
       displayCalories,
+      ageGroup,
       _userAge,
       shouldUseAverage,
+      calorieRisks,
     );
 
     if (title.isNotEmpty) {
-      // Determine suggestion type based on calorie percentage
-      SuggestionType suggestionType;
-      IconData suggestionIcon;
-
-      if (caloriePercentage < 50) {
-        suggestionType = SuggestionType.warning;
-        suggestionIcon = Icons.warning_rounded;
-      } else if (caloriePercentage >= 50 && caloriePercentage < 80) {
-        suggestionType = SuggestionType.info;
-        suggestionIcon = Icons.info_rounded;
-      } else if (caloriePercentage >= 80 && caloriePercentage <= 100) {
-        suggestionType = SuggestionType.success;
-        suggestionIcon = Icons.check_circle_rounded;
-      } else if (caloriePercentage > 100 && caloriePercentage <= 120) {
-        suggestionType = SuggestionType.info;
-        suggestionIcon = Icons.info_rounded;
-      } else { // > 120%
-        suggestionType = SuggestionType.warning;
-        suggestionIcon = Icons.warning_rounded;
-      }
-
       suggestions.add(NutritionSuggestion(
         title: title,
         message: message,
-        type: suggestionType,
-        icon: suggestionIcon,
+        type: caloriePercentage < 50 || caloriePercentage > 150 ? SuggestionType.warning : SuggestionType.info,
+        icon: caloriePercentage < 50 || caloriePercentage > 150 ? Icons.warning_rounded : Icons.info_rounded,
         recommendations: recommendations,
+        risks: calorieRisks,
       ));
     }
 
@@ -373,77 +469,43 @@ class _NutritionAnalyticsPageState extends State<NutritionAnalyticsPage> {
   (String, String, List<String>) _getAgeSpecificCalorieAdvice(
       double caloriePercentage,
       double displayCalories,
+      String ageGroup,
       int? age,
       bool isAverage,
+      List<String> risks,
       ) {
     String title = "";
     String message = "";
     List<String> recommendations = [];
 
     final calorieText = isAverage
-        ? "${displayCalories.toInt()} kcal daily"
+        ? "daily average of ${displayCalories.toInt()} kcal"
         : "${displayCalories.toInt()} kcal";
-    final percentageText = "(${caloriePercentage.toInt()}% of goal)";
-
-    // Check if user is elderly (65+)
-    final isElderly = age != null && age >= 65;
+    final percentageText = "(${caloriePercentage.toInt()}% of recommended)";
 
     if (age == null || age < 18) {
-      // For children and teenagers - detailed with risks
+      // For children and teenagers
       if (caloriePercentage < 50) {
-        title = "⚠️ Critically Low Calorie Intake";
-        message = "As a ${_getAgeGroupDescription(age)}, your $calorieText is $percentageText. This is dangerously low for proper growth and development.";
+        title = "Growing Bodies Need Energy";
+        message = "As a $ageGroup, your $calorieText is $percentageText. Adequate calories are crucial for growth and development.";
         recommendations = [
-          "⚠️ Potential risks: Stunted growth, developmental delays, weakened immune system, nutrient deficiencies, learning difficulties, fatigue",
-          "Schedule a pediatrician appointment immediately",
-          "Add energy-dense foods like nut butters, avocados, and whole milk dairy",
-          "Consider nutritional supplements under medical supervision",
-          "Small, frequent meals every 2-3 hours",
-          "Include high-calorie smoothies with banana, oats, and honey"
+          "Include energy-dense snacks like nut butter on whole grain toast",
+          "Add healthy fats like avocado to meals",
+          "Drink milk or fortified plant-based alternatives",
+          "Include protein-rich foods for muscle development"
         ];
-      } else if (caloriePercentage >= 50 && caloriePercentage < 80) {
-        title = "Low Calorie Intake for Growth";
-        message = "Your $calorieText is $percentageText. This may be insufficient for optimal growth and development.";
+      } else if (caloriePercentage > 150) {
+        title = "Monitor Energy Intake";
+        message = "Your $calorieText is $percentageText. While active growth requires energy, balance is important.";
         recommendations = [
-          "⚠️ Potential risks: Slower growth rate, reduced energy levels, possible nutrient deficiencies, lower resistance to illness",
-          "Increase portion sizes gradually",
-          "Add healthy snacks between meals",
-          "Include nutrient-dense foods like eggs, cheese, and whole grains",
-          "Ensure adequate protein intake for muscle development"
-        ];
-      } else if (caloriePercentage > 100 && caloriePercentage <= 120) {
-        title = "Slightly High Calorie Intake";
-        message = "Your $calorieText is $percentageText. This is above your recommended intake.";
-        recommendations = [
-          "Monitor portion sizes",
-          "Focus on nutrient-dense foods",
-          "Increase physical activity",
-          "Limit sugary snacks and drinks"
-        ];
-      } else if (caloriePercentage > 120) {
-        title = "⚠️ Excessive Calorie Intake";
-        message = "Your $calorieText is $percentageText. This excessive intake poses health risks.";
-
-        String riskMessage;
-        if (age == null) {
-          riskMessage = "⚠️ Potential risks: Childhood obesity, early onset type 2 diabetes, fatty liver disease, hypertension, joint problems, and psychological impacts";
-        } else if (age <= 8) {
-          riskMessage = "⚠️ Potential risks: Childhood obesity, early onset of type 2 diabetes, fatty liver disease, early puberty, bullying risk, and low self-esteem";
-        } else {
-          riskMessage = "⚠️ Potential risks: Adolescent obesity, metabolic syndrome, bone development issues, sleep apnea, and increased cardiovascular risk";
-        }
-
-        recommendations = [
-          riskMessage,
           "Focus on nutrient-dense rather than empty-calorie foods",
           "Include plenty of fruits and vegetables",
           "Stay active with age-appropriate exercise",
-          "Limit sugary drinks and processed snacks",
-          "Consult with a pediatric nutritionist"
+          "Limit sugary drinks and snacks"
         ];
-      } else if (caloriePercentage >= 80 && caloriePercentage <= 100) {
+      } else if (caloriePercentage >= 80 && caloriePercentage <= 120) {
         title = "Excellent Nutrition for Growth";
-        message = "Perfect! Your $calorieText supports healthy growth and development.";
+        message = "Perfect! Your $calorieText supports healthy growth and development for a $ageGroup.";
         recommendations = [
           "Maintain this balanced approach",
           "Continue with regular physical activity",
@@ -451,105 +513,83 @@ class _NutritionAnalyticsPageState extends State<NutritionAnalyticsPage> {
           "Eat a variety of colorful fruits and vegetables"
         ];
       }
-    } else if (isElderly) {
-      // For elderly users - SIMPLIFIED
+    } else if (age >= 65) {
+      // For elderly users
       if (caloriePercentage < 50) {
-        title = "Too Few Calories";
-        message = "Your $calorieText is $percentageText. Too low for health.";
+        title = "Important: Maintain Adequate Nutrition";
+        message = "Your $calorieText is $percentageText. As an older adult, maintaining nutrition is crucial for health and vitality.";
         recommendations = [
-          "Add easy-to-eat foods",
-          "Small meals, 5-6 times daily",
-          "Include protein at meals"
+          "Add nutrient-dense but easy-to-digest foods like eggs and yogurt",
+          "Consider smaller, more frequent meals",
+          "Include protein at every meal to maintain muscle mass",
+          "Stay hydrated - drink water throughout the day"
         ];
-      } else if (caloriePercentage >= 50 && caloriePercentage < 80) {
-        title = "Low Calories";
-        message = "Your $calorieText is $percentageText. May be too low.";
-        recommendations = [
-          "Add nutrient-rich foods",
-          "Eat more frequently",
-          "Drink enough water"
-        ];
-      } else if (caloriePercentage > 100 && caloriePercentage <= 120) {
-        title = "Slightly High Calories";
-        message = "Your $calorieText is $percentageText. Above your goal.";
-        recommendations = [
-          "Choose nutrient-dense foods",
-          "Eat smaller portions",
-          "Stay gently active"
-        ];
-      } else if (caloriePercentage > 120) {
-        title = "Too Many Calories";
-        message = "Your $calorieText is $percentageText. Can harm health.";
+      } else if (caloriePercentage > 150) {
+        title = "High Calorie Intake";
+        message = "Your $calorieText is $percentageText. Balance your meals for better health.";
         recommendations = [
           "Focus on nutrient density over quantity",
-          "Practice portion control",
-          "Increase gentle activity"
+          "Include fiber-rich foods for digestive health and fullness",
+          "Choose lean proteins and healthy fats",
+          "Stay active with gentle, regular exercise",
+          "Consider smaller portion sizes"
         ];
-      } else if (caloriePercentage >= 80 && caloriePercentage <= 100) {
-        title = "Good Calories";
-        message = "Your $calorieText is ideal for healthy aging.";
+      } else if (caloriePercentage >= 80 && caloriePercentage <= 120) {
+        title = "Perfect for Healthy Aging";
+        message = "Excellent! Your $calorieText is ideal for maintaining health as an older adult.";
         recommendations = [
-          "Keep balanced meals",
-          "Include colorful foods",
-          "Stay socially active"
+          "Continue with this balanced approach",
+          "Include antioxidant-rich foods like berries",
+          "Prioritize calcium and vitamin D for bone health",
+          "Stay socially active during meals"
         ];
       }
     } else {
-      // For adults (18-64) - DETAILED with risks
+      // For adults (18-64)
       if (caloriePercentage < 50) {
-        title = "⚠️ Dangerously Low Calorie Intake";
-        message = "Your $calorieText is $percentageText. This severe restriction can lead to serious health complications.";
-        recommendations = [
-          "⚠️ Potential risks: Severe nutrient deficiencies, muscle wasting, hormonal imbalances, metabolic slowdown, electrolyte disturbances, gallstones, hair loss, infertility, increased eating disorder risk",
-          "Seek medical attention immediately if this is unintentional",
-          "Gradually increase calorie intake by 200-300 kcal per week",
-          "Focus on nutrient-dense whole foods",
-          "Include healthy fats like nuts, seeds, and avocado",
-          "Consider consulting a registered dietitian",
-          "Monitor for signs of malnutrition: fatigue, dizziness, hair loss"
-        ];
-      } else if (caloriePercentage >= 50 && caloriePercentage < 80) {
         title = "Low Calorie Intake";
-        message = "Your $calorieText is $percentageText. This may be insufficient for maintaining optimal health and energy levels.";
+        message = "Your $calorieText is $percentageText. Consider increasing your intake with nutrient-rich foods.";
         recommendations = [
-          "⚠️ Potential risks: Fatigue, reduced metabolic rate, nutrient deficiencies, muscle loss, poor concentration, weakened immune function, menstrual irregularities in women",
-          "Increase portion sizes at meals",
           "Add healthy snacks between meals",
-          "Include energy-dense foods like nuts, seeds, and whole grains",
-          "Ensure adequate protein intake for satiety and muscle preservation",
-          "Monitor energy levels and adjust accordingly"
+          "Include more protein and healthy fats",
+          "Choose whole, unprocessed foods",
+          "Stay consistent with meal timing"
         ];
-      } else if (caloriePercentage > 100 && caloriePercentage <= 120) {
-        title = "Moderately High Calorie Intake";
-        message = "Your $calorieText is $percentageText. This exceeds your daily goal and may lead to gradual weight gain.";
+      } else if (caloriePercentage > 150) {
+        title = "High Calorie Intake";
+        message = "Your $calorieText is $percentageText. Balance is key for maintaining a healthy weight.";
         recommendations = [
-          "⚠️ Consistently exceeding calorie goals can lead to weight gain over time",
-          "Practice portion control at meals",
-          "Choose whole foods over processed options",
-          "Increase daily physical activity",
-          "Track food intake more carefully",
-          "Limit high-calorie beverages"
+          "Choose nutrient-dense foods over empty calories",
+          "Increase physical activity",
+          "Monitor portion sizes",
+          "Stay hydrated with water"
         ];
       } else if (caloriePercentage > 120) {
-        title = "⚠️ High Calorie Intake - Health Risk Alert";
-        message = "Your $calorieText is $percentageText. This excessive intake significantly increases risk of chronic diseases.";
+        title = "Slightly High Calorie Intake";
+        message = "Your $calorieText is $percentageText. Consider lighter options for your next meal.";
         recommendations = [
-          "⚠️ Potential risks: Weight gain, increased cardiovascular disease risk, type 2 diabetes, hypertension, metabolic syndrome, fatty liver disease, and certain cancers",
-          "Focus on nutrient-dense foods over empty calories",
-          "Increase physical activity level",
-          "Practice portion control and mindful eating",
-          "Limit processed foods and sugary beverages",
-          "Include plenty of fiber-rich vegetables",
-          "Consider tracking food intake more closely"
+          "Balance with healthy carbs like whole grains",
+          "Include more fruits and vegetables",
+          "Ensure adequate fiber intake",
+          "Stay well-hydrated"
         ];
-      } else if (caloriePercentage >= 80 && caloriePercentage <= 100) {
+      } else if (caloriePercentage < 80) {
+        title = "Slightly Low Calorie Intake";
+        message = "You have room for a healthy snack or meal to meet your daily nutrition goals.";
+        recommendations = [
+          "Add a nutritious snack like nuts or yogurt",
+          "Include more healthy fats",
+          "Don't skip meals",
+          "Listen to your hunger cues"
+        ];
+      } else if (caloriePercentage >= 80 && caloriePercentage <= 120) {
         title = "Excellent Calorie Balance";
-        message = "Perfect! Your $calorieText supports optimal health and energy levels.";
+        message = "Great job! Your $calorieText is well-balanced for your daily needs.";
         recommendations = [
           "Maintain this balanced approach",
           "Continue with regular physical activity",
-          "Focus on food quality and variety",
-          "Stay hydrated throughout the day"
+          "Include a variety of colorful fruits and vegetables",
+          "Stay consistent with your healthy habits"
         ];
       }
     }
@@ -557,13 +597,16 @@ class _NutritionAnalyticsPageState extends State<NutritionAnalyticsPage> {
     return (title, message, recommendations);
   }
 
+  // Get macronutrient balance suggestions
   List<NutritionSuggestion> _getMacronutrientSuggestions() {
     final suggestions = <NutritionSuggestion>[];
-    if (_totalCalories <= 0) return suggestions;
+    final filteredMeals = _getFilteredMeals();
+    if (filteredMeals.isEmpty) return suggestions;
 
     final filterDays = _calculateFilterDays();
     final shouldUseAverage = _shouldUseAverageValues();
 
+    // Calculate appropriate values
     double displayProtein = _totalProtein;
     double displayCarbs = _totalCarbs;
     double displayFat = _totalFat;
@@ -574,6 +617,9 @@ class _NutritionAnalyticsPageState extends State<NutritionAnalyticsPage> {
       displayFat = _totalFat / filterDays;
     }
 
+    final displayCalories = shouldUseAverage ? (_totalCalories / filterDays) : _totalCalories;
+
+    // Calculate percentages of calories from each macro
     final proteinCalories = displayProtein * 4;
     final carbsCalories = displayCarbs * 4;
     final fatCalories = displayFat * 9;
@@ -583,165 +629,164 @@ class _NutritionAnalyticsPageState extends State<NutritionAnalyticsPage> {
     final carbsPercentage = totalMacroCalories > 0 ? (carbsCalories / totalMacroCalories) * 100 : 0;
     final fatPercentage = totalMacroCalories > 0 ? (fatCalories / totalMacroCalories) * 100 : 0;
 
+    // Age-specific protein recommendations
     double minProteinPct = 15.0;
     double maxProteinPct = 25.0;
 
     if (_userAge != null) {
       if (_userAge! >= 65) {
+        // Elderly need more protein to prevent sarcopenia
         minProteinPct = 20.0;
         maxProteinPct = 30.0;
+      } else if (_userAge! < 18) {
+        // Children/teens need adequate protein for growth
+        minProteinPct = 15.0;
+        maxProteinPct = 25.0;
       }
     }
 
-    final isElderly = _userAge != null && _userAge! >= 65;
-
+    // Protein suggestions
     if (proteinPercentage < minProteinPct) {
-      final message = isElderly
-          ? "Protein is ${proteinPercentage.toStringAsFixed(0)}% of calories. Need more for muscle."
-          : "Protein is only ${proteinPercentage.toStringAsFixed(0)}% of calories (recommended: ${minProteinPct.toInt()}-${maxProteinPct.toInt()}%).";
+      final message = _userAge != null && _userAge! >= 65
+          ? "As an older adult, protein is crucial to maintain muscle mass. Currently it's ${proteinPercentage.toStringAsFixed(1)}% of your calories."
+          : "Protein is only ${proteinPercentage.toStringAsFixed(1)}% of your calories (recommended: ${minProteinPct.toInt()}-${maxProteinPct.toInt()}%).";
 
       suggestions.add(NutritionSuggestion(
-        title: isElderly ? "Add More Protein" : "Increase Protein Intake",
+        title: _userAge != null && _userAge! >= 65
+            ? "Increase Protein for Healthy Aging"
+            : "Increase Protein Intake",
         message: message,
         type: SuggestionType.info,
         icon: Icons.fitness_center_rounded,
-        recommendations: isElderly
+        recommendations: _userAge != null && _userAge! >= 65
             ? [
-          "Eggs and yogurt",
-          "Ground meat or fish",
-          "Protein powder in drinks"
+          "Include easy-to-chew proteins like eggs, yogurt, and ground meat",
+          "Add protein powder to soups or smoothies",
+          "Try cottage cheese or Greek yogurt as snacks",
+          "Include fish or poultry in meals"
         ]
             : [
-          "⚠️ Insufficient protein can lead to muscle loss, fatigue, and weakened immunity",
           "Add lean protein sources like chicken, fish, or tofu",
           "Include Greek yogurt or cottage cheese as snacks",
           "Add protein powder to smoothies or oatmeal",
           "Try eggs, beans, or lentils in your meals"
         ],
+        risks: [],
       ));
     } else if (proteinPercentage > maxProteinPct) {
       suggestions.add(NutritionSuggestion(
         title: "High Protein Intake",
-        message: "Protein is ${proteinPercentage.toStringAsFixed(0)}% of calories. Consider balancing with other macros.",
+        message: "Protein is ${proteinPercentage.toStringAsFixed(1)}% of your calories. Consider balancing with other macros.",
         type: SuggestionType.info,
         icon: Icons.info_rounded,
-        recommendations: isElderly
-            ? [
-          "Balance with healthy carbs",
-          "Include more vegetables",
-          "Stay well-hydrated"
-        ]
-            : [
-          "⚠️ Excess protein can strain kidneys and lead to nutrient imbalances",
+        recommendations: [
           "Balance with healthy carbs like whole grains",
           "Include more fruits and vegetables",
           "Ensure adequate fiber intake",
           "Stay well-hydrated"
         ],
+        risks: [],
       ));
     }
 
+    // Carbohydrate suggestions
     if (carbsPercentage < 40) {
       suggestions.add(NutritionSuggestion(
-        title: isElderly ? "Add Healthy Carbs" : "Consider More Complex Carbs",
-        message: "Carbs are ${carbsPercentage.toStringAsFixed(0)}% of calories${isElderly ? "" : " (recommended: 45-65%)"}.",
+        title: "Consider More Complex Carbs",
+        message: "Carbs are ${carbsPercentage.toStringAsFixed(1)}% of your calories (recommended: 45-65%).",
         type: SuggestionType.info,
         icon: Icons.energy_savings_leaf_rounded,
-        recommendations: isElderly
-            ? [
-          "Whole grains",
-          "Fruits",
-          "Starchy vegetables"
-        ]
-            : [
-          "⚠️ Low carb intake can cause fatigue, brain fog, and exercise intolerance",
+        recommendations: [
           "Add whole grains like brown rice or quinoa",
           "Include more fruits and starchy vegetables",
           "Try oats or whole grain bread",
           "Add beans or lentils for fiber and carbs"
         ],
+        risks: [],
       ));
     }
 
+    // Fat suggestions
     if (fatPercentage < 20) {
       suggestions.add(NutritionSuggestion(
         title: "Add Healthy Fats",
-        message: "Fats are ${fatPercentage.toStringAsFixed(0)}% of calories${isElderly ? "" : " (recommended: 20-35%)"}.",
+        message: "Fats are only ${fatPercentage.toStringAsFixed(1)}% of your calories (recommended: 20-35%).",
         type: SuggestionType.info,
         icon: Icons.water_drop_rounded,
-        recommendations: isElderly
-            ? [
-          "Avocado",
-          "Nuts and seeds",
-          "Olive oil"
-        ]
-            : [
-          "⚠️ Insufficient fat can lead to hormone imbalances, dry skin, and poor nutrient absorption",
+        recommendations: [
           "Add avocado to meals or snacks",
           "Include nuts and seeds",
           "Use olive oil for cooking",
-          "Try fatty fish like salmon for omega-3s"
+          "Try fatty fish like salmon"
         ],
+        risks: [],
       ));
     }
 
+    // Overall balance suggestion
     if (proteinPercentage >= minProteinPct && proteinPercentage <= maxProteinPct &&
         carbsPercentage >= 45 && carbsPercentage <= 65 &&
         fatPercentage >= 20 && fatPercentage <= 35) {
 
+      String ageSpecificMessage = "";
+      if (_userAge != null && _userAge! >= 65) {
+        ageSpecificMessage = " Excellent macronutrient balance for healthy aging!";
+      } else if (_userAge != null && _userAge! < 18) {
+        ageSpecificMessage = " Perfect balance for growth and development!";
+      }
+
       suggestions.add(NutritionSuggestion(
         title: "Excellent Macronutrient Balance",
-        message: isElderly
-            ? "Your nutrients are well balanced."
-            : "Your macronutrient distribution is well-balanced! Perfect for optimal health.",
+        message: "Your macronutrient distribution is well-balanced!$ageSpecificMessage",
         type: SuggestionType.success,
         icon: Icons.star_rounded,
         recommendations: [
-          "Protein: ${proteinPercentage.toStringAsFixed(0)}%",
-          "Carbs: ${carbsPercentage.toStringAsFixed(0)}%",
-          "Fats: ${fatPercentage.toStringAsFixed(0)}%",
-          isElderly ? "Keep it up!" : "This balance supports energy, muscle maintenance, and overall health!"
+          "Protein: ${proteinPercentage.toStringAsFixed(1)}%",
+          "Carbs: ${carbsPercentage.toStringAsFixed(1)}%",
+          "Fats: ${fatPercentage.toStringAsFixed(1)}%",
+          "Keep up the great work!"
         ],
+        risks: [],
       ));
     }
 
     return suggestions;
   }
 
+  // Get meal timing suggestions
   List<NutritionSuggestion> _getMealTimingSuggestions() {
     final suggestions = <NutritionSuggestion>[];
     final filteredMeals = _getFilteredMeals();
 
     if (filteredMeals.isEmpty || filteredMeals.length < 2) return suggestions;
 
+    // Group meals by hour
     final mealHours = filteredMeals.map((meal) => meal.date.hour).toList();
 
+    // Check if meals are evenly distributed
     if (mealHours.isNotEmpty) {
       mealHours.sort();
       final timeSpan = mealHours.last - mealHours.first;
 
       if (timeSpan < 8) {
-        final isElderly = _userAge != null && _userAge! >= 65;
+        String recommendation = _userAge != null && _userAge! >= 65
+            ? "Consider smaller, more frequent meals for better digestion"
+            : "Aim for 3-4 hours between meals";
 
         suggestions.add(NutritionSuggestion(
           title: "Consider Meal Timing",
           message: "Your meals are clustered within $timeSpan hours. Spreading them out can help maintain energy levels.",
           type: SuggestionType.info,
           icon: Icons.access_time_rounded,
-          recommendations: isElderly
-              ? [
-            "Consider smaller, more frequent meals",
-            "Add a small snack between meals",
-            "Don't skip breakfast",
-            "Finish eating 2-3 hours before bedtime"
-          ]
-              : [
-            "⚠️ Clustered meals can cause energy crashes, overeating, and poor nutrient absorption",
-            "Aim for 3-4 hours between meals for steady energy",
+          recommendations: [
+            recommendation,
             "Add a small snack between main meals",
-            "Don't skip breakfast to jumpstart metabolism",
-            "Finish eating 2-3 hours before bedtime for better sleep"
+            "Don't skip breakfast to start metabolism",
+            _userAge != null && _userAge! >= 65
+                ? "Finish eating 2-3 hours before bedtime for better sleep"
+                : "Finish eating 2-3 hours before bedtime"
           ],
+          risks: [],
         ));
       }
     }
@@ -749,44 +794,51 @@ class _NutritionAnalyticsPageState extends State<NutritionAnalyticsPage> {
     return suggestions;
   }
 
+  // Get food diversity suggestions
   List<NutritionSuggestion> _getFoodDiversitySuggestions() {
     final suggestions = <NutritionSuggestion>[];
     final filteredMeals = _getFilteredMeals();
 
     if (filteredMeals.isEmpty || filteredMeals.length <= 3) return suggestions;
 
+    // Count unique foods
     final uniqueFoods = filteredMeals.map((meal) => meal.foodName.toLowerCase()).toSet();
 
     if (uniqueFoods.length <= 3) {
-      final isElderly = _userAge != null && _userAge! >= 65;
+      String message = _userAge != null && _userAge! >= 65
+          ? "You've eaten ${uniqueFoods.length} different foods. Variety ensures you get all necessary nutrients for healthy aging."
+          : "You've eaten ${uniqueFoods.length} different foods. Variety ensures a wider range of nutrients.";
 
       suggestions.add(NutritionSuggestion(
         title: "Increase Food Variety",
-        message: isElderly
-            ? "You ate ${uniqueFoods.length} different foods. More variety is better."
-            : "You've eaten ${uniqueFoods.length} different foods. Variety ensures a wider range of nutrients.",
+        message: message,
         type: SuggestionType.info,
         icon: Icons.diversity_3_rounded,
-        recommendations: isElderly
+        recommendations: _userAge != null && _userAge! >= 65
             ? [
-          "Include colorful vegetables",
-          "Rotate protein sources",
-          "Try different grains"
+          "Include a variety of colorful vegetables",
+          "Rotate protein sources (fish, poultry, eggs, legumes)",
+          "Try different whole grains like quinoa or barley",
+          "Include berries and citrus fruits for antioxidants"
         ]
             : [
-          "⚠️ Limited food variety can lead to nutrient deficiencies and food boredom",
-          "Try a new vegetable each week for diverse phytonutrients",
-          "Rotate protein sources (animal and plant-based) for complete amino acids",
-          "Experiment with different whole grains for varied fiber types",
-          "Add herbs and spices for flavor and additional health benefits"
+          "Try a new vegetable each week",
+          "Rotate protein sources",
+          "Experiment with different grains",
+          "Add herbs and spices for flavor"
         ],
+        risks: [],
       ));
     }
 
     return suggestions;
   }
 
+  // Get all suggestions
   List<NutritionSuggestion> _getAllSuggestions() {
+    final filteredMeals = _getFilteredMeals();
+    if (filteredMeals.isEmpty) return [];
+
     return [
       ..._getCalorieSuggestions(),
       ..._getMacronutrientSuggestions(),
@@ -806,6 +858,7 @@ class _NutritionAnalyticsPageState extends State<NutritionAnalyticsPage> {
       );
     }
 
+    final filteredMeals = _getFilteredMeals();
     final allSuggestions = _getAllSuggestions();
     final isTimeBasedFilter = widget.filterType == 'Last 7 Days' ||
         widget.filterType == 'This Month' ||
@@ -815,29 +868,37 @@ class _NutritionAnalyticsPageState extends State<NutritionAnalyticsPage> {
       backgroundColor: Color(0xFFF8FAFB),
       appBar: AppBar(
         title: Text(
-          "Nutrition Summary",
-          style: TextStyle(fontSize: 18, color: Colors.white, fontWeight: FontWeight.bold),
+          "Nutrition Analytics",
+          style: TextStyle(fontSize: 16, color: Colors.white),
         ),
         backgroundColor: Color(0xFF2E96B2),
         foregroundColor: Colors.white,
         elevation: 0,
-        centerTitle: true,
       ),
       body: SingleChildScrollView(
         padding: const EdgeInsets.all(16),
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
+            // Personalization Header
             if (_userName != null || _userAge != null)
               _buildPersonalizedHeader(),
 
+            // Summary Card (with integrated alerts)
             _buildSummaryCard(),
             const SizedBox(height: 16),
 
-            if (isTimeBasedFilter && _totalCalories > 0)
-              _buildAnalyticsSection()
-            else
-              _buildSuggestionsSection(allSuggestions),
+            // Show content based on whether there are meals
+            if (filteredMeals.isNotEmpty) ...[
+              // Show analytics if there are meals AND it's a time-based filter
+              if (isTimeBasedFilter)
+                _buildAnalyticsSection()
+              else
+                _buildSuggestionsSection(allSuggestions),
+            ] else ...[
+              // Show "no data" suggestions section when there are no meals
+              _buildNoDataSection(),
+            ],
 
             const SizedBox(height: 20),
           ],
@@ -850,7 +911,7 @@ class _NutritionAnalyticsPageState extends State<NutritionAnalyticsPage> {
     String ageInfo = "";
     if (_userAge != null) {
       final ageGroup = _getAgeGroupDescription(_userAge);
-      ageInfo = " • ${_userAge} years ($ageGroup)";
+      ageInfo = " • ${_userAge} years old ($ageGroup)";
     }
 
     return Container(
@@ -869,31 +930,31 @@ class _NutritionAnalyticsPageState extends State<NutritionAnalyticsPage> {
       ),
       child: Row(
         children: [
-          Icon(Icons.person_rounded, color: Color(0xFF2E96B2), size: 28),
+          Icon(Icons.person_rounded, color: Color(0xFF2E96B2), size: 24),
           const SizedBox(width: 12),
           Expanded(
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
                 Text(
-                  _userName != null ? "For $_userName" : "Your Analysis",
+                  "Personalized Analysis${_userName != null ? ' for: $_userName' : ''}",
                   style: TextStyle(
-                    fontSize: 18,
+                    fontSize: 16,
                     fontWeight: FontWeight.bold,
                     color: Colors.grey[800],
                   ),
                 ),
                 if (ageInfo.isNotEmpty)
                   Text(
-                    "Age-based advice$ageInfo",
+                    "Age-based recommendations$ageInfo",
                     style: TextStyle(
-                      fontSize: 14,
+                      fontSize: 12,
                       color: Colors.grey[600],
                     ),
                   ),
                 if (_userAge == null)
                   Text(
-                    "Set your age in profile for personalized advice",
+                    "⚠️ Set your age in profile for better recommendations",
                     style: TextStyle(
                       fontSize: 12,
                       color: Colors.orange,
@@ -910,7 +971,173 @@ class _NutritionAnalyticsPageState extends State<NutritionAnalyticsPage> {
   Widget _buildSummaryCard() {
     final filterDays = _calculateFilterDays();
     final shouldUseAverage = _shouldUseAverageValues();
+    final filteredMeals = _getFilteredMeals();
 
+    // If no meals, show "no data" summary
+    if (filteredMeals.isEmpty) {
+      return Container(
+        padding: const EdgeInsets.all(16),
+        decoration: BoxDecoration(
+          color: Colors.white,
+          borderRadius: BorderRadius.circular(16),
+          boxShadow: [
+            BoxShadow(
+              color: Colors.black.withOpacity(0.05),
+              blurRadius: 12,
+              offset: const Offset(0, 4),
+            ),
+          ],
+        ),
+        child: Column(
+          children: [
+            // Header
+            Row(
+              children: [
+                Container(
+                  padding: const EdgeInsets.all(6),
+                  decoration: BoxDecoration(
+                    color: Color(0xFF2E96B2).withOpacity(0.1),
+                    borderRadius: BorderRadius.circular(10),
+                  ),
+                  child: Icon(Icons.analytics_rounded, color: Color(0xFF2E96B2), size: 20),
+                ),
+                const SizedBox(width: 10),
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(
+                        "Nutrition Summary",
+                        style: TextStyle(
+                          fontSize: 16,
+                          fontWeight: FontWeight.bold,
+                          color: Colors.grey[800],
+                        ),
+                      ),
+                      Text(
+                        _getFilterDescription(),
+                        style: TextStyle(
+                          fontSize: 12,
+                          color: Colors.grey[600],
+                        ),
+                      ),
+                      if (_userAge != null)
+                        Text(
+                          "Daily goal: ${_dailyCalorieGoal.toInt()} kcal (age-adjusted)",
+                          style: TextStyle(
+                            fontSize: 11,
+                            color: Color(0xFF2E96B2),
+                            fontWeight: FontWeight.w500,
+                          ),
+                        ),
+                    ],
+                  ),
+                ),
+              ],
+            ),
+            const SizedBox(height: 16),
+
+            // No Data Message
+            Container(
+              padding: const EdgeInsets.all(16),
+              decoration: BoxDecoration(
+                color: Colors.grey[50],
+                borderRadius: BorderRadius.circular(12),
+                border: Border.all(color: Colors.grey),
+              ),
+              child: Column(
+                children: [
+                  Icon(
+                    Icons.restaurant_menu_outlined,
+                    size: 36,
+                    color: Colors.grey[400],
+                  ),
+                  const SizedBox(height: 12),
+                  Text(
+                    "No Meals Logged",
+                    style: TextStyle(
+                      fontSize: 14,
+                      fontWeight: FontWeight.bold,
+                      color: Colors.grey[700],
+                    ),
+                  ),
+                  const SizedBox(height: 8),
+                  Text(
+                    "Log meals to see your nutrition summary",
+                    textAlign: TextAlign.center,
+                    style: TextStyle(
+                      fontSize: 12,
+                      color: Colors.grey[600],
+                    ),
+                  ),
+                ],
+              ),
+            ),
+            const SizedBox(height: 16),
+
+            // Placeholder progress bars (showing 0%)
+            _buildProgressBar(
+              label: shouldUseAverage ? "Average Calories" : "Calories",
+              value: 0,
+              goal: _dailyCalorieGoal,
+              unit: "kcal",
+              color: Colors.grey,
+              percentage: 0,
+              isAverage: shouldUseAverage,
+              hasData: false,
+            ),
+            const SizedBox(height: 12),
+
+            // Macronutrient Progress (placeholder)
+            Row(
+              children: [
+                Expanded(
+                  child: _buildMiniProgressBar(
+                    label: "Protein",
+                    value: 0,
+                    goal: _dailyProteinGoal,
+                    unit: "g",
+                    color: Colors.blue,
+                    percentage: 0,
+                    isAverage: shouldUseAverage,
+                    hasData: false,
+                  ),
+                ),
+                const SizedBox(width: 12),
+                Expanded(
+                  child: _buildMiniProgressBar(
+                    label: "Carbs",
+                    value: 0,
+                    goal: _dailyCarbsGoal,
+                    unit: "g",
+                    color: Colors.green,
+                    percentage: 0,
+                    isAverage: shouldUseAverage,
+                    hasData: false,
+                  ),
+                ),
+                const SizedBox(width: 12),
+                Expanded(
+                  child: _buildMiniProgressBar(
+                    label: "Fat",
+                    value: 0,
+                    goal: _dailyFatGoal,
+                    unit: "g",
+                    color: Colors.amber,
+                    percentage: 0,
+                    isAverage: shouldUseAverage,
+                    hasData: false,
+                  ),
+                ),
+              ],
+            ),
+          ],
+        ),
+      );
+    }
+
+    // Existing code for when there ARE meals...
+    // Calculate appropriate values
     double displayCalories = _totalCalories;
     double displayProtein = _totalProtein;
     double displayCarbs = _totalCarbs;
@@ -923,6 +1150,7 @@ class _NutritionAnalyticsPageState extends State<NutritionAnalyticsPage> {
       displayFat = _totalFat / filterDays;
     }
 
+    // Calculate percentages of GOAL
     final double caloriePercentage =
     _totalCalories > 0 ? (displayCalories / _dailyCalorieGoal) * 100 : 0.0;
     final double proteinPercentage =
@@ -931,6 +1159,30 @@ class _NutritionAnalyticsPageState extends State<NutritionAnalyticsPage> {
     _totalCalories > 0 ? (displayCarbs / _dailyCarbsGoal) * 100 : 0.0;
     final double fatPercentage =
     _totalCalories > 0 ? (displayFat / _dailyFatGoal) * 100 : 0.0;
+
+    // Determine calorie status
+    Color calorieStatusColor;
+    String calorieStatusText = "";
+    List<String> calorieRisks = [];
+
+    if (caloriePercentage < 50) {
+      calorieStatusColor = Colors.red;
+      calorieStatusText = "Very Low Calories";
+      calorieRisks = _getCalorieRisks(caloriePercentage);
+    } else if (caloriePercentage > 150) {
+      calorieStatusColor = Colors.red;
+      calorieStatusText = "Very High Calories";
+      calorieRisks = _getCalorieRisks(caloriePercentage);
+    } else if (caloriePercentage > 120) {
+      calorieStatusColor = Colors.orange;
+      calorieStatusText = "Slightly High";
+    } else if (caloriePercentage < 80) {
+      calorieStatusColor = Colors.green;
+      calorieStatusText = "Slightly Low";
+    } else {
+      calorieStatusColor = Colors.green;
+      calorieStatusText = "Good Balance";
+    }
 
     return Container(
       padding: const EdgeInsets.all(16),
@@ -947,25 +1199,26 @@ class _NutritionAnalyticsPageState extends State<NutritionAnalyticsPage> {
       ),
       child: Column(
         children: [
+          // Header with age info
           Row(
             children: [
               Container(
-                padding: const EdgeInsets.all(8),
+                padding: const EdgeInsets.all(6),
                 decoration: BoxDecoration(
                   color: Color(0xFF2E96B2).withOpacity(0.1),
-                  borderRadius: BorderRadius.circular(12),
+                  borderRadius: BorderRadius.circular(10),
                 ),
-                child: Icon(Icons.analytics_rounded, color: Color(0xFF2E96B2), size: 24),
+                child: Icon(Icons.analytics_rounded, color: Color(0xFF2E96B2), size: 20),
               ),
-              const SizedBox(width: 12),
+              const SizedBox(width: 10),
               Expanded(
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
                     Text(
-                      "Daily Summary",
+                      "Nutrition Summary",
                       style: TextStyle(
-                        fontSize: 18,
+                        fontSize: 16,
                         fontWeight: FontWeight.bold,
                         color: Colors.grey[800],
                       ),
@@ -973,17 +1226,17 @@ class _NutritionAnalyticsPageState extends State<NutritionAnalyticsPage> {
                     Text(
                       _getFilterDescription(),
                       style: TextStyle(
-                        fontSize: 14,
+                        fontSize: 12,
                         color: Colors.grey[600],
                       ),
                     ),
                     if (_userAge != null && _totalCalories > 0)
                       Text(
                         shouldUseAverage
-                            ? "Avg: ${displayCalories.toInt()}/${_dailyCalorieGoal.toInt()} kcal"
-                            : "Goal: ${_dailyCalorieGoal.toInt()} kcal (age-adjusted)",
+                            ? "Daily average: ${displayCalories.toInt()} / ${_dailyCalorieGoal.toInt()} kcal"
+                            : "Daily goal: ${_dailyCalorieGoal.toInt()} kcal (age-adjusted)",
                         style: TextStyle(
-                          fontSize: 13,
+                          fontSize: 11,
                           color: Color(0xFF2E96B2),
                           fontWeight: FontWeight.w500,
                         ),
@@ -993,20 +1246,95 @@ class _NutritionAnalyticsPageState extends State<NutritionAnalyticsPage> {
               ),
             ],
           ),
-          const SizedBox(height: 20),
+          const SizedBox(height: 16),
 
+          // Calorie Status Alert (only if extreme)
+          if (caloriePercentage < 50 || caloriePercentage > 150)
+            Container(
+              padding: const EdgeInsets.all(12),
+              margin: const EdgeInsets.only(bottom: 16),
+              decoration: BoxDecoration(
+                color: calorieStatusColor.withOpacity(0.1),
+                borderRadius: BorderRadius.circular(12),
+                border: Border.all(color: calorieStatusColor.withOpacity(0.3)),
+              ),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Row(
+                    children: [
+                      Icon(
+                        Icons.warning_amber_rounded,
+                        color: calorieStatusColor,
+                        size: 20,
+                      ),
+                      const SizedBox(width: 8),
+                      Text(
+                        calorieStatusText,
+                        style: TextStyle(
+                          fontSize: 14,
+                          fontWeight: FontWeight.bold,
+                          color: calorieStatusColor,
+                        ),
+                      ),
+                    ],
+                  ),
+                  const SizedBox(height: 8),
+                  Text(
+                    _userAge != null && _userAge! >= 65
+                        ? "Important for your health:"
+                        : "Potential Health Risks:",
+                    style: TextStyle(
+                      fontSize: 12,
+                      fontWeight: FontWeight.w600,
+                      color: Colors.grey[800],
+                    ),
+                  ),
+                  const SizedBox(height: 4),
+                  // Show risks based on user age
+                  ...calorieRisks.map((risk) => Padding(
+                    padding: const EdgeInsets.only(bottom: 4),
+                    child: Row(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Icon(
+                          Icons.circle,
+                          size: 6,
+                          color: calorieStatusColor,
+                        ),
+                        const SizedBox(width: 8),
+                        Expanded(
+                          child: Text(
+                            risk,
+                            style: TextStyle(
+                              fontSize: _userAge != null && _userAge! >= 65 ? 14 : 12,
+                              color: Colors.grey[700],
+                            ),
+                          ),
+                        ),
+                      ],
+                    ),
+                  )),
+                ],
+              ),
+            ),
+
+          // Calorie Progress
           _buildProgressBar(
-            label: shouldUseAverage ? "Avg Calories" : "Calories",
+            label: shouldUseAverage ? "Average Calories" : "Calories",
             value: displayCalories,
             goal: _dailyCalorieGoal,
             unit: "kcal",
-            color: Colors.red, // Always red now
-            percentage: caloriePercentage > 100 ? 100.0 : caloriePercentage,
+            color: caloriePercentage < 50 ? Colors.red :
+            caloriePercentage > 150 ? Colors.red :
+            caloriePercentage > 120 ? Colors.orange : Colors.green,
+            percentage: caloriePercentage,
             isAverage: shouldUseAverage,
             hasData: _totalCalories > 0,
           ),
-          const SizedBox(height: 16),
+          const SizedBox(height: 12),
 
+          // Macronutrient Progress
           Row(
             children: [
               Expanded(
@@ -1016,7 +1344,7 @@ class _NutritionAnalyticsPageState extends State<NutritionAnalyticsPage> {
                   goal: _dailyProteinGoal,
                   unit: "g",
                   color: Colors.blue,
-                  percentage: proteinPercentage > 100 ? 100.0 : proteinPercentage,
+                  percentage: proteinPercentage,
                   isAverage: shouldUseAverage,
                   hasData: _totalCalories > 0,
                 ),
@@ -1029,7 +1357,7 @@ class _NutritionAnalyticsPageState extends State<NutritionAnalyticsPage> {
                   goal: _dailyCarbsGoal,
                   unit: "g",
                   color: Colors.green,
-                  percentage: carbsPercentage > 100 ? 100.0 : carbsPercentage,
+                  percentage: carbsPercentage,
                   isAverage: shouldUseAverage,
                   hasData: _totalCalories > 0,
                 ),
@@ -1042,7 +1370,7 @@ class _NutritionAnalyticsPageState extends State<NutritionAnalyticsPage> {
                   goal: _dailyFatGoal,
                   unit: "g",
                   color: Colors.amber,
-                  percentage: fatPercentage > 100 ? 100.0 : fatPercentage,
+                  percentage: fatPercentage,
                   isAverage: shouldUseAverage,
                   hasData: _totalCalories > 0,
                 ),
@@ -1064,10 +1392,6 @@ class _NutritionAnalyticsPageState extends State<NutritionAnalyticsPage> {
     required bool isAverage,
     required bool hasData,
   }) {
-    final isOverGoal = value > goal;
-    final displayPercentage = isOverGoal ? 100.0 : percentage;
-    final displayColor = isOverGoal ? Colors.red : color;
-
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
@@ -1077,57 +1401,52 @@ class _NutritionAnalyticsPageState extends State<NutritionAnalyticsPage> {
             Text(
               label,
               style: TextStyle(
-                fontSize: 16,
+                fontSize: 14,
                 fontWeight: FontWeight.w600,
                 color: Colors.grey[700],
               ),
             ),
             Text(
-              hasData
-                  ? "${value.toInt()}$unit"
-                  : "No data",
+              hasData ? "${value.toInt()}/${goal.toInt()} $unit" : "No data",
               style: TextStyle(
-                fontSize: 16,
+                fontSize: 14,
                 fontWeight: FontWeight.bold,
-                color: hasData ? displayColor : Colors.grey[400],
+                color: hasData ? color : Colors.grey[400],
               ),
             ),
           ],
         ),
-        const SizedBox(height: 8),
+        const SizedBox(height: 6),
         Stack(
           children: [
             Container(
-              height: 10,
+              height: 8,
               decoration: BoxDecoration(
                 color: Colors.grey[200],
-                borderRadius: BorderRadius.circular(5),
+                borderRadius: BorderRadius.circular(4),
               ),
             ),
             if (hasData)
               Container(
-                height: 10,
-                width: displayPercentage > 100
-                    ? double.infinity
-                    : MediaQuery.of(context).size.width * (displayPercentage / 100) * 0.8,
+                height: 8,
+                width: percentage > 100 ? double.infinity : MediaQuery.of(context).size.width * (percentage / 100) * 0.8,
                 decoration: BoxDecoration(
-                  color: displayColor,
-                  borderRadius: BorderRadius.circular(5),
+                  color: color,
+                  borderRadius: BorderRadius.circular(4),
                 ),
               ),
           ],
         ),
-        const SizedBox(height: 6),
+        const SizedBox(height: 4),
         Text(
           hasData
               ? isAverage
-              ? "${displayPercentage.toInt()}% of goal (average)"
-              : "${displayPercentage.toInt()}% of goal"
-              : "Add meals to see progress",
+              ? "${percentage.toInt()}% of daily goal (average)"
+              : "${percentage.toInt()}% of daily goal"
+              : "Add meals to see your progress",
           style: TextStyle(
-            fontSize: 14,
-            color: hasData ? (isOverGoal ? Colors.red : Colors.grey[600]) : Colors.grey[400],
-            fontWeight: isOverGoal ? FontWeight.bold : FontWeight.normal,
+            fontSize: 12,
+            color: hasData ? Colors.grey[600] : Colors.grey[400],
           ),
         ),
       ],
@@ -1144,10 +1463,6 @@ class _NutritionAnalyticsPageState extends State<NutritionAnalyticsPage> {
     required bool isAverage,
     required bool hasData,
   }) {
-    final isOverGoal = value > goal;
-    final displayPercentage = isOverGoal ? 100.0 : percentage;
-    final displayColor = isOverGoal ? Colors.red : color;
-
     return Column(
       children: [
         Row(
@@ -1156,38 +1471,40 @@ class _NutritionAnalyticsPageState extends State<NutritionAnalyticsPage> {
             Text(
               label.substring(0, 1),
               style: TextStyle(
-                fontSize: 14,
+                fontSize: 12,
                 fontWeight: FontWeight.bold,
-                color: hasData ? displayColor : Colors.grey[400],
+                color: hasData ? color : Colors.grey[400],
               ),
             ),
             Text(
               hasData
-                  ? "${value.toInt()}$unit"
+                  ? isAverage
+                  ? "${value.toStringAsFixed(1)}$unit"
+                  : "${value.toInt()}$unit"
                   : "--",
               style: TextStyle(
-                fontSize: 14,
+                fontSize: 12,
                 fontWeight: FontWeight.bold,
                 color: hasData ? Colors.grey[700] : Colors.grey[400],
               ),
             ),
           ],
         ),
-        const SizedBox(height: 6),
+        const SizedBox(height: 4),
         Container(
-          height: 6,
+          height: 4,
           decoration: BoxDecoration(
             color: Colors.grey[200],
-            borderRadius: BorderRadius.circular(3),
+            borderRadius: BorderRadius.circular(2),
           ),
           child: hasData
               ? FractionallySizedBox(
             alignment: Alignment.centerLeft,
-            widthFactor: displayPercentage > 100 ? 1.0 : displayPercentage / 100,
+            widthFactor: percentage > 100 ? 1.0 : percentage / 100,
             child: Container(
               decoration: BoxDecoration(
-                color: displayColor,
-                borderRadius: BorderRadius.circular(3),
+                color: color,
+                borderRadius: BorderRadius.circular(2),
               ),
             ),
           )
@@ -1198,6 +1515,7 @@ class _NutritionAnalyticsPageState extends State<NutritionAnalyticsPage> {
   }
 
   Widget _buildAnalyticsSection() {
+    // Only show analytics if there's data
     if (_totalCalories <= 0) {
       return _buildNoDataSection();
     }
@@ -1205,6 +1523,7 @@ class _NutritionAnalyticsPageState extends State<NutritionAnalyticsPage> {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
+        // Pie Chart Section
         Container(
           padding: const EdgeInsets.all(16),
           decoration: BoxDecoration(
@@ -1222,23 +1541,24 @@ class _NutritionAnalyticsPageState extends State<NutritionAnalyticsPage> {
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
               Text(
-                "Nutrient Breakdown",
+                "Macronutrient Distribution",
                 style: TextStyle(
-                  fontSize: 18,
+                  fontSize: 16,
                   fontWeight: FontWeight.bold,
                   color: Colors.grey[800],
                 ),
               ),
               const SizedBox(height: 8),
               Text(
-                "Calories from each type",
+                "Calories from each macronutrient",
                 style: TextStyle(
-                  fontSize: 14,
+                  fontSize: 12,
                   color: Colors.grey[600],
                 ),
               ),
               const SizedBox(height: 16),
 
+              // Pie Chart (only if there are calories)
               if (_pieChartData.isNotEmpty)
                 SizedBox(
                   height: 300,
@@ -1250,11 +1570,11 @@ class _NutritionAnalyticsPageState extends State<NutritionAnalyticsPage> {
                         yValueMapper: (NutritionData data, _) => data.value,
                         pointColorMapper: (NutritionData data, _) => data.color,
                         dataLabelMapper: (NutritionData data, _) =>
-                        '${data.category}\n${((data.value / _totalCalories) * 100).toStringAsFixed(0)}%',
+                        '${data.category}\n${((data.value / _totalCalories) * 100).toStringAsFixed(1)}%',
                         dataLabelSettings: const DataLabelSettings(
                           isVisible: true,
                           labelPosition: ChartDataLabelPosition.outside,
-                          textStyle: TextStyle(fontSize: 14),
+                          textStyle: TextStyle(fontSize: 12),
                         ),
                         explode: true,
                         explodeIndex: 0,
@@ -1278,7 +1598,7 @@ class _NutritionAnalyticsPageState extends State<NutritionAnalyticsPage> {
                       Icon(Icons.pie_chart_outline_rounded, size: 48, color: Colors.grey[400]),
                       SizedBox(height: 12),
                       Text(
-                        "No data yet",
+                        "No nutrition data available",
                         style: TextStyle(
                           fontSize: 16,
                           color: Colors.grey[500],
@@ -1293,6 +1613,7 @@ class _NutritionAnalyticsPageState extends State<NutritionAnalyticsPage> {
 
         const SizedBox(height: 16),
 
+        // Trend Chart Section
         if (_trendData.isNotEmpty && _trendData.any((data) => data.calories > 0)) ...[
           Container(
             padding: const EdgeInsets.all(16),
@@ -1313,7 +1634,7 @@ class _NutritionAnalyticsPageState extends State<NutritionAnalyticsPage> {
                 Text(
                   "Calorie Trends",
                   style: TextStyle(
-                    fontSize: 18,
+                    fontSize: 16,
                     fontWeight: FontWeight.bold,
                     color: Colors.grey[800],
                   ),
@@ -1322,12 +1643,13 @@ class _NutritionAnalyticsPageState extends State<NutritionAnalyticsPage> {
                 Text(
                   _getTrendDescription(),
                   style: TextStyle(
-                    fontSize: 14,
+                    fontSize: 12,
                     color: Colors.grey[600],
                   ),
                 ),
                 const SizedBox(height: 16),
 
+                // Line Chart
                 SizedBox(
                   height: 250,
                   child: SfCartesianChart(
@@ -1357,6 +1679,7 @@ class _NutritionAnalyticsPageState extends State<NutritionAnalyticsPage> {
           const SizedBox(height: 16),
         ],
 
+        // Suggestions Section
         _buildSuggestionsSection(_getAllSuggestions()),
       ],
     );
@@ -1371,7 +1694,7 @@ class _NutritionAnalyticsPageState extends State<NutritionAnalyticsPage> {
           boxShadow: [
             BoxShadow(
               color: Colors.black.withOpacity(0.05),
-              blurRadius:12,
+              blurRadius: 12,
               offset: const Offset(0, 4),
             ),
           ],
@@ -1385,9 +1708,9 @@ class _NutritionAnalyticsPageState extends State<NutritionAnalyticsPage> {
             ),
             const SizedBox(height: 16),
             Text(
-              "No Data Yet",
+              "No Nutrition Data Available",
               style: TextStyle(
-                fontSize: 20,
+                fontSize: 18,
                 fontWeight: FontWeight.bold,
                 color: Colors.grey[700],
               ),
@@ -1397,7 +1720,7 @@ class _NutritionAnalyticsPageState extends State<NutritionAnalyticsPage> {
               _getNoDataMessage(),
               textAlign: TextAlign.center,
               style: TextStyle(
-                fontSize: 16,
+                fontSize: 14,
                 color: Colors.grey[600],
               ),
             ),
@@ -1405,7 +1728,7 @@ class _NutritionAnalyticsPageState extends State<NutritionAnalyticsPage> {
             ElevatedButton(
               style: ElevatedButton.styleFrom(
                 backgroundColor: Color(0xFF2E96B2),
-                padding: const EdgeInsets.symmetric(horizontal: 24, vertical: 14),
+                padding: const EdgeInsets.symmetric(horizontal: 24, vertical: 12),
                 shape: RoundedRectangleBorder(
                   borderRadius: BorderRadius.circular(10),
                 ),
@@ -1414,7 +1737,7 @@ class _NutritionAnalyticsPageState extends State<NutritionAnalyticsPage> {
                 Navigator.pop(context);
               },
               child: Text(
-                "Add First Meal",
+                "Add Your First Meal",
                 style: TextStyle(
                   fontSize: 16,
                   fontWeight: FontWeight.w600,
@@ -1430,32 +1753,33 @@ class _NutritionAnalyticsPageState extends State<NutritionAnalyticsPage> {
   String _getNoDataMessage() {
     switch (widget.filterType) {
       case 'Today':
-        return "Add your first meal today to start tracking.";
+        return "You haven't logged any meals today. Add your first meal to start tracking your nutrition!";
       case 'Yesterday':
-        return "No meals yesterday.";
+        return "No meals were logged yesterday.";
       case 'Custom Date':
         return widget.selectedDate != null
-            ? "No meals on ${DateFormat('MMM dd').format(widget.selectedDate!)}"
-            : "No data.";
+            ? "No meals logged on ${DateFormat('MMM dd, yyyy').format(widget.selectedDate!)}"
+            : "No data for selected date.";
       case 'Last 7 Days':
-        return "No meals in the last 7 days.";
+        return "No meals logged in the last 7 days.";
       case 'This Month':
-        return "No meals this month.";
+        return "No meals logged this month.";
       case 'All Time':
-        return "Add your first meal to see your nutrition.";
+        return "No meals logged yet. Add your first meal to see your nutrition analytics!";
       default:
-        return "No data for selected filter.";
+        return "No nutrition data available for the selected filter.";
     }
   }
 
   Widget _buildSuggestionsSection(List<NutritionSuggestion> suggestions) {
-    final isElderly = _userAge != null && _userAge! >= 65;
-
+    // Show empty state if no suggestions AND no calories
     if (suggestions.isEmpty) {
-      if (_totalCalories <= 0) {
+      final filteredMeals = _getFilteredMeals();
+      if (filteredMeals.isEmpty) {
         return _buildNoDataSection();
       }
 
+      // Only show "Great Nutrition Balance" if there are actual calories
       return Container(
         padding: const EdgeInsets.all(16),
         decoration: BoxDecoration(
@@ -1478,23 +1802,23 @@ class _NutritionAnalyticsPageState extends State<NutritionAnalyticsPage> {
             ),
             const SizedBox(height: 12),
             Text(
-              isElderly
-                  ? "Great Nutrition!"
-                  : "Excellent Nutrition Balance!",
+              _userAge != null && _userAge! >= 65
+                  ? "Perfect Nutrition for Healthy Aging!"
+                  : "Great Nutrition Balance!",
               style: TextStyle(
-                fontSize: 20,
+                fontSize: 18,
                 fontWeight: FontWeight.bold,
                 color: Colors.green,
               ),
             ),
             const SizedBox(height: 8),
             Text(
-              isElderly
-                  ? "Your nutrition supports healthy aging."
-                  : "Your nutrition is well-balanced and supports optimal health!",
+              _userAge != null && _userAge! >= 65
+                  ? "Your nutrition looks excellent for maintaining health and vitality as you age!"
+                  : "Your nutrition looks well-balanced. Keep up the good work!",
               textAlign: TextAlign.center,
               style: TextStyle(
-                fontSize: 16,
+                fontSize: 14,
                 color: Colors.grey[600],
               ),
             ),
@@ -1522,14 +1846,14 @@ class _NutritionAnalyticsPageState extends State<NutritionAnalyticsPage> {
           Row(
             children: [
               Container(
-                padding: const EdgeInsets.all(8),
+                padding: const EdgeInsets.all(6),
                 decoration: BoxDecoration(
                   color: Color(0xFF2E96B2).withOpacity(0.1),
-                  borderRadius: BorderRadius.circular(12),
+                  borderRadius: BorderRadius.circular(10),
                 ),
-                child: Icon(Icons.lightbulb_rounded, color: Color(0xFF2E96B2), size: 24),
+                child: Icon(Icons.lightbulb_rounded, color: Color(0xFF2E96B2), size: 20),
               ),
-              const SizedBox(width: 12),
+              const SizedBox(width: 10),
               Text(
                 "Personalized Suggestions",
                 style: TextStyle(
@@ -1542,23 +1866,24 @@ class _NutritionAnalyticsPageState extends State<NutritionAnalyticsPage> {
           ),
           const SizedBox(height: 12),
           Text(
-            isElderly
-                ? "Based on your age and nutrition data:"
-                : "Based on your age and nutrition data, here are personalized recommendations and risk assessments:",
+            _userAge != null
+                ? "Based on your age and nutrition data, here are personalized recommendations:"
+                : "Based on your nutrition data, here are some recommendations:",
             style: TextStyle(
-              fontSize: 16,
+              fontSize: 14,
               color: Colors.grey[600],
             ),
           ),
           const SizedBox(height: 16),
 
-          ...suggestions.map((suggestion) => _buildSuggestionCard(suggestion, isElderly)),
+          // Suggestions List
+          ...suggestions.map((suggestion) => _buildSuggestionCard(suggestion)),
         ],
       ),
     );
   }
 
-  Widget _buildSuggestionCard(NutritionSuggestion suggestion, bool isElderly) {
+  Widget _buildSuggestionCard(NutritionSuggestion suggestion) {
     Color cardColor;
     Color iconColor;
 
@@ -1586,11 +1911,10 @@ class _NutritionAnalyticsPageState extends State<NutritionAnalyticsPage> {
       ),
       child: ExpansionTile(
         tilePadding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
-        leading: Icon(suggestion.icon, color: iconColor, size: 24),
+        leading: Icon(suggestion.icon, color: iconColor),
         title: Text(
-          suggestion.title.replaceAll('⚠️', '').trim(),
+          suggestion.title,
           style: TextStyle(
-            fontSize: 16,
             fontWeight: FontWeight.w600,
             color: Colors.grey[800],
           ),
@@ -1605,46 +1929,68 @@ class _NutritionAnalyticsPageState extends State<NutritionAnalyticsPage> {
                   suggestion.message,
                   style: TextStyle(
                     color: Colors.grey[700],
-                    fontSize: 15,
+                    fontSize: 14,
                   ),
                 ),
                 const SizedBox(height: 12),
+
+                // Show risks if available
+                if (suggestion.risks.isNotEmpty) ...[
+                  Text(
+                    _userAge != null && _userAge! >= 65
+                        ? "Health Considerations:"
+                        : "Potential Health Risks:",
+                    style: TextStyle(
+                      fontWeight: FontWeight.w600,
+                      color: Colors.grey[800],
+                    ),
+                  ),
+                  const SizedBox(height: 8),
+                  ...suggestion.risks.map((risk) => Padding(
+                    padding: const EdgeInsets.only(bottom: 6),
+                    child: Row(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Icon(Icons.warning_amber_rounded, color: Colors.red, size: 18),
+                        const SizedBox(width: 6),
+                        Expanded(
+                          child: Text(
+                            risk,
+                            style: TextStyle(
+                              color: Colors.red,
+                              fontSize: _userAge != null && _userAge! >= 65 ? 14 : 12,
+                              fontWeight: FontWeight.w500,
+                            ),
+                          ),
+                        ),
+                      ],
+                    ),
+                  )),
+                  const SizedBox(height: 12),
+                ],
+
                 if (suggestion.recommendations.isNotEmpty) ...[
                   Text(
-                    isElderly ? "Tips:" : "Recommendations & Risks:",
+                    "Recommendations:",
                     style: TextStyle(
-                      fontSize: 16,
                       fontWeight: FontWeight.w600,
                       color: Colors.grey[800],
                     ),
                   ),
                   const SizedBox(height: 8),
                   ...suggestion.recommendations.map((recommendation) => Padding(
-                    padding: const EdgeInsets.only(bottom: 8),
+                    padding: const EdgeInsets.only(bottom: 6),
                     child: Row(
                       crossAxisAlignment: CrossAxisAlignment.start,
                       children: [
-                        // For elderly: simple checkmark, for others: warning icon for risks
-                        isElderly
-                            ? Icon(Icons.check_circle_outline_rounded, color: iconColor, size: 20)
-                            : recommendation.startsWith('⚠️')
-                            ? Icon(Icons.warning_amber_rounded, color: Colors.red, size: 18)
-                            : Icon(Icons.check_circle_outline_rounded, color: iconColor, size: 20),
-                        const SizedBox(width: 8),
+                        Icon(Icons.chevron_right_rounded, color: iconColor, size: 20),
+                        const SizedBox(width: 6),
                         Expanded(
                           child: Text(
-                            // Remove warning emoji for display
-                            recommendation.startsWith('⚠️')
-                                ? recommendation.substring(2).trim()
-                                : recommendation,
+                            recommendation,
                             style: TextStyle(
-                              color: !isElderly && recommendation.startsWith('⚠️')
-                                  ? Colors.red
-                                  : Colors.grey[700],
-                              fontSize: 15,
-                              fontWeight: !isElderly && recommendation.startsWith('⚠️')
-                                  ? FontWeight.w600
-                                  : FontWeight.normal,
+                              color: Colors.grey[700],
+                              fontSize: 14,
                             ),
                           ),
                         ),
@@ -1663,39 +2009,39 @@ class _NutritionAnalyticsPageState extends State<NutritionAnalyticsPage> {
   String _getFilterDescription() {
     switch (widget.filterType) {
       case 'Today':
-        return "Today's summary";
+        return "Today's nutrition analysis";
       case 'Yesterday':
-        return "Yesterday's summary";
+        return "Yesterday's nutrition analysis";
       case 'Custom Date':
         return widget.selectedDate != null
-            ? "${DateFormat('MMM dd').format(widget.selectedDate!)}"
-            : "Selected date";
+            ? "Analysis for ${DateFormat('MMM dd, yyyy').format(widget.selectedDate!)}"
+            : "Custom date analysis";
       case 'Last 7 Days':
-        return "7-day average";
+        return "7-day nutrition trend analysis (showing daily averages)";
       case 'This Month':
-        return "Monthly average";
+        return "Monthly nutrition overview (showing daily averages)";
       case 'All Time':
-        return "Overall average";
+        return "Complete nutrition history (showing daily averages)";
       default:
-        return "Summary";
+        return "Nutrition analysis";
     }
   }
 
   String _getTrendDescription() {
     switch (widget.filterType) {
       case 'Last 7 Days':
-        return "Daily calories last week";
+        return "Daily calorie intake over the past week";
       case 'This Month':
-        return "Daily calories this month";
+        return "Daily calorie intake this month";
       case 'All Time':
-        return "Monthly averages";
+        return "Monthly average calorie intake";
       default:
-        return "Trend";
+        return "Calorie trend";
     }
   }
 }
 
-// Data Models for Analytics
+// Data Models for Analytics (Keep these separate from MealLog)
 class NutritionData {
   final String category;
   final double value;
@@ -1717,6 +2063,7 @@ class NutritionSuggestion {
   final SuggestionType type;
   final IconData icon;
   final List<String> recommendations;
+  final List<String> risks;
 
   NutritionSuggestion({
     required this.title,
@@ -1724,6 +2071,7 @@ class NutritionSuggestion {
     required this.type,
     required this.icon,
     required this.recommendations,
+    this.risks = const [],
   });
 }
 
