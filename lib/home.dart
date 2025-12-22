@@ -307,7 +307,7 @@ class _HomePageState extends State<HomePage> with SingleTickerProviderStateMixin
   Widget build(BuildContext context) {
     final pages = [
       _homeContent(),
-      NutritionMealPage(),
+      NutritionMealPage(userName: userName),
       HydrationTrackerPage(),
       FamilyConnectScreen(),
     ];

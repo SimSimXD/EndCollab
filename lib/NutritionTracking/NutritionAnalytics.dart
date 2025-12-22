@@ -337,11 +337,32 @@ class _NutritionAnalyticsPageState extends State<NutritionAnalyticsPage> {
     );
 
     if (title.isNotEmpty) {
+      // Determine suggestion type based on calorie percentage
+      SuggestionType suggestionType;
+      IconData suggestionIcon;
+
+      if (caloriePercentage < 50) {
+        suggestionType = SuggestionType.warning;
+        suggestionIcon = Icons.warning_rounded;
+      } else if (caloriePercentage >= 50 && caloriePercentage < 80) {
+        suggestionType = SuggestionType.info;
+        suggestionIcon = Icons.info_rounded;
+      } else if (caloriePercentage >= 80 && caloriePercentage <= 100) {
+        suggestionType = SuggestionType.success;
+        suggestionIcon = Icons.check_circle_rounded;
+      } else if (caloriePercentage > 100 && caloriePercentage <= 120) {
+        suggestionType = SuggestionType.info;
+        suggestionIcon = Icons.info_rounded;
+      } else { // > 120%
+        suggestionType = SuggestionType.warning;
+        suggestionIcon = Icons.warning_rounded;
+      }
+
       suggestions.add(NutritionSuggestion(
         title: title,
         message: message,
-        type: caloriePercentage < 50 || caloriePercentage > 150 ? SuggestionType.warning : SuggestionType.info,
-        icon: caloriePercentage < 50 || caloriePercentage > 150 ? Icons.warning_rounded : Icons.info_rounded,
+        type: suggestionType,
+        icon: suggestionIcon,
         recommendations: recommendations,
       ));
     }
@@ -390,9 +411,18 @@ class _NutritionAnalyticsPageState extends State<NutritionAnalyticsPage> {
           "Include nutrient-dense foods like eggs, cheese, and whole grains",
           "Ensure adequate protein intake for muscle development"
         ];
-      } else if (caloriePercentage > 150) {
+      } else if (caloriePercentage > 100 && caloriePercentage <= 120) {
+        title = "Slightly High Calorie Intake";
+        message = "Your $calorieText is $percentageText. This is above your recommended intake.";
+        recommendations = [
+          "Monitor portion sizes",
+          "Focus on nutrient-dense foods",
+          "Increase physical activity",
+          "Limit sugary snacks and drinks"
+        ];
+      } else if (caloriePercentage > 120) {
         title = "⚠️ Excessive Calorie Intake";
-        message = "Your $calorieText is $percentageText. While active growth requires energy, this excessive intake poses health risks.";
+        message = "Your $calorieText is $percentageText. This excessive intake poses health risks.";
 
         String riskMessage;
         if (age == null) {
@@ -411,7 +441,7 @@ class _NutritionAnalyticsPageState extends State<NutritionAnalyticsPage> {
           "Limit sugary drinks and processed snacks",
           "Consult with a pediatric nutritionist"
         ];
-      } else if (caloriePercentage >= 80 && caloriePercentage <= 120) {
+      } else if (caloriePercentage >= 80 && caloriePercentage <= 100) {
         title = "Excellent Nutrition for Growth";
         message = "Perfect! Your $calorieText supports healthy growth and development.";
         recommendations = [
@@ -439,15 +469,23 @@ class _NutritionAnalyticsPageState extends State<NutritionAnalyticsPage> {
           "Eat more frequently",
           "Drink enough water"
         ];
-      } else if (caloriePercentage > 150) {
-        title = "Too Many Calories";
-        message = "Your $calorieText is $percentageText. Can harm health.";
+      } else if (caloriePercentage > 100 && caloriePercentage <= 120) {
+        title = "Slightly High Calories";
+        message = "Your $calorieText is $percentageText. Above your goal.";
         recommendations = [
           "Choose nutrient-dense foods",
           "Eat smaller portions",
           "Stay gently active"
         ];
-      } else if (caloriePercentage >= 80 && caloriePercentage <= 120) {
+      } else if (caloriePercentage > 120) {
+        title = "Too Many Calories";
+        message = "Your $calorieText is $percentageText. Can harm health.";
+        recommendations = [
+          "Focus on nutrient density over quantity",
+          "Practice portion control",
+          "Increase gentle activity"
+        ];
+      } else if (caloriePercentage >= 80 && caloriePercentage <= 100) {
         title = "Good Calories";
         message = "Your $calorieText is ideal for healthy aging.";
         recommendations = [
@@ -481,9 +519,20 @@ class _NutritionAnalyticsPageState extends State<NutritionAnalyticsPage> {
           "Ensure adequate protein intake for satiety and muscle preservation",
           "Monitor energy levels and adjust accordingly"
         ];
-      } else if (caloriePercentage > 150) {
+      } else if (caloriePercentage > 100 && caloriePercentage <= 120) {
+        title = "Moderately High Calorie Intake";
+        message = "Your $calorieText is $percentageText. This exceeds your daily goal and may lead to gradual weight gain.";
+        recommendations = [
+          "⚠️ Consistently exceeding calorie goals can lead to weight gain over time",
+          "Practice portion control at meals",
+          "Choose whole foods over processed options",
+          "Increase daily physical activity",
+          "Track food intake more carefully",
+          "Limit high-calorie beverages"
+        ];
+      } else if (caloriePercentage > 120) {
         title = "⚠️ High Calorie Intake - Health Risk Alert";
-        message = "Your $calorieText is $percentageText. This excessive intake increases risk of chronic diseases.";
+        message = "Your $calorieText is $percentageText. This excessive intake significantly increases risk of chronic diseases.";
         recommendations = [
           "⚠️ Potential risks: Weight gain, increased cardiovascular disease risk, type 2 diabetes, hypertension, metabolic syndrome, fatty liver disease, and certain cancers",
           "Focus on nutrient-dense foods over empty calories",
@@ -493,7 +542,7 @@ class _NutritionAnalyticsPageState extends State<NutritionAnalyticsPage> {
           "Include plenty of fiber-rich vegetables",
           "Consider tracking food intake more closely"
         ];
-      } else if (caloriePercentage >= 80 && caloriePercentage <= 120) {
+      } else if (caloriePercentage >= 80 && caloriePercentage <= 100) {
         title = "Excellent Calorie Balance";
         message = "Perfect! Your $calorieText supports optimal health and energy levels.";
         recommendations = [
@@ -951,8 +1000,8 @@ class _NutritionAnalyticsPageState extends State<NutritionAnalyticsPage> {
             value: displayCalories,
             goal: _dailyCalorieGoal,
             unit: "kcal",
-            color: Colors.red,
-            percentage: caloriePercentage,
+            color: Colors.red, // Always red now
+            percentage: caloriePercentage > 100 ? 100.0 : caloriePercentage,
             isAverage: shouldUseAverage,
             hasData: _totalCalories > 0,
           ),
@@ -967,7 +1016,7 @@ class _NutritionAnalyticsPageState extends State<NutritionAnalyticsPage> {
                   goal: _dailyProteinGoal,
                   unit: "g",
                   color: Colors.blue,
-                  percentage: proteinPercentage,
+                  percentage: proteinPercentage > 100 ? 100.0 : proteinPercentage,
                   isAverage: shouldUseAverage,
                   hasData: _totalCalories > 0,
                 ),
@@ -980,7 +1029,7 @@ class _NutritionAnalyticsPageState extends State<NutritionAnalyticsPage> {
                   goal: _dailyCarbsGoal,
                   unit: "g",
                   color: Colors.green,
-                  percentage: carbsPercentage,
+                  percentage: carbsPercentage > 100 ? 100.0 : carbsPercentage,
                   isAverage: shouldUseAverage,
                   hasData: _totalCalories > 0,
                 ),
@@ -993,7 +1042,7 @@ class _NutritionAnalyticsPageState extends State<NutritionAnalyticsPage> {
                   goal: _dailyFatGoal,
                   unit: "g",
                   color: Colors.amber,
-                  percentage: fatPercentage,
+                  percentage: fatPercentage > 100 ? 100.0 : fatPercentage,
                   isAverage: shouldUseAverage,
                   hasData: _totalCalories > 0,
                 ),
@@ -1015,6 +1064,10 @@ class _NutritionAnalyticsPageState extends State<NutritionAnalyticsPage> {
     required bool isAverage,
     required bool hasData,
   }) {
+    final isOverGoal = value > goal;
+    final displayPercentage = isOverGoal ? 100.0 : percentage;
+    final displayColor = isOverGoal ? Colors.red : color;
+
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
@@ -1030,11 +1083,13 @@ class _NutritionAnalyticsPageState extends State<NutritionAnalyticsPage> {
               ),
             ),
             Text(
-              hasData ? "${value.toInt()}/${goal.toInt()} $unit" : "No data",
+              hasData
+                  ? "${value.toInt()}$unit"
+                  : "No data",
               style: TextStyle(
                 fontSize: 16,
                 fontWeight: FontWeight.bold,
-                color: hasData ? color : Colors.grey[400],
+                color: hasData ? displayColor : Colors.grey[400],
               ),
             ),
           ],
@@ -1052,9 +1107,11 @@ class _NutritionAnalyticsPageState extends State<NutritionAnalyticsPage> {
             if (hasData)
               Container(
                 height: 10,
-                width: percentage > 100 ? double.infinity : MediaQuery.of(context).size.width * (percentage / 100) * 0.8,
+                width: displayPercentage > 100
+                    ? double.infinity
+                    : MediaQuery.of(context).size.width * (displayPercentage / 100) * 0.8,
                 decoration: BoxDecoration(
-                  color: color,
+                  color: displayColor,
                   borderRadius: BorderRadius.circular(5),
                 ),
               ),
@@ -1064,12 +1121,13 @@ class _NutritionAnalyticsPageState extends State<NutritionAnalyticsPage> {
         Text(
           hasData
               ? isAverage
-              ? "${percentage.toInt()}% of goal (average)"
-              : "${percentage.toInt()}% of goal"
+              ? "${displayPercentage.toInt()}% of goal (average)"
+              : "${displayPercentage.toInt()}% of goal"
               : "Add meals to see progress",
           style: TextStyle(
             fontSize: 14,
-            color: hasData ? Colors.grey[600] : Colors.grey[400],
+            color: hasData ? (isOverGoal ? Colors.red : Colors.grey[600]) : Colors.grey[400],
+            fontWeight: isOverGoal ? FontWeight.bold : FontWeight.normal,
           ),
         ),
       ],
@@ -1086,6 +1144,10 @@ class _NutritionAnalyticsPageState extends State<NutritionAnalyticsPage> {
     required bool isAverage,
     required bool hasData,
   }) {
+    final isOverGoal = value > goal;
+    final displayPercentage = isOverGoal ? 100.0 : percentage;
+    final displayColor = isOverGoal ? Colors.red : color;
+
     return Column(
       children: [
         Row(
@@ -1096,14 +1158,12 @@ class _NutritionAnalyticsPageState extends State<NutritionAnalyticsPage> {
               style: TextStyle(
                 fontSize: 14,
                 fontWeight: FontWeight.bold,
-                color: hasData ? color : Colors.grey[400],
+                color: hasData ? displayColor : Colors.grey[400],
               ),
             ),
             Text(
               hasData
-                  ? isAverage
-                  ? "${value.toStringAsFixed(0)}$unit"
-                  : "${value.toInt()}$unit"
+                  ? "${value.toInt()}$unit"
                   : "--",
               style: TextStyle(
                 fontSize: 14,
@@ -1123,10 +1183,10 @@ class _NutritionAnalyticsPageState extends State<NutritionAnalyticsPage> {
           child: hasData
               ? FractionallySizedBox(
             alignment: Alignment.centerLeft,
-            widthFactor: percentage > 100 ? 1.0 : percentage / 100,
+            widthFactor: displayPercentage > 100 ? 1.0 : displayPercentage / 100,
             child: Container(
               decoration: BoxDecoration(
-                color: color,
+                color: displayColor,
                 borderRadius: BorderRadius.circular(3),
               ),
             ),
@@ -1311,7 +1371,7 @@ class _NutritionAnalyticsPageState extends State<NutritionAnalyticsPage> {
           boxShadow: [
             BoxShadow(
               color: Colors.black.withOpacity(0.05),
-              blurRadius: 12,
+              blurRadius:12,
               offset: const Offset(0, 4),
             ),
           ],
