@@ -10,7 +10,8 @@ import '../NutritionTracking/NutritionAnalytics.dart';
 
 // Export this class to be used by HomePage
 class NutritionMealPage extends StatefulWidget {
-  const NutritionMealPage({super.key});
+  final String? userName;
+  const NutritionMealPage({super.key, this.userName,});
 
   @override
   State<NutritionMealPage> createState() => _NutritionMealPageState();
@@ -33,10 +34,19 @@ class _NutritionMealPageState extends State<NutritionMealPage> {
     super.initState();
     _loadMealLogsFromFirebase();
     _loadCustomFoodsFromFirebase();
-    _fetchUserName();
+
+    // Use the passed userName from HomePage
+    if (widget.userName != null && widget.userName!.isNotEmpty) {
+      setState(() {
+        userName = widget.userName!;
+      });
+    } else {
+      // Fallback: fetch from Firebase if not passed
+      _fetchUserName();
+    }
   }
 
-  // Fetch user name from Firebase
+  // Fetch user name from Firebase (fallback only)
   Future<void> _fetchUserName() async {
     final user = FirebaseAuth.instance.currentUser;
     if (user == null) return;
@@ -48,7 +58,10 @@ class _NutritionMealPageState extends State<NutritionMealPage> {
 
     if (mounted) {
       setState(() {
-        userName = doc.data()?["userName"] ?? "User";
+        // Check both "userName" and "UserName" field names like in HomePage
+        userName = doc.data()?["userName"] ??
+            doc.data()?["UserName"] ??
+            "User";
       });
     }
   }
