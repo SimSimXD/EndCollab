@@ -34,6 +34,7 @@ class Medication {
   List<Map<String, dynamic>> inventoryHistory; // ADDED: History of stock changes
   // ADDED: Getter for convenient access
   String get form => dosageForm;
+  String get unit => dosageUnit;
 
   Medication({
     required this.id,

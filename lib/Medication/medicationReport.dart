@@ -9,9 +9,13 @@ import 'package:care_companion/services/app_localizations.dart';
 
 class MedicationReportPage extends StatefulWidget {
   final List<Medication> medications;
+  final int initialIndex;
 
-  const MedicationReportPage({required this.medications, Key? key})
-      : super(key: key);
+  const MedicationReportPage({
+    required this.medications,
+    this.initialIndex = 0,
+    Key? key,
+  }) : super(key: key);
 
   @override
   State<MedicationReportPage> createState() => _MedicationReportPageState();
@@ -25,22 +29,33 @@ class _MedicationReportPageState extends State<MedicationReportPage> with Single
   String _searchQuery = '';
   String _selectedForm = 'All';
   DateTimeRange? _selectedDateRange;
+  final TextEditingController _searchController = TextEditingController();
+  final ScrollController _scrollController = ScrollController();
 
   @override
   void initState() {
     super.initState();
     filteredMedications = widget.medications;
-    _tabController = TabController(length: 2, vsync: this);
+    _tabController = TabController(length: 2, vsync: this, initialIndex: widget.initialIndex);
   }
 
   @override
   void dispose() {
     _tabController.dispose();
+    _searchController.dispose();
+    _scrollController.dispose();
     super.dispose();
   }
 
+  @override
+  void didUpdateWidget(MedicationReportPage oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (widget.medications != oldWidget.medications) {
+      _applyFilters();
+    }
+  }
+
   void _applyFilters() {
-    setState(() {
       filteredMedications = widget.medications.where((med) {
         // Status Filter
         bool statusCondition = true;
@@ -85,7 +100,6 @@ class _MedicationReportPageState extends State<MedicationReportPage> with Single
             
         return statusCondition && categoryCondition && searchCondition && dateCondition && formCondition;
       }).toList();
-    });
   }
 
   List<String> get _availableForms {
@@ -157,153 +171,145 @@ class _MedicationReportPageState extends State<MedicationReportPage> with Single
 
     return Scaffold(
         backgroundColor: const Color(0xFFF8FAFB),
-        body: NestedScrollView(
-          headerSliverBuilder: (context, innerBoxIsScrolled) => [
-            SliverAppBar(
-              expandedHeight: 150,
-              toolbarHeight: 80,
-              floating: false,
-              pinned: true,
-              backgroundColor: const Color(0xFF2E96B2),
-              centerTitle: false,
-              title: Padding(
-                padding: EdgeInsets.only(top: 20),
-                child: Text(
-                  AppLocalizations.of(context)!.translate('inventory_report'),
-                  style: TextStyle(
-                    color: Colors.white,
-                    fontSize: 24,
-                    fontWeight: FontWeight.bold,
-                    letterSpacing: 0.2,
-                  ),
-                ),
-              ),
-              automaticallyImplyLeading: false,
-              leadingWidth: 70,
-              leading: Padding(
-                padding: const EdgeInsets.only(left: 16, top: 20, bottom: 8),
-                child: _buildModernBackButton(),
-              ),
-              actions: [
-                Builder(builder: (context) {
-                  final hasActiveFilters = _stockStatusFilter != 'All' || 
-                                         _selectedCategory != 'All' || 
-                                         _selectedForm != 'All' || 
-                                         _selectedDateRange != null;
-                  return Padding(
-                    padding: const EdgeInsets.only(top: 20),
-                    child: _buildModernActionBadge(
-                      icon: Icons.filter_alt_rounded,
-                      onTap: _showFilterDialog,
-                      isPrimary: true,
-                      hasBadge: hasActiveFilters,
-                    ),
-                  );
-                }),
-                Padding(
-                  padding: const EdgeInsets.only(top: 20),
-                  child: _buildModernActionBadge(
-                    icon: Icons.share_rounded,
-                    onTap: _exportReport,
-                    isPrimary: true,
-                  ),
-                ),
-                const SizedBox(width: 16),
-              ],
-              flexibleSpace: FlexibleSpaceBar(
-                background: Container(
-                  decoration: const BoxDecoration(
-                    gradient: LinearGradient(
-                      begin: Alignment.topLeft,
-                      end: Alignment.bottomRight,
-                      colors: [Color(0xFF2E96B2), Color(0xFF3AA8C6)],
-                    ),
-                  ),
-                  child: Stack(
-                    children: [
-                      Positioned(
-                        right: -50,
-                        top: -50,
-                        child: CircleAvatar(
-                          radius: 100,
-                          backgroundColor: Colors.white.withOpacity(0.05),
-                        ),
-                      ),
-                      Padding(
-                        padding: const EdgeInsets.fromLTRB(24, 90, 24, 0),
-                        child: Center(
-                          child: Container(
-                            padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 6),
-                            decoration: BoxDecoration(
-                              color: Colors.white.withOpacity(0.12),
-                              borderRadius: BorderRadius.circular(20),
-                              border: Border.all(color: Colors.white.withOpacity(0.1)),
-                            ),
-                            child: Text(
-                              AppLocalizations.of(context)!.translate('detailed_analytics_logs'),
-                              textAlign: TextAlign.center,
-                              style: TextStyle(
-                                color: Colors.white.withOpacity(0.95),
-                                fontSize: 13,
-                                fontWeight: FontWeight.w500,
-                                letterSpacing: 0.3,
-                              ),
-                            ),
-                          ),
-                        ),
-                      ),
-                    ],
-                  ),
-                ),
-              ),
-              bottom: PreferredSize(
-                preferredSize: const Size.fromHeight(60),
-                child: Container(
-                  height: 60,
-                  decoration: const BoxDecoration(
-                    color: Colors.white,
-                    borderRadius: BorderRadius.only(
-                      topLeft: Radius.circular(30),
-                      topRight: Radius.circular(30),
-                    ),
-                  ),
-                  child: TabBar(
-                    controller: _tabController,
-                    indicatorSize: TabBarIndicatorSize.label,
-                    indicatorColor: const Color(0xFF2E96B2),
-                    indicatorWeight: 3,
-                    labelColor: const Color(0xFF2E96B2),
-                    unselectedLabelColor: Colors.grey[400],
-                    labelStyle: const TextStyle(fontWeight: FontWeight.w800, fontSize: 14, letterSpacing: 0.3),
-                    tabs: [
-                      Tab(text: AppLocalizations.of(context)!.translate('analytics')),
-                      Tab(text: AppLocalizations.of(context)!.translate('medication_list')),
-                    ],
-                  ),
-                ),
+        appBar: AppBar(
+          toolbarHeight: 80,
+          backgroundColor: const Color(0xFF2E96B2),
+          centerTitle: false,
+          elevation: 0,
+          title: Padding(
+            padding: EdgeInsets.only(top: 20),
+            child: Text(
+              AppLocalizations.of(context)!.translate('inventory_report'),
+              style: TextStyle(
+                color: Colors.white,
+                fontSize: 24,
+                fontWeight: FontWeight.bold,
+                letterSpacing: 0.2,
               ),
             ),
+          ),
+          automaticallyImplyLeading: false,
+          leadingWidth: 70,
+          leading: Padding(
+            padding: const EdgeInsets.only(left: 16, top: 20, bottom: 8),
+            child: _buildModernBackButton(),
+          ),
+          actions: [
+            Builder(builder: (context) {
+              final hasActiveFilters = _stockStatusFilter != 'All' || 
+                                     _selectedCategory != 'All' || 
+                                     _selectedForm != 'All' || 
+                                     _selectedDateRange != null;
+              return Padding(
+                padding: const EdgeInsets.only(top: 20),
+                child: _buildModernActionBadge(
+                  icon: Icons.filter_alt_rounded,
+                  onTap: _showFilterDialog,
+                  isPrimary: true,
+                  hasBadge: hasActiveFilters,
+                ),
+              );
+            }),
+            Padding(
+              padding: const EdgeInsets.only(top: 20),
+              child: _buildModernActionBadge(
+                icon: Icons.share_rounded,
+                onTap: _exportReport,
+                isPrimary: true,
+              ),
+            ),
+            const SizedBox(width: 16),
           ],
-          body: Container(
-            color: Colors.white,
-            child: TabBarView(
-              controller: _tabController,
+          flexibleSpace: Container(
+            decoration: const BoxDecoration(
+              gradient: LinearGradient(
+                begin: Alignment.topLeft,
+                end: Alignment.bottomRight,
+                colors: [Color(0xFF2E96B2), Color(0xFF3AA8C6)],
+              ),
+            ),
+            child: Stack(
               children: [
-                // Analytics Tab
-                SingleChildScrollView(
-                  padding: const EdgeInsets.fromLTRB(20, 10, 20, 40),
-                  child: Column(
-                    children: [
-                      _buildDashboard(totalMeds, lowStockCount, outOfStockCount),
-                      const SizedBox(height: 24),
-                      _buildAnalyticsSection(totalMeds, lowStockCount, outOfStockCount, goodStockCount, categoryCounts, medsWithInventoryUpdate, medsWithSuspension),
-                    ],
+                Positioned(
+                  right: -50,
+                  top: -50,
+                  child: CircleAvatar(
+                    radius: 100,
+                    backgroundColor: Colors.white.withOpacity(0.05),
                   ),
                 ),
-                // Details Tab
-                _buildMedicationListTab(),
+                Padding(
+                  padding: const EdgeInsets.fromLTRB(24, 75, 24, 0), // Adjusted top padding for layout
+                  child: Center(
+                    child: Container(
+                      padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 6),
+                      decoration: BoxDecoration(
+                        color: Colors.white.withOpacity(0.12),
+                        borderRadius: BorderRadius.circular(20),
+                        border: Border.all(color: Colors.white.withOpacity(0.1)),
+                      ),
+                      child: Text(
+                        AppLocalizations.of(context)!.translate('detailed_analytics_logs'),
+                        textAlign: TextAlign.center,
+                        style: TextStyle(
+                          color: Colors.white.withOpacity(0.95),
+                          fontSize: 13,
+                          fontWeight: FontWeight.w500,
+                          letterSpacing: 0.3,
+                        ),
+                      ),
+                    ),
+                  ),
+                ),
               ],
             ),
+          ),
+          bottom: PreferredSize(
+            preferredSize: const Size.fromHeight(60),
+            child: Container(
+              height: 60,
+              decoration: const BoxDecoration(
+                color: Colors.white,
+                borderRadius: BorderRadius.only(
+                  topLeft: Radius.circular(30),
+                  topRight: Radius.circular(30),
+                ),
+              ),
+              child: TabBar(
+                controller: _tabController,
+                indicatorSize: TabBarIndicatorSize.label,
+                indicatorColor: const Color(0xFF2E96B2),
+                indicatorWeight: 3,
+                labelColor: const Color(0xFF2E96B2),
+                unselectedLabelColor: Colors.grey[400],
+                labelStyle: const TextStyle(fontWeight: FontWeight.w800, fontSize: 14, letterSpacing: 0.3),
+                tabs: [
+                  Tab(text: AppLocalizations.of(context)!.translate('analytics')),
+                  Tab(text: AppLocalizations.of(context)!.translate('medication_list')),
+                ],
+              ),
+            ),
+          ),
+        ),
+        body: Container(
+          color: Colors.white,
+          child: TabBarView(
+            controller: _tabController,
+            children: [
+              // Analytics Tab
+              SingleChildScrollView(
+                padding: const EdgeInsets.fromLTRB(20, 10, 20, 40),
+                child: Column(
+                  children: [
+                    _buildDashboard(totalMeds, lowStockCount, outOfStockCount),
+                    const SizedBox(height: 24),
+                    _buildAnalyticsSection(totalMeds, lowStockCount, outOfStockCount, goodStockCount, categoryCounts, medsWithInventoryUpdate, medsWithSuspension),
+                  ],
+                ),
+              ),
+              // Details Tab
+              _buildMedicationListTab(),
+            ],
           ),
         ),
       );
@@ -350,6 +356,18 @@ class _MedicationReportPageState extends State<MedicationReportPage> with Single
         ],
         const SizedBox(height: 32),
         _buildSectionTitle(AppLocalizations.of(context)!.translate('inventory_insights'), Icons.insights_outlined),
+        const SizedBox(height: 4),
+        Padding(
+          padding: const EdgeInsets.only(left: 4),
+          child: Text(
+            AppLocalizations.of(context)!.translate('tap_charts_to_filter'),
+            style: TextStyle(
+              fontSize: 12,
+              color: Colors.grey[600],
+              fontStyle: FontStyle.italic,
+            ),
+          ),
+        ),
         const SizedBox(height: 16),
         _buildStockStatusCard(goodStockCount, lowStockCount, outOfStockCount, totalMeds),
         const SizedBox(height: 16),
@@ -399,7 +417,7 @@ class _MedicationReportPageState extends State<MedicationReportPage> with Single
                       style: TextStyle(fontWeight: FontWeight.bold, fontSize: 14),
                     ),
                     Text(
-                      "${AppLocalizations.of(context)!.translate('current_stock')}: ${med.stock} ${med.dosageUnit}",
+                      "${AppLocalizations.of(context)!.translate('current_stock')}: ${med.stock % 1 == 0 ? med.stock.toInt() : med.stock} ${AppLocalizations.of(context)!.translate(med.dosageUnit.toLowerCase())}",
                       style: TextStyle(fontSize: 12, color: Colors.grey[600]),
                     ),
                   ],
@@ -477,6 +495,15 @@ class _MedicationReportPageState extends State<MedicationReportPage> with Single
                   color: Colors.grey[800],
                 ),
               ),
+              const Spacer(),
+              Text(
+                AppLocalizations.of(context)!.translate('tap_to_view_details'),
+                style: TextStyle(
+                  fontSize: 11,
+                  color: const Color(0xFF2E96B2),
+                  fontWeight: FontWeight.w500,
+                ),
+              ),
             ],
           ),
           SizedBox(height: 16),
@@ -497,9 +524,11 @@ class _MedicationReportPageState extends State<MedicationReportPage> with Single
                       final statusFilters = ['Good', 'Low', 'Critical'];
                       setState(() {
                         _stockStatusFilter = statusFilters[details.pointIndex!];
+                        _selectedCategory = 'All'; // Clear category filter to avoid mixing
                         _applyFilters();
                       });
                       _tabController.animateTo(1);
+                      _ensureScrollToTop();
                     }
                   },
                   dataSource: [
@@ -557,6 +586,15 @@ class _MedicationReportPageState extends State<MedicationReportPage> with Single
                   color: Colors.grey[800],
                 ),
               ),
+              const Spacer(),
+              Text(
+                AppLocalizations.of(context)!.translate('tap_to_view_details'),
+                style: TextStyle(
+                  fontSize: 11,
+                  color: const Color(0xFF2E96B2),
+                  fontWeight: FontWeight.w500,
+                ),
+              ),
             ],
           ),
           SizedBox(height: 16),
@@ -579,9 +617,11 @@ class _MedicationReportPageState extends State<MedicationReportPage> with Single
                       final categories = categoryCounts.keys.toList();
                       setState(() {
                         _selectedCategory = categories[details.pointIndex!];
+                        _stockStatusFilter = 'All'; // Clear status filter to avoid mixing
                         _applyFilters();
                       });
                       _tabController.animateTo(1);
+                      _ensureScrollToTop();
                     }
                   },
                   dataSource: categoryCounts.entries
@@ -756,7 +796,7 @@ class _MedicationReportPageState extends State<MedicationReportPage> with Single
                 child: Text(
                   title,
                   style: TextStyle(
-                    fontSize: 11,
+                    fontSize: 13, // Increased from 11
                     fontWeight: FontWeight.w700,
                     color: Colors.grey[600],
                   ),
@@ -1093,60 +1133,77 @@ class _MedicationReportPageState extends State<MedicationReportPage> with Single
     );
   }
   // ---------------- NEW MEDICATION LIST SECTION ----------------
-  Widget _buildMedicationListTab() {
-    if (filteredMedications.isEmpty) {
-      return SingleChildScrollView(
-        padding: const EdgeInsets.fromLTRB(20, 10, 20, 40),
-        child: Column(
-          children: [
-            _buildSearchBar(),
-            const SizedBox(height: 20),
-            Center(
-              child: Padding(
-                padding: const EdgeInsets.symmetric(vertical: 60),
-                child: Column(
-                  children: [
-                    Container(
-                      padding: const EdgeInsets.all(24),
-                      decoration: BoxDecoration(
-                        color: Colors.grey[100],
-                        shape: BoxShape.circle,
-                      ),
-                      child: Icon(Icons.search_off_rounded, size: 60, color: Colors.grey[300]),
-                    ),
-                    const SizedBox(height: 20),
-                    Text(
-                      AppLocalizations.of(context)!.translate('no_matching_medications'),
-                      style: TextStyle(fontSize: 18, color: Colors.grey[800], fontWeight: FontWeight.bold),
-                    ),
-                    const SizedBox(height: 8),
-                    Text(
-                      AppLocalizations.of(context)!.translate('no_matching_medications_desc'),
-                      style: TextStyle(color: Colors.grey[500]),
-                    ),
-                  ],
-                ),
-              ),
-            ),
-          ],
-        ),
-      );
+  void _ensureScrollToTop() {
+    // Scroll inner list to top
+    if (_scrollController.hasClients) {
+      _scrollController.jumpTo(0);
     }
+    
+    // Retry logic for inner list
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (_scrollController.hasClients) _scrollController.jumpTo(0);
+    });
 
-    return ListView.builder(
-      padding: const EdgeInsets.fromLTRB(20, 10, 20, 40),
-      itemCount: filteredMedications.length + 1, // +1 for Search Bar
-      itemBuilder: (context, index) {
-        if (index == 0) {
-          return Column(
-            children: [
-              _buildSearchBar(),
-              const SizedBox(height: 20),
-            ],
-          );
-        }
-        return _buildMedicationCard(filteredMedications[index - 1]);
-      },
+    // Try multiple delays to catch animations
+    Future.delayed(const Duration(milliseconds: 100), () {
+       if (_scrollController.hasClients) _scrollController.jumpTo(0);
+    });
+    Future.delayed(const Duration(milliseconds: 300), () {
+       if (_scrollController.hasClients) _scrollController.jumpTo(0);
+    });
+    Future.delayed(const Duration(milliseconds: 500), () {
+       if (_scrollController.hasClients) _scrollController.jumpTo(0);
+    });
+  }
+
+  Widget _buildMedicationListTab() {
+    return Column(
+      children: [
+        Padding(
+          padding: const EdgeInsets.fromLTRB(20, 10, 20, 0),
+          child: _buildSearchBar(),
+        ),
+        const SizedBox(height: 20),
+        Expanded(
+          child: filteredMedications.isEmpty
+              ? SingleChildScrollView( // Allow scrolling even when empty content might be small, but mostly for the center alignment
+                  child: Padding(
+                    padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 40),
+                    child: Column(
+                      children: [
+                        Container(
+                          padding: const EdgeInsets.all(24),
+                          decoration: BoxDecoration(
+                            color: Colors.grey[100],
+                            shape: BoxShape.circle,
+                          ),
+                          child: Icon(Icons.search_off_rounded, size: 60, color: Colors.grey[300]),
+                        ),
+                        const SizedBox(height: 20),
+                        Text(
+                          AppLocalizations.of(context)!.translate('no_matching_medications'),
+                          style: TextStyle(fontSize: 18, color: Colors.grey[800], fontWeight: FontWeight.bold),
+                        ),
+                        const SizedBox(height: 8),
+                        Text(
+                          AppLocalizations.of(context)!.translate('no_matching_medications_desc'),
+                          style: TextStyle(color: Colors.grey[500]),
+                        ),
+                      ],
+                    ),
+                  ),
+                )
+              : ListView.builder(
+                  controller: _scrollController,
+                  padding: const EdgeInsets.fromLTRB(20, 0, 20, 40),
+                  itemCount: filteredMedications.length,
+                  itemBuilder: (context, index) {
+                    if (index < 0 || index >= filteredMedications.length) return const SizedBox.shrink();
+                    return _buildMedicationCard(filteredMedications[index]);
+                  },
+                ),
+        ),
+      ],
     );
   }
 
@@ -1156,20 +1213,15 @@ class _MedicationReportPageState extends State<MedicationReportPage> with Single
       decoration: BoxDecoration(
         color: Colors.white,
         borderRadius: BorderRadius.circular(20),
-        boxShadow: [
-          BoxShadow(
-            color: const Color(0xFF2E96B2).withOpacity(0.08),
-            blurRadius: 15,
-            offset: const Offset(0, 4),
-          ),
-        ],
+        // Removed shadow "highlight"
       ),
       child: TextField(
+        controller: _searchController,
         onChanged: (value) {
           setState(() {
             _searchQuery = value;
+            _applyFilters();
           });
-          _applyFilters();
         },
         style: const TextStyle(fontSize: 15, fontWeight: FontWeight.w500),
         decoration: InputDecoration(
@@ -1180,16 +1232,25 @@ class _MedicationReportPageState extends State<MedicationReportPage> with Single
             ? IconButton(
                 icon: const Icon(Icons.clear_rounded, size: 20),
                 onPressed: () {
+                  _searchController.clear();
                   setState(() {
                     _searchQuery = '';
+                    _applyFilters();
                   });
-                  _applyFilters();
                 },
               ) 
             : null,
           border: OutlineInputBorder(
             borderRadius: BorderRadius.circular(20),
-            borderSide: BorderSide.none,
+            borderSide: BorderSide(color: Colors.grey.shade300, width: 1.5), // Grey border as requested
+          ),
+          enabledBorder: OutlineInputBorder(
+            borderRadius: BorderRadius.circular(20),
+            borderSide: BorderSide(color: Colors.grey.shade300, width: 1.5), // Grey border as requested
+          ),
+          focusedBorder: OutlineInputBorder(
+            borderRadius: BorderRadius.circular(20),
+            borderSide: const BorderSide(color: Color(0xFF2E96B2), width: 2.0),
           ),
           filled: true,
           fillColor: Colors.white,
@@ -1259,6 +1320,22 @@ class _MedicationReportPageState extends State<MedicationReportPage> with Single
                             ),
                           ),
                           const SizedBox(height: 6),
+                          // Package size info
+                          if (med.packageSize != null && med.packageSize! > 0) ...[
+                            Text(
+                              () {
+                                final locale = Localizations.localeOf(context);
+                                String containerUnit = locale.languageCode == 'zh' ? '瓶' : 'bottle';
+                                return "(${med.packageSize! % 1 == 0 ? med.packageSize!.toInt() : med.packageSize} ${_getLocalizedUnit(med.unit)}/$containerUnit)";
+                              }(),
+                              style: TextStyle(
+                                fontSize: 13,
+                                color: Colors.grey[600],
+                                fontWeight: FontWeight.w600,
+                              ),
+                            ),
+                            const SizedBox(height: 4),
+                          ],
 
                         ],
                       ),
@@ -1275,7 +1352,7 @@ class _MedicationReportPageState extends State<MedicationReportPage> with Single
                         style: TextStyle(
                           color: statusColor,
                           fontWeight: FontWeight.w800,
-                          fontSize: 10,
+                          fontSize: 12, // Increased from 10
                           letterSpacing: 0.5,
                         ),
                       ),
@@ -1296,23 +1373,40 @@ class _MedicationReportPageState extends State<MedicationReportPage> with Single
                     ),
                     child: Column(
                       children: [
-                        Row(
-                          mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                        Column(
+                          crossAxisAlignment: CrossAxisAlignment.stretch,
                           children: [
                             Text(
                               AppLocalizations.of(context)!.translate('current_inventory'),
                               style: TextStyle(fontSize: 14, color: Colors.grey[600], fontWeight: FontWeight.w700),
                             ),
+                            const SizedBox(height: 8),
                             RichText(
                               text: TextSpan(
                                 children: [
                                   TextSpan(
-                                    text: "${med.stock} / ",
+                                    text: "${med.stock % 1 == 0 ? med.stock.toInt() : med.stock} ${_getLocalizedUnit(med.unit)}",
                                     style: TextStyle(fontSize: 22, color: statusColor, fontWeight: FontWeight.w900),
                                   ),
+                                  // Add bottle count if available and is integer
+                                  if (med.packageSize != null && med.packageSize! > 0) ...[
+                                    () {
+                                      final bottles = med.stock / med.packageSize!;
+                                      if (bottles == bottles.toInt().toDouble() && bottles >= 1) {
+                                        final locale = Localizations.localeOf(context);
+                                        String bottleUnit = locale.languageCode == 'zh' ? '瓶' : 'bottle';
+                                        if (bottles > 1 && locale.languageCode != 'zh') bottleUnit = 'bottles';
+                                        return TextSpan(
+                                          text: " (${bottles.toInt()} $bottleUnit)",
+                                          style: TextStyle(fontSize: 14, color: Colors.grey[500], fontWeight: FontWeight.w600),
+                                        );
+                                      }
+                                      return const TextSpan(text: "");
+                                    }(),
+                                  ],
                                   TextSpan(
-                                    text: "${med.refillThreshold}",
-                                    style: TextStyle(fontSize: 16, color: Colors.grey[400], fontWeight: FontWeight.w700),
+                                    text: " / ${med.refillThreshold % 1 == 0 ? med.refillThreshold.toInt() : med.refillThreshold} ${_getLocalizedUnit(med.unit)}",
+                                    style: TextStyle(fontSize: 15, color: Colors.grey[400], fontWeight: FontWeight.w700),
                                   ),
                                 ],
                               ),
@@ -1447,28 +1541,82 @@ class _MedicationReportPageState extends State<MedicationReportPage> with Single
             Expanded(
               child: DefaultTabController(
                 length: 2,
-                child: Column(
-                  children: [
-                    TabBar(
-                      indicatorColor: const Color(0xFF2E96B2),
-                      indicatorWeight: 3,
-                      labelColor: const Color(0xFF2E96B2),
-                      unselectedLabelColor: Colors.grey[400],
-                      labelStyle: const TextStyle(fontWeight: FontWeight.w800, fontSize: 13, letterSpacing: 0.5),
-                      tabs: [
-                        Tab(text: AppLocalizations.of(context)!.translate('inventory_log').toUpperCase()),
-                        Tab(text: AppLocalizations.of(context)!.translate('status_log').toUpperCase()),
+                child: StatefulBuilder(
+                  builder: (BuildContext context, StateSetter setModalState) {
+                    // Define state variables inside the builder closure? 
+                    // No, StatefulBuilder doesn't persist state across rebuilds if variables are defined inside 'builder'. 
+                    // They must be outside or we rely on 'setModalState' updating variables defined in the parent scope?
+                    // Actually, StatefulBuilder is just a widget. To hold state *local* to the sheet, 
+                    // we usually define variables outside the builder but *inside* the function if it's a closure, 
+                    // BUT showModalBottomSheet creates a new context.
+                    // A better way for simple local state in a modal is to use a local variable in the outer method (if it's not rebuilt) 
+                    // or just rely on the fact that 'builder' is called once?
+                    // Wait, if I define variables in _showHistorySheet, they persist as long as the function execution... which ends immediately.
+                    // The 'builder' of showModalBottomSheet is called once. 
+                    // To handle state, I'll need to use a separate widget class OR careful variable placement.
+                    
+                    // Let's try defining variables *outside* StatefulBuilder but inside the builder of showModalBottomSheet.
+                    // But showModalBottomSheet takes a builder.
+                    
+                    return Column(
+                      children: [
+                         TabBar(
+                          indicatorColor: const Color(0xFF2E96B2),
+                          indicatorWeight: 3,
+                          labelColor: const Color(0xFF2E96B2),
+                          unselectedLabelColor: Colors.grey[400],
+                          labelStyle: const TextStyle(fontWeight: FontWeight.w800, fontSize: 13, letterSpacing: 0.5),
+                          tabs: [
+                            Tab(text: AppLocalizations.of(context)!.translate('inventory_log').toUpperCase()),
+                            Tab(text: AppLocalizations.of(context)!.translate('status_log').toUpperCase()),
+                          ],
+                        ),
+                        Expanded(
+                          child: Builder(
+                            builder: (context) {
+                              // We need a way to store state. Since we can't easily add a new class right now without more refactoring,
+                              // let's use a ValueNotifier or similar, OR just use StatefulBuilder and variables in the closure?
+                              // Variables defined in the outer scope of the 'builder' callback of showModalBottomSheet *should* persist
+                              // because that callback is a closure that captures them? No, the builder is called to return a widget.
+                              
+                              // Correct approach with StatefulBuilder:
+                              DateTime? startDate;
+                              DateTime? endDate;
+
+                              return StatefulBuilder(
+                                builder: (context, setState) {
+                                  return TabBarView(
+                                    children: [
+                                      _buildLogList(med, 'inventory', 
+                                        startDate: startDate, 
+                                        endDate: endDate,
+                                        onDateRangeChanged: (start, end) {
+                                          setState(() {
+                                            startDate = start;
+                                            endDate = end;
+                                          });
+                                        }
+                                      ),
+                                      _buildLogList(med, 'suspension',
+                                        startDate: startDate, 
+                                        endDate: endDate,
+                                        onDateRangeChanged: (start, end) {
+                                          setState(() {
+                                            startDate = start;
+                                            endDate = end;
+                                          });
+                                        }
+                                      ),
+                                    ],
+                                  );
+                                }
+                              );
+                            }
+                          ),
+                        ),
                       ],
-                    ),
-                    Expanded(
-                      child: TabBarView(
-                        children: [
-                          _buildLogList(med, 'inventory'),
-                          _buildLogList(med, 'suspension'),
-                        ],
-                      ),
-                    ),
-                  ],
+                    );
+                  }
                 ),
               ),
             ),
@@ -1478,116 +1626,636 @@ class _MedicationReportPageState extends State<MedicationReportPage> with Single
     );
   }
 
-  Widget _buildLogList(Medication med, String type) {
+  String _getLocalizedUnit(String unit) {
+    String key = '';
+    String lowerUnit = unit.toLowerCase();
+    
+    if (lowerUnit.contains('tablet')) key = 'unit_tablet';
+    else if (lowerUnit.contains('capsule')) key = 'unit_capsule';
+    else if (lowerUnit.contains('ml')) key = 'unit_ml';
+    else if (lowerUnit.contains('mg')) key = 'unit_mg';
+    else if (lowerUnit.contains('drop')) key = 'unit_drops';
+    else if (lowerUnit.contains('puff')) key = 'unit_puff';
+    else if (lowerUnit.contains('spray')) key = 'unit_spray';
+    else if (lowerUnit.contains('tsp')) key = 'unit_tsp';
+    else if (lowerUnit.contains('tbsp')) key = 'unit_tbsp';
+    else if (lowerUnit.contains('inhalation')) key = 'unit_inhalation';
+    else if (lowerUnit.contains('application')) key = 'unit_application';
+    else if (lowerUnit.contains('suppository')) key = 'unit_suppository';
+    else if (lowerUnit.contains('piece')) key = 'unit_piece';
+    else if (lowerUnit.contains('patch')) key = 'unit_patch';
+    else if (lowerUnit.contains('sachet')) key = 'unit_sachet';
+    else if (lowerUnit == 'g') key = 'unit_g';
+    else if (lowerUnit == 'units') key = 'unit_units';
+    
+    if (key.isNotEmpty) {
+      return AppLocalizations.of(context)!.translate(key);
+    }
+    return unit;
+  }
+
+  String _formatValue(double value) {
+    return value % 1 == 0 ? value.toInt().toString() : value.toString();
+  }
+
+  String _getLocalizedFrequency(String frequency) {
+    String key = '';
+    String lowerFreq = frequency.toLowerCase();
+    
+    if (lowerFreq.contains('once') || lowerFreq == 'daily') key = 'freq_once_daily';
+    else if (lowerFreq.contains('twice')) key = 'freq_twice_day';
+    else if (lowerFreq.contains('3 times') || lowerFreq.contains('three times')) key = 'freq_3_times_day';
+    else if (lowerFreq.contains('4 times') || lowerFreq.contains('four times')) key = 'freq_4_times_day';
+    else if (lowerFreq.contains('every 4 hours')) key = 'freq_every_4_hours';
+    else if (lowerFreq.contains('every 6 hours')) key = 'freq_every_6_hours';
+    else if (lowerFreq.contains('every 8 hours')) key = 'freq_every_8_hours';
+    else if (lowerFreq.contains('every 12 hours')) key = 'freq_every_12_hours';
+    else if (lowerFreq.contains('weekly')) key = 'freq_weekly';
+    else if (lowerFreq.contains('as needed')) key = 'freq_as_needed';
+    
+    if (key.isNotEmpty) {
+      return AppLocalizations.of(context)!.translate(key);
+    }
+    return frequency;
+  }
+
+  String _getLocalizedMealTiming(String timing) {
+    String key = '';
+    String lowerTiming = timing.toLowerCase();
+    
+    if (lowerTiming.contains('before meal')) key = 'timing_before_meal';
+    else if (lowerTiming.contains('after meal')) key = 'timing_after_meal';
+    else if (lowerTiming.contains('with meal')) key = 'timing_with_meal';
+    else if (lowerTiming.contains('empty stomach')) key = 'timing_empty_stomach';
+    else if (lowerTiming.contains('before bedtime') || lowerTiming.contains('bedtime')) key = 'timing_before_bedtime';
+    else if (lowerTiming.contains('anytime')) key = 'timing_anytime';
+    
+    if (key.isNotEmpty) {
+      return AppLocalizations.of(context)!.translate(key);
+    }
+    return timing;
+  }
+
+  String _getLocalizedReason(String reason) {
+    String key = '';
+    
+    if (reason == 'Manual Adjustment') key = 'manual_adjustment';
+    else if (reason == 'Manual Correction') key = 'manual_correction';
+    else if (reason == 'Stock Refill') key = 'stock_refill';
+    else if (reason == 'Quick Refill') key = 'quick_refill';
+    else if (reason == 'Edit Total Stock') key = 'edit_total_stock';
+    else if (reason == 'Manual Refill') key = 'manual_refill';
+    else if (reason == 'Manual Reduction') key = 'manual_reduction';
+    
+    if (key.isNotEmpty) {
+      return AppLocalizations.of(context)!.translate(key);
+    }
+    return reason;
+  }
+
+  String _formatLocalizedDate(DateTime date) {
+    // Universal format: 2025/12/12
+    return "${date.year}/${date.month.toString().padLeft(2, '0')}/${date.day.toString().padLeft(2, '0')}";
+  }
+
+  String _formatPdfDate(DateTime date) {
+    // Universal format: 2025/12/12
+    return "${date.year}/${date.month.toString().padLeft(2, '0')}/${date.day.toString().padLeft(2, '0')}";
+  }
+
+  String _formatStockWithBottles(double stock, String unit, double? packageSize) {
+    final locale = Localizations.localeOf(context);
+    String stockText = "${stock % 1 == 0 ? stock.toInt() : stock} ${_getLocalizedUnit(unit)}";
+    
+    // Add package size remark if packageSize is available
+    if (packageSize != null && packageSize > 0 && stock >= packageSize) {
+      final bottles = stock / packageSize;
+      String bottleCount = bottles == bottles.toInt().toDouble()
+          ? "${bottles.toInt()}"
+          : bottles.toStringAsFixed(1).replaceAll(RegExp(r'\.0$'), '');
+      
+      String bottleUnit = locale.languageCode == 'zh' ? '瓶' : 'bottle';
+      if (bottles > 1 && locale.languageCode != 'zh') bottleUnit = 'bottles';
+      
+      // Format: 30ml (12ml/1 bottle)
+      String packageSizeStr = packageSize % 1 == 0 ? packageSize.toInt().toString() : packageSize.toString();
+      stockText += " (${packageSizeStr}${_getLocalizedUnit(unit)}/$bottleCount $bottleUnit)";
+    }
+    
+    return stockText;
+  }
+
+  String _getMonthAbbreviation(int month) {
+    const months = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
+    return months[month - 1];
+  }
+
+  String _formatDateRange(DateTime start, DateTime end) {
+    return "${start.day} ${_getMonthAbbreviation(start.month)} ${start.year} - ${end.day} ${_getMonthAbbreviation(end.month)} ${end.year}";
+  }
+
+  Widget _buildLogList(Medication med, String type, {
+    DateTime? startDate, 
+    DateTime? endDate, 
+    Function(DateTime?, DateTime?)? onDateRangeChanged
+  }) {
     List<Map<String, dynamic>> history = [];
     if (type == 'inventory') {
       history = med.inventoryHistory.map((e) => {...e, 'logType': 'inventory'}).toList();
     } else {
       history = med.suspensionHistory.map((e) => {...e, 'logType': 'suspension'}).toList();
     }
+    
+    // Apply date filter
+    if (startDate != null && endDate != null) {
+      history = history.where((item) {
+        final date = item['date'] as DateTime;
+        // Normalize dates to remove time component for comparison
+        final itemDate = DateTime(date.year, date.month, date.day);
+        final start = DateTime(startDate.year, startDate.month, startDate.day);
+        final end = DateTime(endDate.year, endDate.month, endDate.day);
+        return (itemDate.isAtSameMomentAs(start) || itemDate.isAfter(start)) && 
+               (itemDate.isAtSameMomentAs(end) || itemDate.isBefore(end));
+      }).toList();
+    }
+    
     history.sort((a, b) => (b['date'] as DateTime).compareTo(a['date'] as DateTime));
 
-    if (history.isEmpty) {
-      return Center(
-        child: Column(
-          mainAxisAlignment: MainAxisAlignment.center,
-          children: [
-            Icon(Icons.history_toggle_off_rounded, size: 80, color: Colors.grey[300]),
-            const SizedBox(height: 16),
-            Text(
-              AppLocalizations.of(context)!.translate('no_records_found'),
-              style: TextStyle(color: Colors.grey[400], fontWeight: FontWeight.w500, fontSize: 16),
-            ),
-          ],
-        ),
-      );
-    }
-
-    return ListView.builder(
-      padding: const EdgeInsets.all(24),
-      itemCount: history.length,
-      itemBuilder: (context, index) {
-        final item = history[index];
-        final date = item['date'] as DateTime;
-        final isInventory = item['logType'] == 'inventory';
-        
-        return Container(
-          margin: const EdgeInsets.only(bottom: 24),
+    // build filter header widget
+    Widget filterHeader = const SizedBox.shrink();
+    if (onDateRangeChanged != null) {
+        filterHeader = Padding(
+          padding: const EdgeInsets.fromLTRB(24, 16, 24, 0),
           child: Row(
-            crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              Container(
-                padding: const EdgeInsets.all(10),
-                decoration: BoxDecoration(
-                  color: isInventory 
-                      ? const Color(0xFF2E96B2).withOpacity(0.08) 
-                      : (item['action'] == 'suspend' ? Colors.red[50] : Colors.green[50]),
-                  borderRadius: BorderRadius.circular(12),
-                ),
-                child: Icon(
-                  isInventory 
-                      ? Icons.inventory_2_outlined 
-                      : (item['action'] == 'suspend' ? Icons.pause_circle_outline : Icons.play_circle_outline),
-                  size: 18,
-                  color: isInventory 
-                      ? const Color(0xFF2E96B2) 
-                      : (item['action'] == 'suspend' ? Colors.red[400] : Colors.green[400]),
-                ),
-              ),
-              const SizedBox(width: 16),
               Expanded(
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Text(
-                      isInventory 
-                          ? (item['reason'] == 'Stock Refill' 
-                              ? AppLocalizations.of(context)!.translate('stock_refill') 
-                              : item['reason'] == 'Quick Refill'
-                                  ? AppLocalizations.of(context)!.translate('quick_refill')
-                                      : item['reason'] == 'Manual Correction'
-                                          ? AppLocalizations.of(context)!.translate('manual_correction')
-                                          : item['reason'] == 'Manual Adjustment'
-                                              ? AppLocalizations.of(context)!.translate('manual_adjustment')
-                                              : item['reason'] == 'Edit Total Stock'
-                                                  ? AppLocalizations.of(context)!.translate('edit_total_stock')
-                                                  : item['reason'])
-                          : (item['action'] == 'suspend' 
-                              ? AppLocalizations.of(context)!.translate('device_suspended') 
-                              : AppLocalizations.of(context)!.translate('intake_restored')),
-                      style: const TextStyle(fontSize: 16, fontWeight: FontWeight.w700, color: Color(0xFF1F2937)),
-                    ),
-                    const SizedBox(height: 4),
-                    Text(
-                      "${date.day}/${date.month}/${date.year} • ${date.hour.toString().padLeft(2, '0')}:${date.minute.toString().padLeft(2, '0')}",
-                      style: TextStyle(fontSize: 12, color: Colors.grey[500], fontWeight: FontWeight.w500),
-                    ),
-                    if (isInventory)
-                      Padding(
-                        padding: const EdgeInsets.only(top: 6),
-                        child: Container(
-                          padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
-                          decoration: BoxDecoration(
-                            color: item['change'] > 0 ? Colors.green[50] : Colors.orange[50],
-                            borderRadius: BorderRadius.circular(6),
-                          ),
-                          child: Text(
-                            "${item['change'] > 0 ? '+' : ''}${item['change'].toStringAsFixed(item['change'] % 1 == 0 ? 0 : 1)} units",
-                            style: TextStyle(
-                              fontSize: 12, 
-                              color: item['change'] > 0 ? Colors.green[700] : Colors.orange[700], 
-                              fontWeight: FontWeight.w800
+                child: InkWell(
+                  onTap: () async {
+                    final picked = await showDateRangePicker(
+                      context: context,
+                      firstDate: DateTime(2020),
+                      lastDate: DateTime.now(),
+                      initialDateRange: startDate != null && endDate != null 
+                          ? DateTimeRange(start: startDate, end: endDate) 
+                          : null,
+                      builder: (context, child) {
+                        return Theme(
+                          data: Theme.of(context).copyWith(
+                            colorScheme: const ColorScheme.light(
+                              primary: Color(0xFF2E96B2),
+                              onPrimary: Colors.white,
+                              surface: Colors.white,
+                              onSurface: Colors.black,
                             ),
                           ),
+                          child: child!,
+                        );
+                      },
+                    );
+                    if (picked != null) {
+                      onDateRangeChanged(picked.start, picked.end);
+                    }
+                  },
+                  borderRadius: BorderRadius.circular(12),
+                  child: Container(
+                    padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
+                    decoration: BoxDecoration(
+                      color: Colors.white,
+                      border: Border.all(color: Colors.grey[300]!),
+                      borderRadius: BorderRadius.circular(12),
+                    ),
+                    child: Row(
+                      children: [
+                        const Icon(Icons.date_range_rounded, color: Color(0xFF2E96B2), size: 20),
+                        const SizedBox(width: 8),
+                        Text(
+                          startDate != null && endDate != null
+                              ? _formatDateRange(startDate!, endDate!)
+                              : AppLocalizations.of(context)!.translate('filter_by_date'),
+                          style: TextStyle(
+                            color: startDate != null ? const Color(0xFF2E96B2) : Colors.grey[600],
+                            fontWeight: FontWeight.w700,
+                            fontSize: 14,
+                          ),
                         ),
-                      ),
-                  ],
+                        const Spacer(),
+                        if (startDate != null)
+                          GestureDetector(
+                            onTap: () => onDateRangeChanged(null, null), // Clear filter
+                            child: const Icon(Icons.close_rounded, size: 18, color: Colors.grey),
+                          )
+                        else
+                          const Icon(Icons.arrow_drop_down_rounded, color: Colors.grey),
+                      ],
+                    ),
+                  ),
                 ),
               ),
             ],
           ),
         );
-      },
+    }
+
+    if (history.isEmpty) {
+      return Column(
+        children: [
+          filterHeader,
+          Expanded(
+            child: Center(
+              child: Column(
+                mainAxisAlignment: MainAxisAlignment.center,
+                children: [
+                  Container(
+                    padding: const EdgeInsets.all(16),
+                    decoration: BoxDecoration(
+                      color: Colors.grey[100],
+                      shape: BoxShape.circle,
+                    ),
+                    child: Icon(Icons.history_toggle_off_rounded, size: 50, color: Colors.grey[300]),
+                  ),
+                  const SizedBox(height: 16),
+                  Text(
+                    AppLocalizations.of(context)!.translate('no_records_found'),
+                    style: TextStyle(color: Colors.grey[400], fontWeight: FontWeight.w600, fontSize: 15),
+                  ),
+                ],
+              ),
+            ),
+          ),
+        ],
+      );
+    }
+
+    // Group history by date
+    Map<String, List<Map<String, dynamic>>> groupedHistory = {};
+    for (var item in history) {
+      final date = item['date'] as DateTime;
+      final dateKey = "${date.year}/${date.month.toString().padLeft(2, '0')}/${date.day.toString().padLeft(2, '0')}"; // YYYY/MM/DD format
+      
+      if (!groupedHistory.containsKey(dateKey)) {
+        groupedHistory[dateKey] = [];
+      }
+      groupedHistory[dateKey]!.add(item);
+    }
+
+    return Column(
+      children: [
+        filterHeader,
+        Expanded(
+          child: ListView.builder(
+            padding: const EdgeInsets.fromLTRB(24, 24, 24, 40),
+            itemCount: groupedHistory.length,
+            itemBuilder: (context, index) {
+              final dateKey = groupedHistory.keys.elementAt(index);
+              final items = groupedHistory[dateKey]!;
+              
+              // Use dateKey directly as it's already in YYYY/MM/DD format
+              final dateDisplay = dateKey;
+
+              return Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  // Date Header - Enhanced visual
+                  Padding(
+                    padding: EdgeInsets.only(bottom: 16, top: index == 0 ? 8 : 24),
+                    child: Row(
+                      children: [
+                        Container(
+                          padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 8),
+                          decoration: BoxDecoration(
+                            color: const Color(0xFFF2FDFF), // Very light blue
+                            borderRadius: BorderRadius.circular(20),
+                            border: Border.all(color: const Color(0xFFB2EBF2)),
+                          ),
+                          child: Row(
+                            mainAxisSize: MainAxisSize.min,
+                            children: [
+                              Icon(Icons.calendar_today_rounded, size: 14, color: Colors.black87),
+                              const SizedBox(width: 8),
+                              Text(
+                                dateDisplay,
+                                style: const TextStyle(
+                                  color: Colors.black87,
+                                  fontWeight: FontWeight.w700,
+                                  fontSize: 14,
+                                ),
+                              ),
+                            ],
+                          ),
+                        ),
+                        // Divider line removed
+                      ],
+                    ),
+                  ),
+                  // Items for this date
+                  ...items.asMap().entries.map((entry) {
+                    final itemIndex = entry.key;
+                    final item = entry.value;
+                    final isLastInGroup = itemIndex == items.length - 1;
+
+                    if (type == 'inventory') {
+                      return _buildReportInventoryItem(item, isLastInGroup, med, itemIndex);
+                    } else {
+                      return _buildReportSuspensionItem(item, isLastInGroup);
+                    }
+                  }).toList(),
+                  const SizedBox(height: 8),
+                ],
+              );
+            },
+          ),
+        ),
+      ],
+    );
+  }
+
+  Widget _buildReportInventoryItem(Map<String, dynamic> item, bool isLast, Medication med, int index) {
+    final DateTime date = item['date'] as DateTime;
+    final double change = (item['change'] as num).toDouble();
+    final double previousStock = (item['previousStock'] as num).toDouble();
+    final double newStock = (item['newStock'] as num).toDouble();
+    final String reason = item['reason'] as String;
+    final bool isIncrease = change > 0;
+    
+    final String formattedTime = "${date.hour > 12 ? date.hour - 12 : (date.hour == 0 ? 12 : date.hour)}:${date.minute.toString().padLeft(2, '0')} ${date.hour >= 12 ? 'PM' : 'AM'}";
+
+    // Format reason text
+    String reasonText = reason == 'Manual Adjustment'
+        ? AppLocalizations.of(context)!.translate('manual_adjustment')
+        : reason == 'Manual Correction'
+          ? AppLocalizations.of(context)!.translate('manual_correction')
+          : reason == 'Stock Refill'
+            ? AppLocalizations.of(context)!.translate('stock_refill')
+            : reason == 'Quick Refill'
+              ? AppLocalizations.of(context)!.translate('quick_refill')
+              : reason == 'Edit Total Stock'
+                ? AppLocalizations.of(context)!.translate('edit_total_stock')
+                : reason == 'Manual Refill'
+                  ? AppLocalizations.of(context)!.translate('manual_refill')
+                  : reason == 'Manual Reduction'
+                    ? AppLocalizations.of(context)!.translate('reduction') // Shortened for display
+                    : reason;
+
+    // Further robust check: if the translated string was still used and is "Manual Reduction", shorten it
+    if (reason == 'Manual Reduction' && reasonText.contains('Manual')) {
+       reasonText = AppLocalizations.of(context)!.translate('reduction');
+    }
+
+    return IntrinsicHeight(
+      child: Row(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Column(
+            children: [
+              Container(
+                width: 36,
+                height: 36,
+                decoration: BoxDecoration(
+                  color: isIncrease ? const Color(0xFFE0F2F1) : const Color(0xFFFFEBEE),
+                  shape: BoxShape.circle,
+                  border: Border.all(
+                    color: isIncrease ? const Color(0xFF2E96B2) : Colors.redAccent,
+                    width: 2,
+                  ),
+                ),
+                child: Icon(
+                  isIncrease ? Icons.add_rounded : Icons.remove_rounded,
+                  size: 18,
+                  color: isIncrease ? const Color(0xFF2E96B2) : Colors.redAccent,
+                ),
+              ),
+              if (!isLast)
+                Expanded(
+                  child: Container(
+                    width: 2,
+                    margin: const EdgeInsets.symmetric(vertical: 4),
+                    decoration: BoxDecoration(
+                      color: Colors.grey[200],
+                      borderRadius: BorderRadius.circular(1),
+                    ),
+                  ),
+                ),
+            ],
+          ),
+          const SizedBox(width: 16),
+          Expanded(
+            child: Container(
+              margin: const EdgeInsets.only(bottom: 20),
+              decoration: BoxDecoration(
+                color: Colors.white,
+                borderRadius: BorderRadius.circular(16),
+                border: Border.all(color: Colors.grey.withOpacity(0.1)),
+                boxShadow: [
+                  BoxShadow(
+                    color: Colors.black.withOpacity(0.02),
+                    blurRadius: 10,
+                    offset: const Offset(0, 4),
+                  ),
+                ],
+              ),
+              child: Padding(
+                padding: const EdgeInsets.all(16),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Row(
+                      mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                      children: [
+                        Expanded(
+                          child: Text(
+                            reasonText,
+                            style: const TextStyle(
+                              fontSize: 15,
+                              fontWeight: FontWeight.w700,
+                              color: Color(0xFF2D3748),
+                            ),
+                          ),
+                        ),
+                        Container(
+                          padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
+                          decoration: BoxDecoration(
+                            color: isIncrease ? Colors.green.withOpacity(0.1) : Colors.red.withOpacity(0.1),
+                            borderRadius: BorderRadius.circular(6),
+                          ),
+                          child: Text(
+                            "${isIncrease ? '+' : ''}${_formatValue(change)} ${_getLocalizedUnit(med.dosageUnit)}",
+                            style: TextStyle(
+                              fontWeight: FontWeight.w800,
+                              color: isIncrease ? Colors.green[700] : Colors.red[700],
+                              fontSize: 12,
+                            ),
+                          ),
+                        ),
+                      ],
+                    ),
+                    const SizedBox(height: 6),
+                    Row(
+                      children: [
+                        Icon(Icons.calendar_today_rounded, size: 12, color: Colors.grey[400]),
+                        const SizedBox(width: 6),
+                        Text(
+                          "${_formatLocalizedDate(date)} • $formattedTime",
+                          style: TextStyle(
+                            fontSize: 12,
+                            color: Colors.grey[500],
+                            fontWeight: FontWeight.w500,
+                          ),
+                        ),
+                      ],
+                    ),
+                      const SizedBox(height: 12),
+                      Container(
+                        padding: const EdgeInsets.all(10),
+                        decoration: BoxDecoration(
+                          color: Colors.grey[50],
+                          borderRadius: BorderRadius.circular(10),
+                        ),
+                        child: Row(
+                          mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                          children: [
+                            _buildStockChangeItem(AppLocalizations.of(context)!.translate('previous'), previousStock, med.unit),
+                            Icon(Icons.arrow_forward_rounded, size: 20, color: Colors.grey[400]),
+                            _buildStockChangeItem(AppLocalizations.of(context)!.translate('new_stock'), newStock, med.unit, isHighlight: true),
+                          ],
+                        ),
+                      ),
+                  ],
+                ),
+              ),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget _buildReportSuspensionItem(Map<String, dynamic> item, bool isLast) {
+    final DateTime date = item['date'] as DateTime;
+    final String action = item['action'] as String;
+    final bool isSuspendAction = action == 'suspend';
+    
+    final String formattedTime = "${date.hour > 12 ? date.hour - 12 : (date.hour == 0 ? 12 : date.hour)}:${date.minute.toString().padLeft(2, '0')} ${date.hour >= 12 ? 'PM' : 'AM'}";
+
+    return IntrinsicHeight(
+      child: Row(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Column(
+            children: [
+              Container(
+                width: 36,
+                height: 36,
+                decoration: BoxDecoration(
+                  color: isSuspendAction ? const Color(0xFFFFF3E0) : const Color(0xFFE8F5E9),
+                  shape: BoxShape.circle,
+                  border: Border.all(
+                    color: isSuspendAction ? Colors.orange : Colors.green,
+                    width: 2,
+                  ),
+                ),
+                child: Icon(
+                  isSuspendAction ? Icons.pause_circle_outline_rounded : Icons.play_circle_outline_rounded,
+                  size: 18,
+                  color: isSuspendAction ? Colors.orange[800] : Colors.green[800],
+                ),
+              ),
+              if (!isLast)
+                Expanded(
+                  child: Container(
+                    width: 2,
+                    margin: const EdgeInsets.symmetric(vertical: 4),
+                    decoration: BoxDecoration(
+                      color: Colors.grey[200],
+                      borderRadius: BorderRadius.circular(1),
+                    ),
+                  ),
+                ),
+            ],
+          ),
+          const SizedBox(width: 16),
+          Expanded(
+            child: Container(
+              margin: const EdgeInsets.only(bottom: 20),
+              decoration: BoxDecoration(
+                color: Colors.white,
+                borderRadius: BorderRadius.circular(16),
+                border: Border.all(color: Colors.grey.withOpacity(0.1)),
+                boxShadow: [
+                  BoxShadow(
+                    color: Colors.black.withOpacity(0.02),
+                    blurRadius: 10,
+                    offset: const Offset(0, 4),
+                  ),
+                ],
+              ),
+              child: Padding(
+                padding: const EdgeInsets.all(16),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      isSuspendAction 
+                          ? AppLocalizations.of(context)!.translate('suspended_status') 
+                          : AppLocalizations.of(context)!.translate('recovered_status'),
+                      style: TextStyle(
+                        fontSize: 15,
+                        fontWeight: FontWeight.w700,
+                        color: isSuspendAction ? Colors.orange[800] : Colors.green[800],
+                      ),
+                    ),
+                    const SizedBox(height: 6),
+                    Row(
+                      children: [
+                        Icon(Icons.calendar_today_rounded, size: 12, color: Colors.grey[400]),
+                        const SizedBox(width: 6),
+                        Text(
+                          "${_formatLocalizedDate(date)} • $formattedTime",
+                          style: TextStyle(
+                            fontSize: 12,
+                            color: Colors.grey[500],
+                            fontWeight: FontWeight.w500,
+                          ),
+                        ),
+                      ],
+                    ),
+                  ],
+                ),
+              ),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget _buildStockChangeItem(String label, double value, String unit, {bool isHighlight = false}) {
+    return Flexible(
+      child: Column(
+        children: [
+          Text(
+            label.toUpperCase(),
+            style: TextStyle(
+              fontSize: 11,
+              fontWeight: FontWeight.bold,
+              color: Colors.grey[400],
+              letterSpacing: 0.5,
+            ),
+            overflow: TextOverflow.ellipsis,
+          ),
+          const SizedBox(height: 4),
+          Text(
+            "${_formatValue(value)} ${_getLocalizedUnit(unit)}",
+            style: TextStyle(
+              fontSize: 16,
+              fontWeight: isHighlight ? FontWeight.w800 : FontWeight.w600,
+              color: isHighlight ? const Color(0xFF2E96B2) : Colors.grey[700],
+            ),
+            overflow: TextOverflow.ellipsis,
+            maxLines: 2,
+            textAlign: TextAlign.center,
+          ),
+        ],
+      ),
     );
   }
 
@@ -1779,51 +2447,65 @@ class _MedicationReportPageState extends State<MedicationReportPage> with Single
     );
   }
 
-  void _exportReport() {
-    showModalBottomSheet(
+  Future<void> _exportReport() async {
+    // Show generating report dialog
+    showDialog(
       context: context,
-      builder: (context) => Container(
-        padding: EdgeInsets.all(20),
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            Text(AppLocalizations.of(context)!.translate('export_report_as'), style: TextStyle(fontSize: 18, fontWeight: FontWeight.bold)),
-            SizedBox(height: 16),
-            ListTile(
-              leading: Icon(Icons.picture_as_pdf, color: Colors.red),
-              title: Text(AppLocalizations.of(context)!.translate('pdf_document')),
-              onTap: () {
-                Navigator.pop(context);
-                _generateAndSharePdf();
-              },
+      barrierDismissible: false,
+      builder: (BuildContext context) {
+        return Center(
+          child: Material(
+            type: MaterialType.transparency,
+            child: Container(
+              padding: const EdgeInsets.symmetric(horizontal: 40, vertical: 30),
+              decoration: BoxDecoration(
+                color: Colors.white,
+                borderRadius: BorderRadius.circular(20),
+                boxShadow: [
+                  BoxShadow(
+                    color: Colors.black.withOpacity(0.05),
+                    blurRadius: 15,
+                    offset: const Offset(0, 5),
+                  )
+                ],
+              ),
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  const CircularProgressIndicator(color: Color(0xFF2E96B2)),
+                  const SizedBox(height: 16),
+                  Text(
+                    AppLocalizations.of(context)!.translate('generating_report'),
+                    style: const TextStyle(
+                      fontSize: 16,
+                      color: Color(0xFF2E96B2),
+                      fontWeight: FontWeight.bold,
+                    ),
+                  ),
+                ],
+              ),
             ),
-            ListTile(
-              leading: Icon(Icons.table_chart, color: Colors.green),
-              title: Text(AppLocalizations.of(context)!.translate('excel_spreadsheet')),
-              onTap: () {
-                Navigator.pop(context);
-                _showExportMessage(AppLocalizations.of(context)!.translate('excel_export_msg'));
-              },
-            ),
-            ListTile(
-              leading: Icon(Icons.image, color: Colors.blue),
-              title: Text(AppLocalizations.of(context)!.translate('image')),
-              onTap: () {
-                Navigator.pop(context);
-                _showExportMessage(AppLocalizations.of(context)!.translate('image_export_msg'));
-              },
-            ),
-          ],
-        ),
-      ),
+          ),
+        );
+      },
     );
+
+    try {
+      await _generateAndSharePdf();
+    } finally {
+      // Close generating report dialog
+      if (mounted) Navigator.of(context, rootNavigator: true).pop();
+    }
   }
 
+
+
   String _formatDosage(double quantity, String unit) {
+    String localizedUnit = _getLocalizedUnit(unit);
     if (quantity == quantity.toInt().toDouble()) {
-      return "${quantity.toInt()} $unit";
+      return "${quantity.toInt()} $localizedUnit";
     }
-    return "${quantity.toStringAsFixed(1).replaceAll(RegExp(r'\.0$'), '')} $unit";
+    return "${quantity.toStringAsFixed(1).replaceAll(RegExp(r'\.0$'), '')} $localizedUnit";
   }
 
   Future<void> _generateAndSharePdf() async {
@@ -1841,7 +2523,7 @@ class _MedicationReportPageState extends State<MedicationReportPage> with Single
       final String title = AppLocalizations.of(context)!.translate('inventory_report');
       final String generatedOn = AppLocalizations.of(context)!.translate('generated_on');
       
-      // Load Chinese-supporting font for PDF
+      // Use Noto Sans SC for Unicode support (Chinese/Japanese/etc.) and better styling
       final font = await PdfGoogleFonts.notoSansSCRegular();
       final boldFont = await PdfGoogleFonts.notoSansSCBold();
       
@@ -1860,6 +2542,8 @@ class _MedicationReportPageState extends State<MedicationReportPage> with Single
       final String statusLogLabel = AppLocalizations.of(context)!.translate('status_log');
       final String suspendedLabel = AppLocalizations.of(context)!.translate('suspended_status');
       final String recoveredLabel = AppLocalizations.of(context)!.translate('recovered_status');
+      final String freqHeader = AppLocalizations.of(context)!.translate('frequency');
+      final String timingHeader = AppLocalizations.of(context)!.translate('meal_timing');
 
       pdf.addPage(
         pw.MultiPage(
@@ -1890,9 +2574,8 @@ class _MedicationReportPageState extends State<MedicationReportPage> with Single
                         ),
                         pw.SizedBox(height: 4),
                          pw.Text(
-                          "Care Companion Health Services",
+                          AppLocalizations.of(context)!.translate('care_companion_health_services'),
                           style: pw.TextStyle(
-                            font: pw.Font.helvetica(),
                             color: PdfColors.grey700,
                             fontSize: 12,
                           ),
@@ -1983,29 +2666,60 @@ class _MedicationReportPageState extends State<MedicationReportPage> with Single
               if (filteredMedications.isEmpty)
                 pw.Text(noMedsFound, style: pw.TextStyle(fontSize: 12, color: PdfColors.grey500)),
 
+
+
               if (filteredMedications.isNotEmpty)
-                pw.TableHelper.fromTextArray(
-                  headerDecoration: pw.BoxDecoration(color: PdfColor.fromInt(0xFF2E96B2)),
-                  headerStyle: pw.TextStyle(color: PdfColors.white, fontWeight: pw.FontWeight.bold),
-                  cellAlignment: pw.Alignment.centerLeft,
-                  headerAlignment: pw.Alignment.centerLeft,
-                  data: [
-                    [nameHeader, dosageHeader, stockHeader, categoriesHeader, statusHeader],
+                pw.Table(
+                  border: pw.TableBorder.all(color: PdfColors.grey300, width: 0.5),
+                  columnWidths: const {
+                    0: pw.FlexColumnWidth(2.5), // Name
+                    1: pw.FlexColumnWidth(1.2), // Dosage
+                    2: pw.FlexColumnWidth(1.5), // Stock
+                    3: pw.FlexColumnWidth(1.2), // Frequency
+                    4: pw.FlexColumnWidth(1.2), // Timing
+                    5: pw.FlexColumnWidth(2.0), // Categories
+                    6: pw.FlexColumnWidth(1.2), // Status
+                  },
+                  children: [
+                    // Header Row
+                    pw.TableRow(
+                      decoration: pw.BoxDecoration(color: PdfColor.fromInt(0xFF2E96B2)),
+                      children: [
+                        _buildTableHeader(nameHeader),
+                        _buildTableHeader(dosageHeader),
+                        _buildTableHeader(stockHeader),
+                        _buildTableHeader(freqHeader),
+                        _buildTableHeader(timingHeader),
+                        _buildTableHeader(categoriesHeader),
+                        _buildTableHeader(statusHeader),
+                      ],
+                    ),
+                    // Data Rows
                     ...filteredMedications.map((med) {
                       final isCritical = med.stock <= (med.refillThreshold * 0.5);
                       final isLow = med.stock <= med.refillThreshold && !isCritical;
+                      
                       final statusKey = isCritical ? 'status_critical' : isLow ? 'status_low' : 'status_good';
                       final statusTranslate = AppLocalizations.of(context)!.translate(statusKey);
                       final categoriesText = (med.categories == null || med.categories!.isEmpty) 
                           ? AppLocalizations.of(context)!.translate('uncategorized')
                           : med.categories!.join(', ');
-                      return [
-                        med.name,
-                        _formatDosage(med.dosageQuantity, med.dosageUnit),
-                        med.stock.toString(),
-                        categoriesText,
-                        statusTranslate
-                      ];
+
+                      return pw.TableRow(
+                        children: [
+                          _buildTableCell(med.name, isCritical: isCritical, isLow: isLow),
+                          _buildTableCell(_formatDosage(med.dosageQuantity, med.dosageUnit), isCritical: isCritical, isLow: isLow),
+                          _buildTableCell(
+                            "${med.stock % 1 == 0 ? med.stock.toInt() : med.stock} ${_getLocalizedUnit(med.dosageUnit)}",
+                            isCritical: isCritical,
+                            isLow: isLow,
+                          ),
+                          _buildTableCell(_getLocalizedFrequency(med.frequency), isCritical: isCritical, isLow: isLow),
+                          _buildTableCell(_getLocalizedMealTiming(med.mealTiming), isCritical: isCritical, isLow: isLow),
+                          _buildTableCell(categoriesText, isCritical: isCritical, isLow: isLow),
+                          _buildTableCell(statusTranslate, isCritical: isCritical, isLow: isLow),
+                        ],
+                      );
                     }),
                   ],
                 ),
@@ -2031,7 +2745,7 @@ class _MedicationReportPageState extends State<MedicationReportPage> with Single
                 });
               }).map((med) {
                 final invHistory = _selectedDateRange == null 
-                  ? med.inventoryHistory.take(2).toList()
+                  ? med.inventoryHistory.take(5).toList()
                   : med.inventoryHistory.where((h) {
                       final d = h['date'] as DateTime;
                       return d.isAfter(_selectedDateRange!.start.subtract(const Duration(days: 1))) && 
@@ -2039,34 +2753,272 @@ class _MedicationReportPageState extends State<MedicationReportPage> with Single
                     }).toList();
 
                 final suspHistory = _selectedDateRange == null 
-                  ? med.suspensionHistory.take(2).toList()
+                  ? med.suspensionHistory.take(5).toList()
                   : med.suspensionHistory.where((h) {
                       final d = h['date'] as DateTime;
                       return d.isAfter(_selectedDateRange!.start.subtract(const Duration(days: 1))) && 
                              d.isBefore(_selectedDateRange!.end.add(const Duration(days: 1)));
                     }).toList();
 
-                return pw.Padding(
-                  padding: pw.EdgeInsets.only(bottom: 12),
+                // Sort all history by date descending
+                invHistory.sort((a, b) => (b['date'] as DateTime).compareTo(a['date'] as DateTime));
+                suspHistory.sort((a, b) => (b['date'] as DateTime).compareTo(a['date'] as DateTime));
+
+                final double currentStock = med.stock;
+                final PdfColor accentColor = PdfColor.fromInt(0xFF2E96B2);
+
+                return pw.Container(
+                  margin: const pw.EdgeInsets.only(bottom: 15),
+                  decoration: pw.BoxDecoration(
+                    border: pw.Border.all(color: PdfColors.grey300),
+                    borderRadius: pw.BorderRadius.circular(5),
+                    color: PdfColors.grey50,
+                  ),
+                  padding: const pw.EdgeInsets.all(10),
                   child: pw.Column(
                     crossAxisAlignment: pw.CrossAxisAlignment.start,
                     children: [
-                      pw.Text(med.name, style: pw.TextStyle(fontWeight: pw.FontWeight.bold, fontSize: 11)),
-                      pw.SizedBox(height: 4),
-                      if (invHistory.isNotEmpty) 
-                        pw.Bullet(
-                          text: "${AppLocalizations.of(context)!.translate('inventory_label_short')}${invHistory.map((h) => 
-                            "${(h['date'] as DateTime).day}/${(h['date'] as DateTime).month}: ${h['change'] > 0 ? '+' : ''}${h['change']} (${h['reason']})").join('; ')}",
-                          style: pw.TextStyle(fontSize: 9, color: PdfColors.grey700),
+                      pw.Row(
+                        mainAxisAlignment: pw.MainAxisAlignment.spaceBetween,
+                        children: [
+                          pw.Expanded(
+                            child: pw.Column(
+                              crossAxisAlignment: pw.CrossAxisAlignment.start,
+                              children: [
+                                pw.Text(
+                                  med.name,
+                                  style: pw.TextStyle(
+                                    fontWeight: pw.FontWeight.bold,
+                                    fontSize: 12,
+                                    color: accentColor,
+                                  ),
+                                ),
+                                // Add package size info as a note
+                                if (med.packageSize != null && med.packageSize! > 0) ...[
+                                  pw.SizedBox(height: 2),
+                                  pw.Text(
+                                    "(${med.packageSize! % 1 == 0 ? med.packageSize!.toInt() : med.packageSize}${_getLocalizedUnit(med.dosageUnit)}/${Localizations.localeOf(context).languageCode == 'zh' ? '瓶' : 'bottle'})",
+                                    style: pw.TextStyle(
+                                      fontSize: 8,
+                                      color: PdfColors.grey600,
+                                      fontStyle: pw.FontStyle.italic,
+                                    ),
+                                  ),
+                                ],
+                              ],
+                            ),
+                          ),
+                          pw.Text(
+                            () {
+                              String stockText = "${AppLocalizations.of(context)!.translate('stock')}: ${currentStock % 1 == 0 ? currentStock.toInt() : currentStock} ${_getLocalizedUnit(med.dosageUnit)}";
+                              
+                              // Add bottle count only if it's an integer
+                              if (med.packageSize != null && med.packageSize! > 0) {
+                                final bottles = currentStock / med.packageSize!;
+                                if (bottles == bottles.toInt().toDouble() && bottles >= 1) {
+                                  final locale = Localizations.localeOf(context);
+                                  String bottleUnit = locale.languageCode == 'zh' ? '瓶' : 'bottle';
+                                  if (bottles > 1 && locale.languageCode != 'zh') bottleUnit = 'bottles';
+                                  stockText += " (${bottles.toInt()} $bottleUnit)";
+                                }
+                              }
+                              
+                              return stockText;
+                            }(),
+                            style: pw.TextStyle(
+                              fontSize: 10,
+                              fontWeight: pw.FontWeight.bold,
+                              color: PdfColors.grey700,
+                            ),
+                          ),
+                        ],
+                      ),
+                      pw.Divider(color: PdfColors.grey300, thickness: 0.5),
+                      pw.SizedBox(height: 5),
+                      
+                      if (invHistory.isNotEmpty) ...[
+                        pw.Text(
+                          AppLocalizations.of(context)!.translate('inventory_log'),
+                          style: pw.TextStyle(fontSize: 10, fontWeight: pw.FontWeight.bold, color: PdfColors.grey700),
                         ),
-                      if (suspHistory.isNotEmpty)
-                        pw.Bullet(
-                          text: "${AppLocalizations.of(context)!.translate('status_label_short')}${suspHistory.map((h) {
-                            final statusKey = h['action'] == 'suspend' ? 'suspended_status' : 'recovered_status';
-                            return "${(h['date'] as DateTime).day}/${(h['date'] as DateTime).month}: ${AppLocalizations.of(context)!.translate(statusKey)}";
-                          }).join('; ')}",
-                          style: pw.TextStyle(fontSize: 9, color: PdfColors.grey700),
+                        pw.SizedBox(height: 4),
+                        ...(() {
+                          // Group by date
+                          Map<String, List<Map<String, dynamic>>> grouped = {};
+                          for (var item in invHistory) {
+                            final d = item['date'] as DateTime;
+                            final dKey = "${d.year}/${d.month.toString().padLeft(2, '0')}/${d.day.toString().padLeft(2, '0')}";
+                            grouped.putIfAbsent(dKey, () => []).add(item);
+                          }
+                          
+                          return grouped.entries.map((group) {
+                            // Parse the date key back to DateTime for localized formatting
+                            final dateParts = group.key.split('/');
+                            final groupDate = DateTime(int.parse(dateParts[0]), int.parse(dateParts[1]), int.parse(dateParts[2]));
+                            final localizedDate = _formatPdfDate(groupDate);
+                            
+                            return pw.Column(
+                              crossAxisAlignment: pw.CrossAxisAlignment.start,
+                              children: [
+                                pw.Padding(
+                                  padding: const pw.EdgeInsets.symmetric(vertical: 4),
+                                  child: pw.Text(localizedDate, style: pw.TextStyle(fontSize: 9, fontWeight: pw.FontWeight.bold, color: PdfColors.black)),
+                                ),
+                                pw.Table(
+                                  border: pw.TableBorder.all(color: PdfColors.grey300, width: 0.5),
+                                  columnWidths: {
+                                    0: const pw.FixedColumnWidth(40), // For time
+                                    1: const pw.FlexColumnWidth(),   // For activity
+                                  },
+                                  children: [
+                                    // Header Row
+                                    pw.TableRow(
+                                      decoration: const pw.BoxDecoration(color: PdfColors.grey200),
+                                      children: [
+                                        pw.Padding(
+                                          padding: const pw.EdgeInsets.all(3),
+                                          child: pw.Text(AppLocalizations.of(context)!.translate('time'), style: pw.TextStyle(fontSize: 8, fontWeight: pw.FontWeight.bold)),
+                                        ),
+                                        pw.Padding(
+                                          padding: const pw.EdgeInsets.all(3),
+                                          child: pw.Text(AppLocalizations.of(context)!.translate('activity_details'), style: pw.TextStyle(fontSize: 8, fontWeight: pw.FontWeight.bold)),
+                                        ),
+                                      ],
+                                    ),
+                                    // Data Rows
+                                    ...group.value.map((h) {
+                                      final d = h['date'] as DateTime;
+                                      final timeStr = "${d.hour.toString().padLeft(2, '0')}:${d.minute.toString().padLeft(2, '0')}";
+                                      final change = h['change'];
+                                      final reason = _getLocalizedReason(h['reason'].toString());
+                                      
+                                      final absChange = change.abs().toDouble();
+                                      String formattedAmount = absChange == absChange.toInt().toDouble() 
+                                          ? "${absChange.toInt()}" 
+                                          : absChange.toStringAsFixed(1).replaceAll(RegExp(r'\.0$'), '');
+                                      
+                                      // Calculate package information if packageSize exists
+                                      String packageInfo = '';
+                                      if (med.packageSize != null && med.packageSize! > 0) {
+                                        final packages = absChange / med.packageSize!;
+                                        if (packages >= 1) {
+                                          String packageCount = packages == packages.toInt().toDouble()
+                                              ? "${packages.toInt()}"
+                                              : packages.toStringAsFixed(1).replaceAll(RegExp(r'\.0$'), '');
+                                          
+                                          // Get localized unit for package
+                                          final locale = Localizations.localeOf(context);
+                                          String packageUnit = locale.languageCode == 'zh' ? '瓶' : 'bottle';
+                                          if (packages > 1 && locale.languageCode != 'zh') packageUnit = 'bottles';
+                                          
+                                          packageInfo = " ($packageCount $packageUnit)";
+                                        }
+                                      }
+                                      
+                                      final color = change > 0 ? PdfColors.green700 : PdfColors.red700;
+                                      return pw.TableRow(
+                                        children: [
+                                          pw.Padding(
+                                            padding: const pw.EdgeInsets.all(3),
+                                            child: pw.Text(timeStr, style: pw.TextStyle(fontSize: 8, color: PdfColors.grey700)),
+                                          ),
+                                          pw.Padding(
+                                            padding: const pw.EdgeInsets.all(3),
+                                            child: pw.Text(
+                                              "$reason: ${change > 0 ? '+' : '-'}$formattedAmount ${_getLocalizedUnit(med.dosageUnit)}$packageInfo",
+                                              style: pw.TextStyle(fontSize: 8, color: color, fontWeight: pw.FontWeight.bold),
+                                            ),
+                                          ),
+                                        ],
+                                      );
+                                    }).toList(),
+                                  ],
+                                ),
+                                pw.SizedBox(height: 8),
+                              ],
+                            );
+                          }).toList();
+                        })(),
+                      ],
+
+                      if (suspHistory.isNotEmpty) ...[
+                        pw.Text(
+                          AppLocalizations.of(context)!.translate('status_log'),
+                          style: pw.TextStyle(fontSize: 10, fontWeight: pw.FontWeight.bold, color: PdfColors.grey700),
                         ),
+                        pw.SizedBox(height: 4),
+                        ...(() {
+                          // Group by date
+                          Map<String, List<Map<String, dynamic>>> grouped = {};
+                          for (var item in suspHistory) {
+                            final d = item['date'] as DateTime;
+                            final dKey = "${d.year}/${d.month.toString().padLeft(2, '0')}/${d.day.toString().padLeft(2, '0')}";
+                            grouped.putIfAbsent(dKey, () => []).add(item);
+                          }
+
+                          return grouped.entries.map((group) {
+                            // Parse the date key back to DateTime for localized formatting
+                            final dateParts = group.key.split('/');
+                            final groupDate = DateTime(int.parse(dateParts[0]), int.parse(dateParts[1]), int.parse(dateParts[2]));
+                            final localizedDate = _formatPdfDate(groupDate);
+                            
+                            return pw.Column(
+                              crossAxisAlignment: pw.CrossAxisAlignment.start,
+                              children: [
+                                pw.Padding(
+                                  padding: const pw.EdgeInsets.symmetric(vertical: 4),
+                                  child: pw.Text(localizedDate, style: pw.TextStyle(fontSize: 9, fontWeight: pw.FontWeight.bold, color: PdfColors.black)),
+                                ),
+                                pw.Table(
+                                  border: pw.TableBorder.all(color: PdfColors.grey300, width: 0.5),
+                                  columnWidths: {
+                                    0: const pw.FixedColumnWidth(40),
+                                    1: const pw.FlexColumnWidth(),
+                                  },
+                                  children: [
+                                    // Header Row
+                                    pw.TableRow(
+                                      decoration: const pw.BoxDecoration(color: PdfColors.grey200),
+                                      children: [
+                                        pw.Padding(
+                                          padding: const pw.EdgeInsets.all(3),
+                                          child: pw.Text(AppLocalizations.of(context)!.translate('time'), style: pw.TextStyle(fontSize: 8, fontWeight: pw.FontWeight.bold)),
+                                        ),
+                                        pw.Padding(
+                                          padding: const pw.EdgeInsets.all(3),
+                                          child: pw.Text(AppLocalizations.of(context)!.translate('status_details'), style: pw.TextStyle(fontSize: 8, fontWeight: pw.FontWeight.bold)),
+                                        ),
+                                      ],
+                                    ),
+                                    // Data Rows
+                                    ...group.value.map((h) {
+                                      final d = h['date'] as DateTime;
+                                      final timeStr = "${d.hour.toString().padLeft(2, '0')}:${d.minute.toString().padLeft(2, '0')}";
+                                      final action = h['action'] == 'suspend' ? 'suspended_status' : 'recovered_status';
+                                      final actionText = AppLocalizations.of(context)!.translate(action);
+                                      final color = h['action'] == 'suspend' ? PdfColors.orange700 : PdfColors.blue700;
+                                      
+                                      return pw.TableRow(
+                                        children: [
+                                          pw.Padding(
+                                            padding: const pw.EdgeInsets.all(3),
+                                            child: pw.Text(timeStr, style: pw.TextStyle(fontSize: 8, color: PdfColors.grey700)),
+                                          ),
+                                          pw.Padding(
+                                            padding: const pw.EdgeInsets.all(3),
+                                            child: pw.Text(actionText, style: pw.TextStyle(fontSize: 8, color: color, fontWeight: pw.FontWeight.bold)),
+                                          ),
+                                        ],
+                                      );
+                                    }).toList(),
+                                  ],
+                                ),
+                                pw.SizedBox(height: 8),
+                              ],
+                            );
+                          }).toList();
+                        })(),
+                      ],
                     ],
                   ),
                 );
@@ -2277,6 +3229,43 @@ class _MedicationReportPageState extends State<MedicationReportPage> with Single
             ),
           ),
       ],
+    );
+  }
+
+  pw.Widget _buildTableHeader(String text) {
+    return pw.Padding(
+      padding: const pw.EdgeInsets.all(5),
+      child: pw.Text(
+        text,
+        style: pw.TextStyle(
+          color: PdfColors.white,
+          fontWeight: pw.FontWeight.bold,
+          fontSize: 9,
+        ),
+      ),
+    );
+  }
+
+  pw.Widget _buildTableCell(String text, {bool isCritical = false, bool isLow = false}) {
+    PdfColor textColor = PdfColors.black;
+    pw.FontWeight fontWeight = pw.FontWeight.normal;
+
+    if (isCritical) {
+      textColor = PdfColors.red;
+    } else if (isLow) {
+      textColor = PdfColors.orange;
+    }
+
+    return pw.Padding(
+      padding: const pw.EdgeInsets.all(5),
+      child: pw.Text(
+        text,
+        style: pw.TextStyle(
+          fontSize: 8,
+          color: textColor,
+          fontWeight: fontWeight,
+        ),
+      ),
     );
   }
 }
