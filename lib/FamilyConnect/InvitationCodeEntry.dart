@@ -67,6 +67,8 @@ class _InvitationCodeEntryState extends State<InvitationCodeEntry> {
   final List<FocusNode> _focusNodes = List.generate(6, (index) => FocusNode());
   final Color primaryColor = const Color(0xFF2E96B2);
   String _enteredCode = '';
+  bool _isReturningFromError = false; // Track if we're returning from an error
+  bool _isNavigating = false; // Prevent multiple simultaneous navigations
 
   @override
   void initState() {
@@ -94,9 +96,11 @@ class _InvitationCodeEntryState extends State<InvitationCodeEntry> {
     });
     
     // Auto-continue when all 6 digits are entered
-    if (code.length == 6) {
+    // BUT: Don't auto-submit if we're returning from an error (user needs to review/edit)
+    // AND: Don't auto-submit if we're already navigating (prevents multiple navigations)
+    if (code.length == 6 && !_isReturningFromError && !_isNavigating) {
       Future.delayed(const Duration(milliseconds: 100), () {
-        if (mounted && _enteredCode.length == 6) {
+        if (mounted && _enteredCode.length == 6 && !_isReturningFromError && !_isNavigating) {
           _validateInvitationCode();
         }
       });
@@ -143,6 +147,11 @@ class _InvitationCodeEntryState extends State<InvitationCodeEntry> {
   }
   
   void _handlePaste(String pastedText, int startIndex) {
+    // Prevent paste handling if already navigating
+    if (_isNavigating) {
+      return;
+    }
+    
     // Remove non-alphanumeric characters from pasted text
     final cleanedText = pastedText.replaceAll(RegExp(r'[^a-zA-Z0-9]'), '').toUpperCase();
     
@@ -150,6 +159,12 @@ class _InvitationCodeEntryState extends State<InvitationCodeEntry> {
       // If paste contains no valid characters, clear current field
       _controllers[startIndex].clear();
       return;
+    }
+    
+    // Temporarily disable listeners to prevent multiple _updateEnteredCode calls during paste
+    // This prevents multiple navigation attempts
+    for (int i = 0; i < 6; i++) {
+      _controllers[i].removeListener(_updateEnteredCode);
     }
     
     // Clear all fields from startIndex onwards first
@@ -169,7 +184,12 @@ class _InvitationCodeEntryState extends State<InvitationCodeEntry> {
       controllerIndex++;
     }
     
-    // Force update by rebuilding the code string
+    // Re-enable listeners after filling all fields
+    for (int i = 0; i < 6; i++) {
+      _controllers[i].addListener(_updateEnteredCode);
+    }
+    
+    // Force update by rebuilding the code string (manually, without triggering listeners)
     String newCode = '';
     for (int i = 0; i < 6; i++) {
       newCode += _controllers[i].text;
@@ -183,16 +203,16 @@ class _InvitationCodeEntryState extends State<InvitationCodeEntry> {
     // Focus on the next empty field or the last field if all filled
     final finalControllerIndex = controllerIndex;
     Future.microtask(() {
-      if (mounted) {
+      if (mounted && !_isNavigating) {
         if (finalControllerIndex < 6) {
           _focusNodes[finalControllerIndex].requestFocus();
         } else {
-          // All fields filled, focus on last field and auto-submit
+          // All fields filled, focus on last field
           _focusNodes[5].requestFocus();
-          // Auto-submit if all 6 characters are filled
-          if (_enteredCode.length == 6) {
-            Future.delayed(Duration(milliseconds: 300), () {
-              if (mounted) {
+          // Auto-submit if all 6 characters are filled (but not if returning from error or already navigating)
+          if (_enteredCode.length == 6 && !_isReturningFromError && !_isNavigating) {
+            Future.delayed(Duration(milliseconds: 500), () {
+              if (mounted && _enteredCode.length == 6 && !_isReturningFromError && !_isNavigating) {
                 _validateInvitationCode();
               }
             });
@@ -202,14 +222,59 @@ class _InvitationCodeEntryState extends State<InvitationCodeEntry> {
     });
   }
 
-  void _validateInvitationCode() {
+  void _validateInvitationCode() async {
     if (_enteredCode.length == 6) {
-      Navigator.push(
+      // Prevent multiple simultaneous navigations
+      if (_isNavigating) {
+        return;
+      }
+      
+      // Set navigating flag to prevent duplicate navigations
+      setState(() {
+        _isNavigating = true;
+        _isReturningFromError = false;
+      });
+      
+      // Navigate to AcceptInvitationScreen and wait for result
+      final result = await Navigator.push(
         context,
         MaterialPageRoute(
           builder: (_) => AcceptInvitationScreen(invitationId: _enteredCode),
         ),
       );
+      
+      // Reset navigating flag after navigation completes
+      if (mounted) {
+        setState(() {
+          _isNavigating = false;
+        });
+      }
+      
+      // If result is false or null, it means there was an error
+      // Focus on last field so user can easily edit
+      if (result == false || result == null) {
+        // Set flag to prevent auto-submit
+        _isReturningFromError = true;
+        
+        // Focus on last field (index 5) so user can easily delete and re-enter
+        Future.microtask(() {
+          if (mounted) {
+            _focusNodes[5].requestFocus();
+            // Select all text in last field for easy deletion
+            _controllers[5].selection = TextSelection(
+              baseOffset: 0,
+              extentOffset: _controllers[5].text.length,
+            );
+          }
+        });
+        
+        // Reset flag after a delay so normal auto-submit can work again
+        Future.delayed(const Duration(seconds: 2), () {
+          if (mounted) {
+            _isReturningFromError = false;
+          }
+        });
+      }
     } else {
       _showError(AppLocalizations.of(context)!.translate('enter_all_chars'));
     }
