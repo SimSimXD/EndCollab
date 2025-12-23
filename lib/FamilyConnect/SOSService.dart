@@ -3,6 +3,7 @@ import 'package:geolocator/geolocator.dart';
 import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:firebase_auth/firebase_auth.dart';
 import 'package:firebase_messaging/firebase_messaging.dart';
+import '../services/onesignal_service.dart';
 
 class SOSService {
   final FirebaseFirestore _firestore = FirebaseFirestore.instance;
@@ -294,33 +295,113 @@ class SOSService {
       Map<String, dynamic> sosData,
       ) async {
     try {
-      List<String> fcmTokens = [];
+      // Try OneSignal first, fallback to Cloud Functions
+      bool useOneSignal = false;
+      
+      // Check if OneSignal is available
+      try {
+        // Import OneSignalService at top of file
+        // ignore: avoid_slow_async_io
+        final oneSignalService = await _checkOneSignalAvailable();
+        useOneSignal = oneSignalService;
+      } catch (e) {
+        print("⚠️ [SOS] OneSignal not available, using Cloud Functions");
+      }
 
-      // Get FCM tokens for all connections
-      for (String connectionId in connectionIds) {
-        String? token = await _getUserFCMToken(connectionId);
-        if (token != null && token.isNotEmpty) {
-          fcmTokens.add(token);
+      if (useOneSignal) {
+        // Use OneSignal
+        await _sendPushNotificationsViaOneSignal(
+          connectionIds: connectionIds,
+          senderName: senderName,
+          sosData: sosData,
+        );
+      } else {
+        // Use Cloud Functions (existing method)
+        List<String> fcmTokens = [];
+
+        // Get FCM tokens for all connections
+        for (String connectionId in connectionIds) {
+          String? token = await _getUserFCMToken(connectionId);
+          if (token != null && token.isNotEmpty) {
+            fcmTokens.add(token);
+          }
+        }
+
+        if (fcmTokens.isNotEmpty) {
+          // Get the actual SOS ID from sosData
+          final sosId = sosData['sosId'] as String? ?? '';
+          
+          print("📱 [SOS] Preparing to send push notifications:");
+          print("   - SOS ID: $sosId");
+          print("   - Sender: $senderName");
+          print("   - FCM tokens found: ${fcmTokens.length}");
+          
+          // Send push notification via Cloud Function
+          await _sendPushNotificationViaCloudFunction(
+            tokens: fcmTokens,
+            title: '🚨 EMERGENCY SOS: $senderName',
+            body: '$senderName has activated an emergency SOS! Tap to view location.',
+            data: {
+              'type': 'sos_alert',
+              'sosId': sosId, // Use actual SOS ID
+              'senderName': senderName,
+              'senderUserId': sosData['userId'] as String? ?? '',
+              'latitude': (sosData['location'] as Map<String, dynamic>?)?['latitude']?.toString() ?? '0',
+              'longitude': (sosData['location'] as Map<String, dynamic>?)?['longitude']?.toString() ?? '0',
+              'timestamp': DateTime.now().toIso8601String(),
+            },
+          );
+
+          print("✅ [SOS] Push notification request completed for ${fcmTokens.length} devices");
+        } else {
+          print("⚠️ [SOS] No FCM tokens found for connections");
+          print("   - Connection IDs: $connectionIds");
+          print("   - Make sure receivers have logged in and initialized FCM");
         }
       }
 
-      if (fcmTokens.isNotEmpty) {
-        // Get the actual SOS ID from sosData
+    } catch (e) {
+      print("Error sending push notifications: $e");
+    }
+  }
+
+  // Check if OneSignal is available
+  Future<bool> _checkOneSignalAvailable() async {
+    return OneSignalService.isInitialized;
+  }
+
+  // Send push notifications via OneSignal
+  Future<void> _sendPushNotificationsViaOneSignal({
+    required List<String> connectionIds,
+    required String senderName,
+    required Map<String, dynamic> sosData,
+  }) async {
+    try {
+      List<String> playerIds = [];
+
+      // Get OneSignal Player IDs for all connections
+      for (String connectionId in connectionIds) {
+        String? playerId = await OneSignalService.getUserPlayerId(connectionId);
+        if (playerId != null && playerId.isNotEmpty) {
+          playerIds.add(playerId);
+        }
+      }
+
+      if (playerIds.isNotEmpty) {
         final sosId = sosData['sosId'] as String? ?? '';
         
-        print("📱 [SOS] Preparing to send push notifications:");
+        print("📱 [SOS] Preparing to send OneSignal notifications:");
         print("   - SOS ID: $sosId");
         print("   - Sender: $senderName");
-        print("   - FCM tokens found: ${fcmTokens.length}");
+        print("   - Player IDs found: ${playerIds.length}");
         
-        // Send push notification via Cloud Function
-        await _sendPushNotificationViaCloudFunction(
-          tokens: fcmTokens,
+        await OneSignalService.sendNotification(
+          playerIds: playerIds,
           title: '🚨 EMERGENCY SOS: $senderName',
           body: '$senderName has activated an emergency SOS! Tap to view location.',
           data: {
             'type': 'sos_alert',
-            'sosId': sosId, // Use actual SOS ID
+            'sosId': sosId,
             'senderName': senderName,
             'senderUserId': sosData['userId'] as String? ?? '',
             'latitude': (sosData['location'] as Map<String, dynamic>?)?['latitude']?.toString() ?? '0',
@@ -329,15 +410,14 @@ class SOSService {
           },
         );
 
-        print("✅ [SOS] Push notification request completed for ${fcmTokens.length} devices");
+        print("✅ [SOS] OneSignal notification sent to ${playerIds.length} devices");
       } else {
-        print("⚠️ [SOS] No FCM tokens found for connections");
-        print("   - Connection IDs: $connectionIds");
-        print("   - Make sure receivers have logged in and initialized FCM");
+        print("⚠️ [SOS] No OneSignal Player IDs found for connections");
       }
-
     } catch (e) {
-      print("Error sending push notifications: $e");
+      print("❌ [SOS] Error sending OneSignal notifications: $e");
+      // Fallback to Cloud Functions
+      throw e;
     }
   }
 

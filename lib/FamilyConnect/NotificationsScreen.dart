@@ -15,6 +15,8 @@ class NotificationsScreen extends StatefulWidget {
 
 class _NotificationsScreenState extends State<NotificationsScreen> {
   final Color primaryColor = const Color(0xFF2E96B2);
+  bool _showHistory = false; // Toggle for showing all notifications vs filtered
+  String _selectedRange = 'all'; // all, 7d, 30d
 
   Stream<QuerySnapshot<Map<String, dynamic>>> _notificationStream() {
     final user = FirebaseAuth.instance.currentUser;
@@ -30,6 +32,91 @@ class _NotificationsScreenState extends State<NotificationsScreen> {
         .snapshots();
   }
 
+  // Filter and sort notifications
+  List<QueryDocumentSnapshot<Map<String, dynamic>>> _processNotifications(
+      List<QueryDocumentSnapshot<Map<String, dynamic>>> notifications) {
+    List<QueryDocumentSnapshot<Map<String, dynamic>>> filtered = notifications;
+
+    // If not showing history, filter to show only unread notifications and unsolved SOS
+    if (!_showHistory) {
+      filtered = notifications.where((doc) {
+        final data = doc.data();
+        final isRead = data['read'] ?? false;
+        final type = data['type'] ?? 'general';
+        final sosData = data['sosData'] as Map<String, dynamic>?;
+        final sosStatus = sosData?['status'] as String?;
+        final status = data['status'] ?? 'active';
+        
+        // Show if unread OR if it's an unsolved SOS (status != 'inactive')
+        // OR if it's an active medication alert
+        if (!isRead) return true;
+        if (type == 'sos_alert' && sosStatus != 'inactive') return true;
+        if (type == 'medication_missed' && status == 'active') return true;
+        
+        return false;
+      }).toList();
+    }
+
+    // Apply date range filter when selected (for history view)
+    if (_selectedRange != 'all') {
+      final now = DateTime.now();
+      filtered = filtered.where((doc) {
+        final data = doc.data();
+        final ts = data['timestamp'] as Timestamp?;
+        if (ts == null) return false;
+        final dt = ts.toDate();
+        if (_selectedRange == '7d') {
+          return dt.isAfter(now.subtract(const Duration(days: 7)));
+        }
+        if (_selectedRange == '30d') {
+          return dt.isAfter(now.subtract(const Duration(days: 30)));
+        }
+        return true;
+      }).toList();
+    }
+
+    // Sort: Active SOS alerts always on top, then active medication alerts, then by timestamp
+    filtered.sort((a, b) {
+      final aData = a.data();
+      final bData = b.data();
+      
+      final aType = aData['type'] ?? 'general';
+      final bType = bData['type'] ?? 'general';
+      
+      final aSosData = aData['sosData'] as Map<String, dynamic>?;
+      final bSosData = bData['sosData'] as Map<String, dynamic>?;
+      
+      final aSosStatus = aSosData?['status'] as String?;
+      final bSosStatus = bSosData?['status'] as String?;
+      
+      final aIsActiveSOS = aType == 'sos_alert' && aSosStatus == 'active';
+      final bIsActiveSOS = bType == 'sos_alert' && bSosStatus == 'active';
+      
+      final aIsActiveMedication = aType == 'medication_missed' && (aData['status'] ?? 'active') == 'active';
+      final bIsActiveMedication = bType == 'medication_missed' && (bData['status'] ?? 'active') == 'active';
+      
+      // Active SOS alerts always come first
+      if (aIsActiveSOS && !bIsActiveSOS) return -1;
+      if (!aIsActiveSOS && bIsActiveSOS) return 1;
+      
+      // Then active medication alerts
+      if (aIsActiveMedication && !bIsActiveMedication && !bIsActiveSOS) return -1;
+      if (!aIsActiveMedication && bIsActiveMedication && !aIsActiveSOS) return 1;
+      
+      // Then sort by timestamp (already sorted by Firestore, but maintain order)
+      final aTimestamp = aData['timestamp'] as Timestamp?;
+      final bTimestamp = bData['timestamp'] as Timestamp?;
+      
+      if (aTimestamp != null && bTimestamp != null) {
+        return bTimestamp.compareTo(aTimestamp); // Descending
+      }
+      
+      return 0;
+    });
+
+    return filtered;
+  }
+
   @override
   Widget build(BuildContext context) {
     return Scaffold(
@@ -38,6 +125,49 @@ class _NotificationsScreenState extends State<NotificationsScreen> {
         title: Text(AppLocalizations.of(context)!.translate('notifications_title')),
         backgroundColor: primaryColor,
         foregroundColor: Colors.white,
+        actions: [
+          IconButton(
+            icon: Icon(
+              _showHistory ? Icons.history : Icons.history_outlined,
+              color: Colors.white,
+            ),
+            tooltip: _showHistory 
+                ? AppLocalizations.of(context)!.translate('show_unread_only') ?? 'Show unread only'
+                : AppLocalizations.of(context)!.translate('show_history') ?? 'Show history',
+            onPressed: () {
+              setState(() {
+                _showHistory = !_showHistory;
+                // When switching to unread mode, reset range to all
+                if (!_showHistory) _selectedRange = 'all';
+              });
+            },
+          ),
+          PopupMenuButton<String>(
+            icon: const Icon(Icons.filter_alt, color: Colors.white),
+            tooltip: 'Filter by date range',
+            onSelected: (value) {
+              setState(() {
+                _selectedRange = value;
+                // Ensure history view for range filters
+                if (value != 'all') _showHistory = true;
+              });
+            },
+            itemBuilder: (context) => [
+              const PopupMenuItem(
+                value: 'all',
+                child: Text('All time'),
+              ),
+              const PopupMenuItem(
+                value: '7d',
+                child: Text('Past 7 days'),
+              ),
+              const PopupMenuItem(
+                value: '30d',
+                child: Text('Past 30 days'),
+              ),
+            ],
+          ),
+        ],
       ),
       body: StreamBuilder<QuerySnapshot<Map<String, dynamic>>>(
         stream: _notificationStream(),
@@ -78,9 +208,83 @@ class _NotificationsScreenState extends State<NotificationsScreen> {
             );
           }
 
-          final notifications = snapshot.data!.docs;
+          final allNotifications = snapshot.data!.docs;
+          final notifications = _processNotifications(allNotifications);
 
-          return ListView.builder(
+          // History banner and range chips
+          final modeBanner = _showHistory
+              ? Container(
+                  width: double.infinity,
+                  padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
+                  color: const Color(0xFFE9F6FB),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Row(
+                        children: [
+                          const Icon(Icons.history, color: Color(0xFF2E96B2)),
+                          const SizedBox(width: 8),
+                          Text(
+                            'Viewing notification history',
+                            style: TextStyle(
+                              color: Colors.grey[800],
+                              fontWeight: FontWeight.w600,
+                            ),
+                          ),
+                        ],
+                      ),
+                      const SizedBox(height: 8),
+                      Wrap(
+                        spacing: 8,
+                        children: [
+                          _buildRangeChip('all', 'All time'),
+                          _buildRangeChip('7d', 'Past 7 days'),
+                          _buildRangeChip('30d', 'Past 30 days'),
+                        ],
+                      ),
+                    ],
+                  ),
+                )
+              : const SizedBox.shrink();
+
+          if (notifications.isEmpty) {
+            return Center(
+              child: Column(
+                mainAxisAlignment: MainAxisAlignment.center,
+                children: [
+                  Icon(
+                    _showHistory ? Icons.notifications_off : Icons.inbox_outlined,
+                    size: 80,
+                    color: Colors.grey[400],
+                  ),
+                  const SizedBox(height: 16),
+                  Text(
+                    _showHistory
+                        ? AppLocalizations.of(context)!.translate('no_notifications') ?? 'No notifications'
+                        : AppLocalizations.of(context)!.translate('no_unread_notifications') ?? 'No unread notifications',
+                    style: TextStyle(
+                      fontSize: 18,
+                      fontWeight: FontWeight.bold,
+                      color: Colors.grey[700],
+                    ),
+                  ),
+                  const SizedBox(height: 8),
+                  Text(
+                    _showHistory
+                        ? AppLocalizations.of(context)!.translate('new_alerts_msg') ?? 'You\'ll see new alerts here'
+                        : AppLocalizations.of(context)!.translate('all_caught_up') ?? 'All caught up! No unread notifications or active SOS alerts.',
+                    style: TextStyle(color: Colors.grey[500]),
+                  ),
+                ],
+              ),
+            );
+          }
+
+          return Column(
+            children: [
+              if (_showHistory) modeBanner,
+              Expanded(
+                child: ListView.builder(
             itemCount: notifications.length,
             itemBuilder: (context, index) {
               final doc = notifications[index];
@@ -318,7 +522,10 @@ class _NotificationsScreenState extends State<NotificationsScreen> {
                 ),
               );
             },
-          );
+                  ),
+                ),
+              ],
+            );
         },
       ),
     );
@@ -338,6 +545,26 @@ class _NotificationsScreenState extends State<NotificationsScreen> {
           child: Icon(Icons.notifications, color: baseColor),
         );
     }
+  }
+
+  Widget _buildRangeChip(String value, String label) {
+    final isSelected = _selectedRange == value;
+    return ChoiceChip(
+      label: Text(label),
+      selected: isSelected,
+      selectedColor: primaryColor.withOpacity(0.15),
+      labelStyle: TextStyle(
+        color: isSelected ? primaryColor : Colors.grey[800],
+        fontWeight: FontWeight.w600,
+      ),
+      onSelected: (_) {
+        setState(() {
+          _selectedRange = value;
+          // Range filter implies history view
+          if (value != 'all') _showHistory = true;
+        });
+      },
+    );
   }
 
   Widget _buildSOSStatusBadge(Map<String, dynamic> sosData) {

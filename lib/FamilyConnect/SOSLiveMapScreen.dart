@@ -28,6 +28,7 @@ class _SOSLiveMapScreenState extends State<SOSLiveMapScreen> {
 
   LatLng? _receiverLatLng;
   bool _receiverPermissionDenied = false;
+  StreamController<LatLng?>? _receiverLocationController;
 
   // Routing state
   List<LatLng> _routePoints = [];
@@ -41,12 +42,14 @@ class _SOSLiveMapScreenState extends State<SOSLiveMapScreen> {
   @override
   void initState() {
     super.initState();
+    _receiverLocationController = StreamController<LatLng?>.broadcast();
     _startReceiverLocationTracking();
   }
 
   @override
   void dispose() {
     _receiverLocationSub?.cancel();
+    _receiverLocationController?.close();
     super.dispose();
   }
 
@@ -62,6 +65,23 @@ class _SOSLiveMapScreenState extends State<SOSLiveMapScreen> {
         return;
       }
 
+      // Get current position immediately so the marker shows right away
+      try {
+        Position currentPosition = await Geolocator.getCurrentPosition(
+          desiredAccuracy: LocationAccuracy.high,
+        );
+        if (mounted && _receiverLocationController != null && !_receiverLocationController!.isClosed) {
+          final latLng = LatLng(currentPosition.latitude, currentPosition.longitude);
+          setState(() {
+            _receiverLatLng = latLng;
+          });
+          _receiverLocationController!.add(latLng);
+        }
+      } catch (e) {
+        debugPrint('[SOSLiveMap] Error getting current position: $e');
+        // Continue with stream even if current position fails
+      }
+
       // Start a continuous location stream for the receiver ("You")
       _receiverLocationSub?.cancel();
       _receiverLocationSub = Geolocator.getPositionStream(
@@ -70,13 +90,19 @@ class _SOSLiveMapScreenState extends State<SOSLiveMapScreen> {
           distanceFilter: 5, // update when user moves ~5 meters
         ),
       ).listen((position) {
-        setState(() {
-          _receiverLatLng = LatLng(position.latitude, position.longitude);
-        });
+        if (mounted && _receiverLocationController != null && !_receiverLocationController!.isClosed) {
+          final latLng = LatLng(position.latitude, position.longitude);
+          setState(() {
+            _receiverLatLng = latLng;
+          });
+          _receiverLocationController!.add(latLng);
+        }
       });
     } catch (e) {
       debugPrint('[SOSLiveMap] Receiver location error: $e');
-      setState(() => _receiverPermissionDenied = true);
+      if (mounted) {
+        setState(() => _receiverPermissionDenied = true);
+      }
     }
   }
 
@@ -175,7 +201,13 @@ class _SOSLiveMapScreenState extends State<SOSLiveMapScreen> {
       ),
       body: StreamBuilder<DocumentSnapshot<Map<String, dynamic>>>(
         stream: _firestore.collection('sosAlerts').doc(widget.sosId).snapshots(),
-        builder: (context, snapshot) {
+        builder: (context, senderSnapshot) {
+          // Also listen to receiver location stream to trigger rebuilds
+          return StreamBuilder<LatLng?>(
+            stream: _receiverLocationController?.stream,
+            initialData: _receiverLatLng,
+            builder: (context, receiverSnapshot) {
+              final snapshot = senderSnapshot;
           if (snapshot.connectionState == ConnectionState.waiting) {
             return const Center(child: CircularProgressIndicator());
           }
@@ -236,10 +268,13 @@ class _SOSLiveMapScreenState extends State<SOSLiveMapScreen> {
             ),
           ];
 
-          if (_receiverLatLng != null) {
+          // Use receiver location from stream snapshot if available, otherwise fallback to state
+          final receiverLocation = receiverSnapshot.data ?? _receiverLatLng;
+          
+          if (receiverLocation != null) {
             markers.add(
               Marker(
-                point: _receiverLatLng!,
+                point: receiverLocation,
                 width: 80,
                 height: 60,
                 child: Column(
@@ -283,9 +318,9 @@ class _SOSLiveMapScreenState extends State<SOSLiveMapScreen> {
           }
 
           // Kick off route fetch when we have both ends (from sender to receiver)
-          if (_receiverLatLng != null) {
+          if (receiverLocation != null) {
             WidgetsBinding.instance.addPostFrameCallback((_) {
-              _maybeUpdateRoute(latest!, _receiverLatLng!);
+              _maybeUpdateRoute(latest!, receiverLocation);
             });
           }
 
@@ -355,6 +390,8 @@ class _SOSLiveMapScreenState extends State<SOSLiveMapScreen> {
                 ),
               ),
             ],
+          );
+            },
           );
         },
       ),
