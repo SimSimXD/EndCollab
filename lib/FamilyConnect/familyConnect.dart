@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:care_companion/FamilyConnect/InvitationCodeEntry.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_svg/flutter_svg.dart';
@@ -43,8 +45,10 @@ class _FamilyConnectScreenState extends State<FamilyConnectScreen> with SingleTi
   List<Map<String, dynamic>> _elderlyConnections = [];
   List<Map<String, dynamic>> _caregiverConnections = [];
   bool _isLoading = true;
+  StreamSubscription<QuerySnapshot<Map<String, dynamic>>>? _elderlySub;
+  StreamSubscription<QuerySnapshot<Map<String, dynamic>>>? _caregiverSub;
 
-  
+
   // Animation for bell shake
   late AnimationController _shakeController;
   late Animation<double> _shakeAnimation;
@@ -74,6 +78,8 @@ class _FamilyConnectScreenState extends State<FamilyConnectScreen> with SingleTi
   @override
   void dispose() {
     _shakeController.dispose();
+    _elderlySub?.cancel();
+    _caregiverSub?.cancel();
     super.dispose();
   }
 
@@ -111,8 +117,8 @@ class _FamilyConnectScreenState extends State<FamilyConnectScreen> with SingleTi
         }
       }
 
-      // Fetch connections data for drawer
-      await _fetchConnections(user.uid);
+      // Start live connection updates for drawer
+      _listenToConnections(user.uid);
 
     } catch (e) {
       print("Error fetching user data: $e");
@@ -125,35 +131,49 @@ class _FamilyConnectScreenState extends State<FamilyConnectScreen> with SingleTi
     }
   }
 
-  Future<void> _fetchConnections(String userId) async {
-    try {
-      // Fetch elderly connections
-      final elderlySnapshot = await FirebaseFirestore.instance
-          .collection('users')
-          .doc(userId)
-          .collection('elderlyConnections')
-          .get();
+  void _listenToConnections(String userId) {
+    _elderlySub?.cancel();
+    _caregiverSub?.cancel();
 
-      // Fetch caregiver connections
-      final caregiverSnapshot = await FirebaseFirestore.instance
-          .collection('users')
-          .doc(userId)
-          .collection('caregiverConnections')
-          .get();
+    setState(() {
+      _isLoading = true;
+    });
 
-      if (mounted) {
-        setState(() {
-          _elderlyConnections = elderlySnapshot.docs.map((doc) => doc.data()).toList();
-          _caregiverConnections = caregiverSnapshot.docs.map((doc) => doc.data()).toList();
-          _isLoading = false;
-        });
-      }
-    } catch (e) {
-      print("Error fetching connections: $e");
+    _elderlySub = FirebaseFirestore.instance
+        .collection('users')
+        .doc(userId)
+        .collection('elderlyConnections')
+        .snapshots()
+        .listen((snapshot) {
+      if (!mounted) return;
+      setState(() {
+        _elderlyConnections = snapshot.docs.map((doc) => doc.data()).toList();
+        _isLoading = false;
+      });
+    }, onError: (e) {
+      print("Error listening to elderlyConnections: $e");
       if (mounted) {
         setState(() => _isLoading = false);
       }
-    }
+    });
+
+    _caregiverSub = FirebaseFirestore.instance
+        .collection('users')
+        .doc(userId)
+        .collection('caregiverConnections')
+        .snapshots()
+        .listen((snapshot) {
+      if (!mounted) return;
+      setState(() {
+        _caregiverConnections = snapshot.docs.map((doc) => doc.data()).toList();
+        _isLoading = false;
+      });
+    }, onError: (e) {
+      print("Error listening to caregiverConnections: $e");
+      if (mounted) {
+        setState(() => _isLoading = false);
+      }
+    });
   }
 
   void _redirectToLogin() {
@@ -736,7 +756,7 @@ class _FamilyConnectScreenState extends State<FamilyConnectScreen> with SingleTi
           .snapshots(),
       builder: (context, snapshot) {
         int activeSOSCount = 0;
-        
+
         if (snapshot.hasData && snapshot.data != null) {
           // Count notifications where sosData.status is 'active'
           activeSOSCount = snapshot.data!.docs.where((doc) {
@@ -746,7 +766,7 @@ class _FamilyConnectScreenState extends State<FamilyConnectScreen> with SingleTi
             return status == 'active';
           }).length;
         }
-        
+
         // Control animation based on notification count
         if (activeSOSCount > 0 && !_shakeController.isAnimating) {
           _shakeController.repeat(reverse: true);
@@ -754,7 +774,7 @@ class _FamilyConnectScreenState extends State<FamilyConnectScreen> with SingleTi
           _shakeController.stop();
           _shakeController.reset();
         }
-        
+
         return AnimatedBuilder(
           animation: _shakeController,
           builder: (context, child) {
@@ -911,7 +931,7 @@ class _FamilyConnectScreenState extends State<FamilyConnectScreen> with SingleTi
                         child: Text(
                           AppLocalizations.of(context)!.translate('loading'),
                           style: TextStyle(
-                          fontSize: 12 * textScale,
+                            fontSize: 12 * textScale,
                             color: Colors.white.withOpacity(0.9),
                             fontWeight: FontWeight.w500,
                           ),
@@ -1040,56 +1060,56 @@ class _FamilyConnectScreenState extends State<FamilyConnectScreen> with SingleTi
                                 elderlyConnection['id'] ??
                                 '';
 
-                              // Fetch the access level from the elderly's caregiverConnections collection
-                              String fetchedAccessLevel = 'view';
-                              final currentUser = FirebaseAuth.instance.currentUser;
+                            // Fetch the access level from the elderly's caregiverConnections collection
+                            String fetchedAccessLevel = 'view';
+                            final currentUser = FirebaseAuth.instance.currentUser;
 
-                              if (currentUser != null && id.toString().isNotEmpty) {
-                                try {
-                                  // Path: users/{elderlyId}/caregiverConnections/{caregiverId}
-                                  final accessDoc = await FirebaseFirestore.instance
-                                      .collection('users')
-                                      .doc(id.toString())
-                                      .collection('caregiverConnections')
-                                      .doc(currentUser.uid)
-                                      .get();
+                            if (currentUser != null && id.toString().isNotEmpty) {
+                              try {
+                                // Path: users/{elderlyId}/caregiverConnections/{caregiverId}
+                                final accessDoc = await FirebaseFirestore.instance
+                                    .collection('users')
+                                    .doc(id.toString())
+                                    .collection('caregiverConnections')
+                                    .doc(currentUser.uid)
+                                    .get();
 
-                                  if (accessDoc.exists) {
-                                    final data = accessDoc.data();
-                                    if (data != null && data.containsKey('accessLevel')) {
-                                      fetchedAccessLevel = data['accessLevel'] ?? 'view';
-                                    }
+                                if (accessDoc.exists) {
+                                  final data = accessDoc.data();
+                                  if (data != null && data.containsKey('accessLevel')) {
+                                    fetchedAccessLevel = data['accessLevel'] ?? 'view';
                                   }
-                                } catch (e) {
-                                  print("Error fetching access level: $e");
-                                  // Fallback to 'view' if fetch fails
                                 }
+                              } catch (e) {
+                                print("Error fetching access level: $e");
+                                // Fallback to 'view' if fetch fails
                               }
+                            }
 
-                              // Close loading dialog
-                              if (context.mounted) Navigator.of(context, rootNavigator: true).pop();
+                            // Close loading dialog
+                            if (context.mounted) Navigator.of(context, rootNavigator: true).pop();
 
-                              if (id.toString().isNotEmpty) {
-                                Navigator.push(
-                                  context,
-                                  MaterialPageRoute(
-                                    settings: const RouteSettings(name: 'ElderlyDashboard'),
-                                    builder: (context) => ElderlyMedicationDashboard(
-                                      elderlyId: id.toString(),
-                                      elderlyName: item,
-                                      accessLevel: fetchedAccessLevel,
-                                    ),
+                            if (id.toString().isNotEmpty) {
+                              Navigator.push(
+                                context,
+                                MaterialPageRoute(
+                                  settings: const RouteSettings(name: 'ElderlyDashboard'),
+                                  builder: (context) => ElderlyMedicationDashboard(
+                                    elderlyId: id.toString(),
+                                    elderlyName: item,
+                                    accessLevel: fetchedAccessLevel,
                                   ),
-                                );
-                              } else {
-                                ScaffoldMessenger.of(context).showSnackBar(
-                                  SnackBar(content: Text("Error: connection ID is missing for $item"), backgroundColor: Colors.red),
-                                );
-                              }
+                                ),
+                              );
+                            } else {
+                              ScaffoldMessenger.of(context).showSnackBar(
+                                SnackBar(content: Text("Error: connection ID is missing for $item"), backgroundColor: Colors.red),
+                              );
+                            }
                           } else {
                             // Close loading dialog if connection not found
                             if (context.mounted) Navigator.of(context, rootNavigator: true).pop();
-                            
+
                             ScaffoldMessenger.of(context).showSnackBar(
                               SnackBar(content: Text("Error: Could not find data for $item"), backgroundColor: Colors.red),
                             );
@@ -1097,9 +1117,9 @@ class _FamilyConnectScreenState extends State<FamilyConnectScreen> with SingleTi
                         } catch (e) {
                           // Close loading dialog if open
                           try {
-                            Navigator.of(context, rootNavigator: true).pop(); 
+                            Navigator.of(context, rootNavigator: true).pop();
                           } catch (_) {}
-                          
+
                           ScaffoldMessenger.of(context).showSnackBar(
                             SnackBar(content: Text("Navigation Error: $e"), backgroundColor: Colors.red),
                           );
@@ -1120,6 +1140,39 @@ class _FamilyConnectScreenState extends State<FamilyConnectScreen> with SingleTi
                         print("Tapped caregiver: $item");
                       },
                     ),
+
+                  // Settings Option - Moved to Bottom
+                  Padding(
+                    padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
+                    child: Container(
+                      decoration: BoxDecoration(
+                        color: Colors.white,
+                        borderRadius: BorderRadius.circular(8),
+                        boxShadow: [
+                          BoxShadow(
+                            color: Colors.black.withOpacity(0.1),
+                            blurRadius: 6,
+                            offset: const Offset(0, 2),
+                          ),
+                        ],
+                      ),
+                      child: ListTile(
+                        leading: Icon(Icons.settings, color: Color(0xFF2E96B2), size: 24 * textScale),
+                        title: Text(
+                          AppLocalizations.of(context)!.translate('settings'),
+                          style: TextStyle(fontSize: 14 * textScale, fontWeight: FontWeight.w600),
+                        ),
+                        trailing: Icon(Icons.chevron_right, color: Colors.grey, size: 24 * textScale),
+                        onTap: () {
+                          Navigator.pop(context);
+                          Navigator.push(
+                            context,
+                            MaterialPageRoute(builder: (context) => const SettingsPage()),
+                          );
+                        },
+                      ),
+                    ),
+                  ),
 
                   const SizedBox(height: 20),
                 ],
@@ -1517,32 +1570,47 @@ class _FamilyConnectScreenState extends State<FamilyConnectScreen> with SingleTi
                     ),
                   )
                       : Center(
-                    child: Column(
-                      mainAxisAlignment: MainAxisAlignment.center,
-                      children: [
-                        Icon(
-                          _isSOSActive ? Icons.check_circle : Icons.emergency,
-                          color: Colors.white,
-                          size: 40,
-                        ),
-                        SizedBox(height: 8),
-                        Text(
-                          _isSOSActive ? AppLocalizations.of(context)!.translate('sos_active') : AppLocalizations.of(context)!.translate('sos_btn'),
-                          style: TextStyle(
+                    child: Padding(
+                      padding: EdgeInsets.symmetric(horizontal: 8, vertical: 8),
+                      child: Column(
+                        mainAxisAlignment: MainAxisAlignment.center,
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          Icon(
+                            _isSOSActive ? Icons.check_circle : Icons.emergency,
                             color: Colors.white,
-                            fontSize: _isSOSActive ? 18 : 24,
-                            fontWeight: FontWeight.bold,
+                            size: _isSOSActive ? 36 : 40,
                           ),
-                        ),
-                        if (_isSOSActive)
-                          Text(
-                            AppLocalizations.of(context)!.translate('tap_to_cancel'),
-                            style: TextStyle(
-                              color: Colors.white.withOpacity(0.9),
-                              fontSize: 12,
+                          SizedBox(height: _isSOSActive ? 4 : 8),
+                          FittedBox(
+                            fit: BoxFit.scaleDown,
+                            child: Text(
+                              _isSOSActive ? AppLocalizations.of(context)!.translate('sos_active') : AppLocalizations.of(context)!.translate('sos_btn'),
+                              style: TextStyle(
+                                color: Colors.white,
+                                fontSize: _isSOSActive ? 16 : 24,
+                                fontWeight: FontWeight.bold,
+                              ),
+                              textAlign: TextAlign.center,
                             ),
                           ),
-                      ],
+                          if (_isSOSActive)
+                            Padding(
+                              padding: EdgeInsets.only(top: 2),
+                              child: FittedBox(
+                                fit: BoxFit.scaleDown,
+                                child: Text(
+                                  AppLocalizations.of(context)!.translate('tap_to_cancel'),
+                                  style: TextStyle(
+                                    color: Colors.white.withOpacity(0.9),
+                                    fontSize: 10,
+                                  ),
+                                  textAlign: TextAlign.center,
+                                ),
+                              ),
+                            ),
+                        ],
+                      ),
                     ),
                   ),
                 ),

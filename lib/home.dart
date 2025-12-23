@@ -58,6 +58,8 @@ class _HomePageState extends State<HomePage> with SingleTickerProviderStateMixin
   bool _isLoading = true;
   List<Map<String, dynamic>> _elderlyConnections = [];
   List<Map<String, dynamic>> _caregiverConnections = [];
+  StreamSubscription<QuerySnapshot<Map<String, dynamic>>>? _elderlySub;
+  StreamSubscription<QuerySnapshot<Map<String, dynamic>>>? _caregiverSub;
   final Color primaryColor = const Color(0xFF2E96B2);
 
    // Reminders Data
@@ -86,6 +88,8 @@ class _HomePageState extends State<HomePage> with SingleTickerProviderStateMixin
       CurvedAnimation(parent: _shakeController, curve: Curves.easeInOut),
     );
     fetchUserName();
+    _listenToConnections(); // live updates
+    _fetchReminders();
     _fetchConnections(); // Added
     _setupReminderListener();
     _fetchAdherenceLogs();
@@ -134,6 +138,8 @@ class _HomePageState extends State<HomePage> with SingleTickerProviderStateMixin
   @override
   void dispose() {
     _shakeController.dispose();
+    _elderlySub?.cancel();
+    _caregiverSub?.cancel();
     _reminderSubscription?.cancel();
     super.dispose();
   }
@@ -163,37 +169,62 @@ class _HomePageState extends State<HomePage> with SingleTickerProviderStateMixin
     }
   }
 
-  // Added fetch connections logic
-  Future<void> _fetchConnections() async {
-    try {
-      final user = FirebaseAuth.instance.currentUser;
-      if (user == null) return;
-
-      // Fetch elderly connections
-      final elderlySnapshot = await FirebaseFirestore.instance
-          .collection('users')
-          .doc(user.uid)
-          .collection('elderlyConnections')
-          .get();
-
-      // Fetch caregiver connections
-      final caregiverSnapshot = await FirebaseFirestore.instance
-          .collection('users')
-          .doc(user.uid)
-          .collection('caregiverConnections')
-          .get();
-
-      if (mounted) {
-        setState(() {
-          _elderlyConnections = elderlySnapshot.docs.map((doc) => doc.data()).toList();
-          _caregiverConnections = caregiverSnapshot.docs.map((doc) => doc.data()).toList();
-          _isLoading = false;
-        });
-      }
-    } catch (e) {
-      print("Error fetching connections: $e");
-      if (mounted) setState(() => _isLoading = false);
+  // Live connection updates for drawer
+  void _listenToConnections() {
+    final user = FirebaseAuth.instance.currentUser;
+    if (user == null) {
+      setState(() {
+        _elderlyConnections = [];
+        _caregiverConnections = [];
+        _isLoading = false;
+      });
+      return;
     }
+
+    final uid = user.uid;
+
+    _elderlySub?.cancel();
+    _caregiverSub?.cancel();
+
+    setState(() {
+      _isLoading = true;
+    });
+
+    _elderlySub = FirebaseFirestore.instance
+        .collection('users')
+        .doc(uid)
+        .collection('elderlyConnections')
+        .snapshots()
+        .listen((snapshot) {
+      if (!mounted) return;
+      setState(() {
+        _elderlyConnections = snapshot.docs.map((doc) => doc.data()).toList();
+        _isLoading = false;
+      });
+    }, onError: (e) {
+      print("Error listening to elderlyConnections: $e");
+      if (mounted) {
+        setState(() => _isLoading = false);
+      }
+    });
+
+    _caregiverSub = FirebaseFirestore.instance
+        .collection('users')
+        .doc(uid)
+        .collection('caregiverConnections')
+        .snapshots()
+        .listen((snapshot) {
+      if (!mounted) return;
+      setState(() {
+        _caregiverConnections = snapshot.docs.map((doc) => doc.data()).toList();
+        _isLoading = false;
+      });
+    }, onError: (e) {
+      print("Error listening to caregiverConnections: $e");
+      if (mounted) {
+        setState(() => _isLoading = false);
+      }
+    });
   }
 
   void _setupReminderListener() {
@@ -332,7 +363,7 @@ class _HomePageState extends State<HomePage> with SingleTickerProviderStateMixin
       // Date Range Check
       final start = DateTime(r.startDate.year, r.startDate.month, r.startDate.day);
       final check = DateTime(_selectedDate.year, _selectedDate.month, _selectedDate.day);
-      
+
       if (check.isBefore(start)) return false;
       if (r.endDate != null) {
         final end = DateTime(r.endDate!.year, r.endDate!.month, r.endDate!.day);
@@ -519,18 +550,17 @@ class _HomePageState extends State<HomePage> with SingleTickerProviderStateMixin
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-                Row(
-                  children: [
-                    Flexible(
-                      child: Text(
-                        userName,
-                        overflow: TextOverflow.ellipsis,
-                        maxLines: 1,
-                        style: TextStyle(
-                          fontSize: 24,
-                          fontWeight: FontWeight.bold,
-                          color: Color(0xFF1A1A1A),
-                        ),
+              Row(
+                children: [
+                  Flexible(
+                    child: Text(
+                      userName,
+                      overflow: TextOverflow.ellipsis,
+                      maxLines: 1,
+                      style: TextStyle(
+                        fontSize: 24,
+                        fontWeight: FontWeight.bold,
+                        color: Color(0xFF1A1A1A),
                       ),
                     ),
                     if (widget.targetUserId != null) ...[
@@ -557,9 +587,10 @@ class _HomePageState extends State<HomePage> with SingleTickerProviderStateMixin
                           ),
                         ),
                       ),
-                    ],
+                    ),
                   ],
-                ),
+                ],
+              ),
             ],
           ),
         ),
@@ -858,7 +889,7 @@ class _HomePageState extends State<HomePage> with SingleTickerProviderStateMixin
             ],
           ),
         ),
-        
+
         const SizedBox(height: 16),
 
         // Accessible Calendar PageView with Swipe Indicators
@@ -1072,21 +1103,21 @@ class _HomePageState extends State<HomePage> with SingleTickerProviderStateMixin
   // ---------------- MEDICATION SCHEDULE ----------------
   Widget _medicationSchedule() {
     final schedule = _getDailySchedule();
-    
+
     // Calculate remaining (simple logic: time > now)
     int remaining = 0;
     bool isTodayWithRemaining = false;
 
     if (DateUtils.isSameDay(_selectedDate, DateTime.now())) {
-       final now = DateTime.now();
-       schedule.forEach((timeStr, reminders) {
-         final t = _parseTimeString(timeStr);
-         final scheduleTime = DateTime(now.year, now.month, now.day, t.hour, t.minute);
-         if (scheduleTime.isAfter(now)) {
-           remaining += reminders.length;
-         }
-       });
-       if(remaining > 0) isTodayWithRemaining = true;
+      final now = DateTime.now();
+      schedule.forEach((timeStr, reminders) {
+        final t = _parseTimeString(timeStr);
+        final scheduleTime = DateTime(now.year, now.month, now.day, t.hour, t.minute);
+        if (scheduleTime.isAfter(now)) {
+          remaining += reminders.length;
+        }
+      });
+      if(remaining > 0) isTodayWithRemaining = true;
     }
 
     // Dynamic Title
@@ -1199,7 +1230,7 @@ class _HomePageState extends State<HomePage> with SingleTickerProviderStateMixin
                 if (match != null && match.groupCount >= 2) {
                   String amount = match.group(1)!;
                   String rawUnit = match.group(2)!.trim();
-                  
+
                   if (rawUnit.isNotEmpty) {
                      String unitKey = rawUnit.toLowerCase();
                      String singularKey = unitKey;
@@ -1422,8 +1453,8 @@ class _HomePageState extends State<HomePage> with SingleTickerProviderStateMixin
                 ),
                 child: (imagePath != null && imagePath.isNotEmpty)
                     ? (imagePath.startsWith('http')
-                        ? Image.network(imagePath, fit: BoxFit.cover)
-                        : Image.file(File(imagePath), fit: BoxFit.cover, errorBuilder: (c, o, s) => Icon(icon, color: displayColor, size: 30)))
+                    ? Image.network(imagePath, fit: BoxFit.cover)
+                    : Image.file(File(imagePath), fit: BoxFit.cover, errorBuilder: (c, o, s) => Icon(icon, color: displayColor, size: 30)))
                     : Icon(icon, color: displayColor, size: 30),
               ),
             ),
@@ -1668,7 +1699,7 @@ class _HomePageState extends State<HomePage> with SingleTickerProviderStateMixin
                         child: Text(
                           AppLocalizations.of(context)!.translate('loading'),
                           style: TextStyle(
-                          fontSize: 12 * textScale,
+                            fontSize: 12 * textScale,
                             color: Colors.white.withOpacity(0.9),
                             fontWeight: FontWeight.w500,
                           ),
@@ -1780,56 +1811,56 @@ class _HomePageState extends State<HomePage> with SingleTickerProviderStateMixin
                                 elderlyConnection['id'] ??
                                 '';
 
-                              // Fetch the access level from the elderly's caregiverConnections collection
-                              String fetchedAccessLevel = 'view';
-                              final currentUser = FirebaseAuth.instance.currentUser;
+                            // Fetch the access level from the elderly's caregiverConnections collection
+                            String fetchedAccessLevel = 'view';
+                            final currentUser = FirebaseAuth.instance.currentUser;
 
-                              if (currentUser != null && id.toString().isNotEmpty) {
-                                try {
-                                  // Path: users/{elderlyId}/caregiverConnections/{caregiverId}
-                                  final accessDoc = await FirebaseFirestore.instance
-                                      .collection('users')
-                                      .doc(id.toString())
-                                      .collection('caregiverConnections')
-                                      .doc(currentUser.uid)
-                                      .get();
+                            if (currentUser != null && id.toString().isNotEmpty) {
+                              try {
+                                // Path: users/{elderlyId}/caregiverConnections/{caregiverId}
+                                final accessDoc = await FirebaseFirestore.instance
+                                    .collection('users')
+                                    .doc(id.toString())
+                                    .collection('caregiverConnections')
+                                    .doc(currentUser.uid)
+                                    .get();
 
-                                  if (accessDoc.exists) {
-                                    final data = accessDoc.data();
-                                    if (data != null && data.containsKey('accessLevel')) {
-                                      fetchedAccessLevel = data['accessLevel'] ?? 'view';
-                                    }
+                                if (accessDoc.exists) {
+                                  final data = accessDoc.data();
+                                  if (data != null && data.containsKey('accessLevel')) {
+                                    fetchedAccessLevel = data['accessLevel'] ?? 'view';
                                   }
-                                } catch (e) {
-                                  print("Error fetching access level: $e");
-                                  // Fallback to 'view' if fetch fails
                                 }
+                              } catch (e) {
+                                print("Error fetching access level: $e");
+                                // Fallback to 'view' if fetch fails
                               }
+                            }
 
-                              // Close loading dialog
-                              if (context.mounted) Navigator.of(context, rootNavigator: true).pop();
+                            // Close loading dialog
+                            if (context.mounted) Navigator.of(context, rootNavigator: true).pop();
 
-                              if (id.toString().isNotEmpty) {
-                                Navigator.push(
-                                  context,
-                                  MaterialPageRoute(
-                                    settings: const RouteSettings(name: 'ElderlyDashboard'),
-                                    builder: (context) => ElderlyMedicationDashboard(
-                                      elderlyId: id.toString(),
-                                      elderlyName: item,
-                                      accessLevel: fetchedAccessLevel,
-                                    ),
+                            if (id.toString().isNotEmpty) {
+                              Navigator.push(
+                                context,
+                                MaterialPageRoute(
+                                  settings: const RouteSettings(name: 'ElderlyDashboard'),
+                                  builder: (context) => ElderlyMedicationDashboard(
+                                    elderlyId: id.toString(),
+                                    elderlyName: item,
+                                    accessLevel: fetchedAccessLevel,
                                   ),
-                                );
-                              } else {
-                                ScaffoldMessenger.of(context).showSnackBar(
-                                  SnackBar(content: Text("Error: connection ID is missing for $item"), backgroundColor: Colors.red),
-                                );
-                              }
+                                ),
+                              );
+                            } else {
+                              ScaffoldMessenger.of(context).showSnackBar(
+                                SnackBar(content: Text("Error: connection ID is missing for $item"), backgroundColor: Colors.red),
+                              );
+                            }
                           } else {
                             // Close loading dialog if connection not found
                             if (context.mounted) Navigator.of(context, rootNavigator: true).pop();
-                            
+
                             ScaffoldMessenger.of(context).showSnackBar(
                               SnackBar(content: Text("Error: Could not find data for $item"), backgroundColor: Colors.red),
                             );
@@ -1837,9 +1868,9 @@ class _HomePageState extends State<HomePage> with SingleTickerProviderStateMixin
                         } catch (e) {
                           // Close loading dialog if open
                           try {
-                            Navigator.of(context, rootNavigator: true).pop(); 
+                            Navigator.of(context, rootNavigator: true).pop();
                           } catch (_) {}
-                          
+
                           ScaffoldMessenger.of(context).showSnackBar(
                             SnackBar(content: Text("Navigation Error: $e"), backgroundColor: Colors.red),
                           );
