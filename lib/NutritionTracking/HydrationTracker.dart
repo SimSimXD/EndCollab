@@ -14,13 +14,14 @@ class HydrationTrackerPage extends StatefulWidget {
   State<HydrationTrackerPage> createState() => _HydrationTrackerPageState();
 }
 
-class _HydrationTrackerPageState extends State<HydrationTrackerPage> {
+class _HydrationTrackerPageState extends State<HydrationTrackerPage> with WidgetsBindingObserver {
   int dailyGoal = 2000; // ml
   int currentIntake = 0;
   final int glassSize = 250; // standard glass size in ml
   bool _showCelebration = false;
   bool _hasUsedCustomAmount = false;
   int _hydrationStreak = 0;
+  bool _goalMetToday = false;
 
   final FirebaseAuth _auth = FirebaseAuth.instance;
   final FirebaseFirestore _firestore = FirebaseFirestore.instance;
@@ -29,55 +30,22 @@ class _HydrationTrackerPageState extends State<HydrationTrackerPage> {
   @override
   void initState() {
     super.initState();
+    WidgetsBinding.instance.addObserver(this);
     _loadHydrationData();
-
-    // Set up a listener for midnight reset
-    _scheduleMidnightCheck();
   }
 
   @override
   void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
     super.dispose();
   }
 
-  // Schedule check for midnight reset
-  void _scheduleMidnightCheck() {
-    // Check every minute if day has changed
-    Future.delayed(Duration(minutes: 1), () {
-      if (mounted) {
-        _checkForDayChange();
-        _scheduleMidnightCheck(); // Reschedule
-      }
-    });
-  }
-
-  // Check if day has changed
-  Future<void> _checkForDayChange() async {
-    try {
-      final User? user = _auth.currentUser;
-      if (user == null) return;
-
-      final today = DateTime.now();
-      final todayStr = DateFormat('yyyy-MM-dd').format(today);
-
-      final hydrationDoc = await _firestore
-          .collection('users')
-          .doc(user.uid)
-          .collection('hydrationLogs')
-          .doc(todayStr)
-          .get();
-
-      if (!hydrationDoc.exists) {
-        // Day has changed, reset locally
-        if (mounted) {
-          setState(() {
-            currentIntake = 0;
-            _showCelebration = false;
-          });
-        }
-      }
-    } catch (e) {
-      print('Error checking day change: $e');
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    if (state == AppLifecycleState.resumed) {
+      // App came back to foreground, check if day changed
+      print("App resumed - checking for day change");
+      _checkForDayChange();
     }
   }
 
@@ -90,15 +58,22 @@ class _HydrationTrackerPageState extends State<HydrationTrackerPage> {
         return;
       }
 
-      // Get user's daily goal
+      // Get user's daily goal and current intake from users collection
       final userDoc = await _firestore.collection('users').doc(user.uid).get();
-      if (userDoc.exists && userDoc.data()!.containsKey('dailyWaterGoal')) {
+      if (userDoc.exists) {
+        final data = userDoc.data()!;
         if (mounted) {
           setState(() {
-            dailyGoal = userDoc.data()!['dailyWaterGoal'] as int;
+            dailyGoal = data['dailyWaterGoal'] as int? ?? 2000;
+            currentIntake = data['currentIntake'] as int? ?? 0;
+            _hydrationStreak = data['currentStreak'] as int? ?? 0;
+            _goalMetToday = data['goalMetToday'] as bool? ?? false;
           });
         }
       }
+
+      // Check if we need to reset for new day
+      await _checkAndResetForNewDay(user.uid);
 
       // Check if user has used custom amount before
       final customUsageDoc = await _firestore
@@ -116,7 +91,7 @@ class _HydrationTrackerPageState extends State<HydrationTrackerPage> {
         }
       }
 
-      // Get today's hydration log
+      // Also load from hydrationLogs for backward compatibility
       final now = DateTime.now();
       final todayStr = DateFormat('yyyy-MM-dd').format(now);
 
@@ -129,40 +104,33 @@ class _HydrationTrackerPageState extends State<HydrationTrackerPage> {
 
       if (hydrationDoc.exists) {
         final data = hydrationDoc.data()!;
-        final lastUpdated = (data['lastUpdated'] as Timestamp).toDate();
-        final logDate = DateFormat('yyyy-MM-dd').parse(data['date'] as String);
+        final logDateStr = data['date'] as String? ?? todayStr;
+
+        // Parse the log date
+        DateTime logDate;
+        try {
+          logDate = DateFormat('yyyy-MM-dd').parse(logDateStr);
+        } catch (e) {
+          logDate = now;
+        }
 
         // Check if the log is for today
         final today = DateTime(now.year, now.month, now.day);
         final loggedDay = DateTime(logDate.year, logDate.month, logDate.day);
 
-        if (loggedDay.isBefore(today)) {
-          // Log is from a previous day, reset
-          print("Found old log from ${loggedDay}, resetting for today $today");
-          await _resetHydrationForNewDay();
-        } else {
-          // Log is for today
-          if (mounted) {
-            setState(() {
-              currentIntake = data['intake'] as int;
-              _showCelebration = data['goalReached'] as bool? ?? false;
-            });
+        if (loggedDay.isAtSameMomentAs(today)) {
+          // Log is for today - update if needed
+          final logIntake = data['intake'] as int? ?? 0;
+          if (logIntake != currentIntake) {
+            // Update current intake if different
+            if (mounted) {
+              setState(() {
+                currentIntake = logIntake;
+              });
+            }
+            // Save to users collection
+            await _saveToUsersCollection(user.uid);
           }
-          print("Loaded today's hydration data: $currentIntake ml");
-        }
-      } else {
-        // No log for today, create one
-        print("No hydration log for today, creating new...");
-        await _saveHydrationToFirebase();
-      }
-
-      // Calculate streak
-      if (user != null) {
-        final streak = await _calculateStreak(user.uid);
-        if (mounted) {
-          setState(() {
-            _hydrationStreak = streak;
-          });
         }
       }
 
@@ -173,14 +141,154 @@ class _HydrationTrackerPageState extends State<HydrationTrackerPage> {
     }
   }
 
-  // Improved helper method to check if two dates are different days
-  bool _isDifferentDay(DateTime date1, DateTime date2) {
-    return date1.year != date2.year ||
-        date1.month != date2.month ||
-        date1.day != date2.day;
+  // Check and reset for new day
+  Future<void> _checkAndResetForNewDay(String userId) async {
+    try {
+      final now = DateTime.now();
+      final today = DateTime(now.year, now.month, now.day);
+
+      final userDoc = await _firestore.collection('users').doc(userId).get();
+      if (!userDoc.exists) return;
+
+      final data = userDoc.data()!;
+      final lastReset = data['lastDailyReset'] as Timestamp?;
+
+      bool shouldReset = false;
+
+      if (lastReset == null) {
+        shouldReset = true;
+      } else {
+        final lastResetDate = lastReset.toDate();
+        final lastResetDay = DateTime(lastResetDate.year, lastResetDate.month, lastResetDate.day);
+        shouldReset = !_isSameDay(today, lastResetDay);
+      }
+
+      if (shouldReset) {
+        // New day - reset daily intake in users collection
+        await _firestore.collection('users').doc(userId).update({
+          'currentIntake': 0,
+          'goalMetToday': false,
+          'lastDailyReset': FieldValue.serverTimestamp(),
+        });
+
+        // Also reset in hydrationLogs
+        final todayStr = DateFormat('yyyy-MM-dd').format(now);
+        await _firestore
+            .collection('users')
+            .doc(userId)
+            .collection('hydrationLogs')
+            .doc(todayStr)
+            .set({
+          'userId': userId,
+          'date': todayStr,
+          'intake': 0,
+          'dailyGoal': dailyGoal,
+          'goalReached': false,
+          'lastUpdated': Timestamp.now(),
+          'createdAt': FieldValue.serverTimestamp(),
+        }, SetOptions(merge: true));
+
+        if (mounted) {
+          setState(() {
+            currentIntake = 0;
+            _showCelebration = false;
+            _goalMetToday = false;
+          });
+        }
+
+        print("🔄 Daily progress reset for new day");
+      }
+
+    } catch (e) {
+      print('Error checking/resetting for new day: $e');
+    }
   }
 
-  // Save hydration data to Firebase
+  bool _isSameDay(DateTime a, DateTime b) {
+    return a.year == b.year && a.month == b.month && a.day == b.day;
+  }
+
+  // Check if day has changed
+  Future<void> _checkForDayChange() async {
+    try {
+      final User? user = _auth.currentUser;
+      if (user == null) return;
+
+      await _checkAndResetForNewDay(user.uid);
+
+    } catch (e) {
+      print('Error checking day change: $e');
+    }
+  }
+
+  // Save to users collection
+  Future<void> _saveToUsersCollection(String userId, {bool goalReached = false}) async {
+    try {
+      final now = DateTime.now();
+      final goalMet = currentIntake >= dailyGoal;
+
+      // Prepare update data for users collection
+      Map<String, dynamic> updateData = {
+        'currentIntake': currentIntake,
+        'goalMetToday': goalMet,
+        'lastUpdated': FieldValue.serverTimestamp(),
+      };
+
+      // Update streak if goal was met
+      if (goalMet && !_goalMetToday) {
+        final userDoc = await _firestore.collection('users').doc(userId).get();
+        final data = userDoc.data() ?? {};
+        final lastGoalMet = data['lastGoalMet'] as String?;
+        final currentStreak = data['currentStreak'] as int? ?? 0;
+        final maxStreak = data['maxStreak'] as int? ?? 0;
+
+        final todayStr = DateFormat('yyyy-MM-dd').format(now);
+
+        if (lastGoalMet == null) {
+          // First time meeting goal
+          updateData['currentStreak'] = 1;
+          updateData['lastGoalMet'] = todayStr;
+          print("✨ First goal met - streak started");
+        } else {
+          final lastGoalDate = DateFormat('yyyy-MM-dd').parse(lastGoalMet);
+          final yesterday = now.subtract(Duration(days: 1));
+          final yesterdayStr = DateFormat('yyyy-MM-dd').format(yesterday);
+
+          if (lastGoalMet == yesterdayStr) {
+            // Consecutive day
+            final newStreak = currentStreak + 1;
+            final newMaxStreak = newStreak > maxStreak ? newStreak : maxStreak;
+
+            updateData['currentStreak'] = newStreak;
+            updateData['maxStreak'] = newMaxStreak;
+            updateData['lastGoalMet'] = todayStr;
+            print("✅ Streak increased to $newStreak days");
+          } else if (lastGoalMet != todayStr) {
+            // New streak (gap or broken)
+            updateData['currentStreak'] = 1;
+            updateData['lastGoalMet'] = todayStr;
+            print("✨ New streak started");
+          }
+        }
+
+        if (mounted) {
+          setState(() {
+            _goalMetToday = true;
+          });
+        }
+      }
+
+      // Save to users collection
+      await _firestore.collection('users').doc(userId).update(updateData);
+
+      print("✅ Saved to users collection: $currentIntake ml, goal met: $goalMet");
+
+    } catch (e) {
+      print('Error saving to users collection: $e');
+    }
+  }
+
+  // Save hydration data to Firebase (both collections)
   Future<void> _saveHydrationToFirebase({bool goalReached = false}) async {
     try {
       final User? user = _auth.currentUser;
@@ -191,29 +299,18 @@ class _HydrationTrackerPageState extends State<HydrationTrackerPage> {
       final now = DateTime.now();
       final todayStr = DateFormat('yyyy-MM-dd').format(now);
 
-      // Double-check we're saving for today
-      final existingDoc = await _firestore
-          .collection('users')
-          .doc(user.uid)
-          .collection('hydrationLogs')
-          .doc(todayStr)
-          .get();
+      final goalMet = currentIntake >= dailyGoal;
 
-      // If there's an existing doc from a different day
-      if (existingDoc.exists) {
-        final existingData = existingDoc.data()!;
-        final existingDateStr = existingData['date'] as String?;
-        if (existingDateStr != null && existingDateStr != todayStr) {
-          print("Warning: Found mismatch in dates. Expected $todayStr, found $existingDateStr");
-        }
-      }
+      // 1. Save to users collection (for badge page)
+      await _saveToUsersCollection(user.uid, goalReached: goalMet);
 
+      // 2. Save to hydrationLogs (for backward compatibility)
       final hydrationData = {
         'userId': user.uid,
         'date': todayStr,
         'intake': currentIntake,
         'dailyGoal': dailyGoal,
-        'goalReached': goalReached || currentIntake >= dailyGoal,
+        'goalReached': goalMet,
         'lastUpdated': Timestamp.now(),
         'createdAt': FieldValue.serverTimestamp(),
       };
@@ -225,7 +322,7 @@ class _HydrationTrackerPageState extends State<HydrationTrackerPage> {
           .doc(todayStr)
           .set(hydrationData, SetOptions(merge: true));
 
-      print("Hydration saved to Firebase for $todayStr: $currentIntake ml");
+      print("✅ Hydration saved to both collections: $currentIntake ml");
 
       await _hydrationService.updateReminder(currentIntake, dailyGoal);
 
@@ -254,10 +351,10 @@ class _HydrationTrackerPageState extends State<HydrationTrackerPage> {
         'lastUpdated': FieldValue.serverTimestamp(),
       });
 
-      print("Daily goal saved to Firebase: $newGoal ml");
+      print("✅ Daily goal saved to Firebase: $newGoal ml");
 
-      // Check for permanent badges when goal is set
-      await _checkForPermanentBadgeUnlocks(user.uid);
+      // Also update today's hydration log
+      await _saveHydrationToFirebase();
 
     } catch (e) {
       print('Error saving daily goal to Firebase: $e');
@@ -287,12 +384,10 @@ class _HydrationTrackerPageState extends State<HydrationTrackerPage> {
         });
       }
 
-      print("Custom amount marked as used");
+      print("✅ Custom amount marked as used");
 
       // Check for custom-related badges
-      if (user != null) {
-        await _checkForPermanentBadgeUnlocks(user.uid);
-      }
+      await _checkForPermanentBadgeUnlocks(user.uid);
 
     } catch (e) {
       print('Error marking custom amount: $e');
@@ -300,7 +395,6 @@ class _HydrationTrackerPageState extends State<HydrationTrackerPage> {
   }
 
   // permanent badge method
-
   Future<void> _checkForPermanentBadgeUnlocks(String userId) async {
     try {
       // existing permanent badges
@@ -385,49 +479,6 @@ class _HydrationTrackerPageState extends State<HydrationTrackerPage> {
     }
   }
 
-  // Helper method to calculate streak (for daily challenges)
-  Future<int> _calculateStreak(String userId) async {
-    try {
-      final logsSnapshot = await _firestore
-          .collection('users')
-          .doc(userId)
-          .collection('hydrationLogs')
-          .orderBy('date', descending: true)
-          .limit(30)
-          .get();
-
-      int streak = 0;
-      DateTime currentDate = DateTime.now();
-
-      for (var log in logsSnapshot.docs) {
-        final data = log.data();
-        final dateStr = data['date'] as String?;
-        if (dateStr == null) continue;
-
-        final logDate = DateFormat('yyyy-MM-dd').parse(dateStr);
-        final logDateTime = DateTime(logDate.year, logDate.month, logDate.day);
-        final expectedDate = DateTime(currentDate.year, currentDate.month, currentDate.day);
-
-        if (logDateTime.isAtSameMomentAs(expectedDate)) {
-          final goalReached = data['goalReached'] as bool? ?? false;
-          if (goalReached) {
-            streak++;
-            currentDate = currentDate.subtract(Duration(days: 1));
-          } else {
-            break;
-          }
-        } else {
-          break;
-        }
-      }
-
-      return streak;
-    } catch (e) {
-      print('Error calculating streak: $e');
-      return 0;
-    }
-  }
-
   // Special notification for permanent badges
   void _showPermanentBadgeUnlockedNotification(String badgeName, String badgeIcon) {
     ScaffoldMessenger.of(context).showSnackBar(
@@ -504,19 +555,6 @@ class _HydrationTrackerPageState extends State<HydrationTrackerPage> {
         ),
       ),
     );
-  }
-
-  // Reset hydration for new day
-  Future<void> _resetHydrationForNewDay() async {
-    if (mounted) {
-      setState(() {
-        currentIntake = 0;
-        _showCelebration = false;
-      });
-    }
-
-    await _saveHydrationToFirebase();
-    print("Hydration reset for new day");
   }
 
   void _addWater(int amount, {bool isCustom = false}) async {
@@ -1490,6 +1528,7 @@ class _HydrationTrackerPageState extends State<HydrationTrackerPage> {
               setState(() {
                 currentIntake = 0;
                 _showCelebration = false;
+                _goalMetToday = false;
               });
               // Save reset to Firebase
               await _saveHydrationToFirebase();

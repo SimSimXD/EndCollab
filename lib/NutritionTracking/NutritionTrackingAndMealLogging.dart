@@ -1091,7 +1091,7 @@ class _NutritionMealPageState extends State<NutritionMealPage>
                       iconPath: "assets/icons/breakfast.png",
                       color: Color(0xFFFF6B6B),
                       gradient: LinearGradient(
-                        colors: [Color(0xFFC02222), Color(0xFFFF8E8E)],
+                        colors: [Color(0xFFC31313), Color(0xFFFF8E8E)],
                         begin: Alignment.topLeft,
                         end: Alignment.bottomRight,
                       ),
@@ -1101,7 +1101,7 @@ class _NutritionMealPageState extends State<NutritionMealPage>
                       iconPath: "assets/icons/lunch.png",
                       color: Color(0xFF4EAFA4),
                       gradient: LinearGradient(
-                        colors: [Color(0xFF05897D), Color(0xFF5AECE2)],
+                        colors: [Color(0xFF02978C), Color(0xFF5AECE2)],
                         begin: Alignment.topLeft,
                         end: Alignment.bottomRight,
                       ),
@@ -1111,7 +1111,7 @@ class _NutritionMealPageState extends State<NutritionMealPage>
                       iconPath: "assets/icons/dinner.png",
                       color: Color(0xFFFF6B9D),
                       gradient: LinearGradient(
-                        colors: [Color(0xFFAC1C4F), Color(0xFFFF8FB3)],
+                        colors: [Color(0xFFC6225A), Color(0xFFFF8FB3)],
                         begin: Alignment.topLeft,
                         end: Alignment.bottomRight,
                       ),
@@ -1121,7 +1121,7 @@ class _NutritionMealPageState extends State<NutritionMealPage>
                       iconPath: "assets/icons/snacks.png",
                       color: Color(0xFF5AC8FF),
                       gradient: LinearGradient(
-                        colors: [Color(0xFF0873A8), Color(0xFF82D1F6)],
+                        colors: [Color(0xFF0274A7), Color(0xFF82D1F6)],
                         begin: Alignment.topLeft,
                         end: Alignment.bottomRight,
                       ),
@@ -1136,8 +1136,8 @@ class _NutritionMealPageState extends State<NutritionMealPage>
 
       // floating action button for Summary
       floatingActionButton: Container(
-        width: 65,
-        height: 65,
+        width: 75,
+        height: 75,
         decoration: BoxDecoration(
           gradient: LinearGradient(
             colors: [Color(0xFF2E96B2), Color(0xFF3AA8C6)],
@@ -1163,8 +1163,8 @@ class _NutritionMealPageState extends State<NutritionMealPage>
             child: Center(
               child: Image.asset(
                 "assets/icons/summary.png",
-                width: 50,
-                height: 50,
+                width: 60,
+                height: 60,
               ),
             ),
           ),
