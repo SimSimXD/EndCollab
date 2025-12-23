@@ -11,7 +11,7 @@ class AppLocalizations {
   }
 
   static const LocalizationsDelegate<AppLocalizations> delegate =
-      _AppLocalizationsDelegate();
+  _AppLocalizationsDelegate();
 
   // Basic Map of localized strings
   static final Map<String, Map<String, String>> _localizedValues = {
@@ -250,7 +250,7 @@ class AppLocalizations {
       'suspend_dialog_desc': 'This will temporarily pause all reminders and tracking for this medication. You can resume it anytime.',
       'recover_dialog_desc': 'This will resume all reminders and tracking for this medication.',
       'error_enter_dosage': 'Please enter dosage quantity',
-      'error_enter_dosage_quantity': 'Please enter dosage quantity', 
+      'error_enter_dosage_quantity': 'Please enter dosage quantity',
       'error_valid_whole_number': 'Please enter a valid whole number for {form}',
       'error_valid_positive_number': 'Please enter a valid positive number',
       'error_unusually_high_dosage': 'Is this stored correctly? {value} {unit} seems unusually high for a single dose. Please check if you meant total quantity instead of per-dose.',
@@ -602,13 +602,22 @@ class AppLocalizations {
       'invitation_status_error': 'This invitation has already been {status}',
       'profile_not_found': 'User profile not found. Please complete your profile first.',
       'already_connected_error': 'You are already connected to {name} as a {type}. Cannot add the same user as both elderly and caregiver.',
-      
+      'invitation_target_not_found': 'We could not find a user with this email and phone number. Please ask them to complete their profile and try again.',
+      'invitation_email_phone_mismatch': 'The email and phone number do not match the same user. Please double-check and re-enter both.',
+      'invitation_wrong_recipient': 'This invitation was not sent to your account. Please log in with the correct email or ask your family member to resend the invitation.',
+      'phone_already_registered': 'This phone number is already registered by another user. Please use a different phone number.',
+      'email_already_registered': 'This email address is already registered by another user. Please use a different email.',
+      'connection_success': 'Connection Successful',
+      'successfully_connected_to': 'You have successfully connected to {sender} as {role}.',
+      'cannot_connect_without_account': 'You cannot connect to {sender} as {role} if you don\'t have an account. Please create an account first.',
+      'complete_profile_prompt': 'Please complete your profile to continue. Email and phone number are required.',
+
       'enter_invitation_code': 'Enter Invitation Code',
       'enter_code_subtitle': 'Enter the 6-digit code you received via WhatsApp',
       'continue_btn': 'Continue',
       'no_code_btn': "I don't have a code",
       'enter_all_chars': 'Please enter all 6 characters',
-      
+
       'manage_connections_title': 'Manage Connections',
       'manage_connections_desc': 'Manage your elderly and caregiver connections',
       'elderly_count': 'Elderly ({count})',
@@ -633,7 +642,7 @@ class AppLocalizations {
       'caregivers_count_tab': 'Caregivers',
       'total': 'Total',
       'remove_confirm_msg': 'Are you sure you want to remove {name}?',
-      
+
       'invite_elderly_title': 'Invite Elderly',
       'invite_caregiver_title': 'Invite Caregiver',
       'invite_elderly_desc': 'Send invitation to elderly family member',
@@ -657,11 +666,12 @@ class AppLocalizations {
       'invitation_delivery_msg': 'They will receive the invitation through WhatsApp or any messaging app you select.',
       'login_required': 'No user logged in. Please log in again.',
       'whatsapp_error': 'Failed to open WhatsApp. Please check the phone number.',
+      'quick_connect_link': 'Quick connect link',
       'name_required': 'Please enter a name',
       'name_length_error': 'Name must be at least 2 characters',
       'phone_required': 'Please enter a valid phone number',
       'email_required': 'Please enter a valid email address',
-      
+
       'notifications_title': 'Notifications',
       'no_notifications': 'No notifications yet',
       'new_alerts_msg': 'New alerts will appear here',
@@ -674,7 +684,7 @@ class AppLocalizations {
       'live_map': 'Live map',
       'live_map_last_known': 'Live map (last known)',
       'location_sharing_active': 'Location is being shared',
-      
+
       'sos_live_map_title': 'Emergency SOS Live Map',
       'last_updated_format': 'Last updated: {time}',
       'distance_format': 'Distance: {distance}',
@@ -683,7 +693,7 @@ class AppLocalizations {
       'call_btn': 'Call',
       'sos_alert_from': 'SOS Alert from {name}',
       'view_on_google_maps': 'View on Google Maps',
-      
+
       'family_connect_home': 'Family Connect',
       'i_have_code_btn': 'I HAVE AN INVITATION CODE',
       'join_as_caregiver_btn': 'Join as caregiver using a code',
@@ -1419,13 +1429,13 @@ class AppLocalizations {
       'invitation_status_error': '此邀请已{status}',
       'profile_not_found': '未找到用户资料。请先完善您的资料。',
       'already_connected_error': '您已作为{type}连接到 {name}。无法将同一用户同时添加为长者和护理人员。',
-      
+
       'enter_invitation_code': '输入邀请码',
       'enter_code_subtitle': '输入您通过 WhatsApp 收到的6位代码',
       'continue_btn': '继续',
       'no_code_btn': "我没有代码",
       'enter_all_chars': '请输入所有6个字符',
-      
+
       'manage_connections': '管理连接',
       'elderly_count': '长者 ({count})',
       'caregivers_count': '护理人员 ({count})',
@@ -1433,7 +1443,7 @@ class AppLocalizations {
       'remove_connection_confirm': '您确定要移除此连接吗？',
       'action_undone_warning': '此操作无法撤销。',
       'connection_removed': '连接已移除',
-      
+
       'invite_elderly_title': '邀请长者',
       'invite_caregiver_title': '邀请护理人员',
       'invite_elderly_desc': '向长者家庭成员发送邀请',
@@ -1461,7 +1471,7 @@ class AppLocalizations {
       'name_length_error': '姓名至少需要2个字符',
       'phone_required': '请输入有效的电话号码',
       'email_required': '请输入有效的电子邮箱',
-      
+
       'notifications_title': '通知',
       'no_notifications': '暂无通知',
       'new_alerts_msg': '新警报将出现在这里',
@@ -1474,7 +1484,7 @@ class AppLocalizations {
       'live_map': '实时地图',
       'live_map_last_known': '实时地图（最后已知）',
       'location_sharing_active': '正在共享位置',
-      
+
       'sos_live_map_title': '紧急求救实时地图',
       'last_updated_format': '最后更新：{time}',
       'distance_format': '距离：{distance}',
@@ -1483,7 +1493,7 @@ class AppLocalizations {
       'call_btn': '呼叫',
       'sos_alert_from': 'SOS Alert from {name}',
       'view_on_google_maps': '在 Google 地图中查看',
-      
+
       'family_connect_home': '家庭连接',
       'i_have_code_btn': '我有邀请码',
       'join_as_caregiver_btn': '使用代码作为护理人员加入',
@@ -1537,14 +1547,14 @@ class AppLocalizations {
       'enable_location_content': '位置服务已禁用。请启用位置服务以使用 SOS 功能。',
       'sos_activated_msg': 'SOS 警报已激活！位置已与所有联系人共享。',
       'sos_cancelled_msg': 'SOS 警报已取消。位置共享已停止。',
-      
+
       'family_connect_home': '家庭连接',
       'i_have_code_btn': '我有邀请码',
       'join_as_caregiver_btn': '使用代码作为护理人员加入',
       'sos_btn': 'SOS',
       'tap_to_cancel': '点击取消',
       'tap_to_activate_sos': '点击激活紧急警报',
-      
+
       'manage_connections_title': '管理连接',
       'manage_connections_desc': '管理您的长者和护理人员连接',
       'pending': '等待中',
@@ -2138,9 +2148,9 @@ class AppLocalizations {
   };
 
   String translate(String key) {
-    return _localizedValues[locale.languageCode]?[key] ?? 
-           _localizedValues['en']?[key] ?? 
-           key;
+    return _localizedValues[locale.languageCode]?[key] ??
+        _localizedValues['en']?[key] ??
+        key;
   }
 }
 

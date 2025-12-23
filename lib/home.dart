@@ -58,6 +58,8 @@ class _HomePageState extends State<HomePage> with SingleTickerProviderStateMixin
   bool _isLoading = true;
   List<Map<String, dynamic>> _elderlyConnections = [];
   List<Map<String, dynamic>> _caregiverConnections = [];
+  StreamSubscription<QuerySnapshot<Map<String, dynamic>>>? _elderlySub;
+  StreamSubscription<QuerySnapshot<Map<String, dynamic>>>? _caregiverSub;
   final Color primaryColor = const Color(0xFF2E96B2);
 
   // Reminders Data
@@ -81,7 +83,7 @@ class _HomePageState extends State<HomePage> with SingleTickerProviderStateMixin
       CurvedAnimation(parent: _shakeController, curve: Curves.easeInOut),
     );
     fetchUserName();
-    _fetchConnections(); // Added
+    _listenToConnections(); // live updates
     _fetchReminders();
     _ensureFCMTokenSaved(); // Ensure FCM token is saved after login
   }
@@ -106,6 +108,8 @@ class _HomePageState extends State<HomePage> with SingleTickerProviderStateMixin
   @override
   void dispose() {
     _shakeController.dispose();
+    _elderlySub?.cancel();
+    _caregiverSub?.cancel();
     super.dispose();
   }
 
@@ -132,37 +136,62 @@ class _HomePageState extends State<HomePage> with SingleTickerProviderStateMixin
     });
   }
 
-  // Added fetch connections logic
-  Future<void> _fetchConnections() async {
-    try {
-      final user = FirebaseAuth.instance.currentUser;
-      if (user == null) return;
-
-      // Fetch elderly connections
-      final elderlySnapshot = await FirebaseFirestore.instance
-          .collection('users')
-          .doc(user.uid)
-          .collection('elderlyConnections')
-          .get();
-
-      // Fetch caregiver connections
-      final caregiverSnapshot = await FirebaseFirestore.instance
-          .collection('users')
-          .doc(user.uid)
-          .collection('caregiverConnections')
-          .get();
-
-      if (mounted) {
-        setState(() {
-          _elderlyConnections = elderlySnapshot.docs.map((doc) => doc.data()).toList();
-          _caregiverConnections = caregiverSnapshot.docs.map((doc) => doc.data()).toList();
-          _isLoading = false;
-        });
-      }
-    } catch (e) {
-      print("Error fetching connections: $e");
-      if (mounted) setState(() => _isLoading = false);
+  // Live connection updates for drawer
+  void _listenToConnections() {
+    final user = FirebaseAuth.instance.currentUser;
+    if (user == null) {
+      setState(() {
+        _elderlyConnections = [];
+        _caregiverConnections = [];
+        _isLoading = false;
+      });
+      return;
     }
+
+    final uid = user.uid;
+
+    _elderlySub?.cancel();
+    _caregiverSub?.cancel();
+
+    setState(() {
+      _isLoading = true;
+    });
+
+    _elderlySub = FirebaseFirestore.instance
+        .collection('users')
+        .doc(uid)
+        .collection('elderlyConnections')
+        .snapshots()
+        .listen((snapshot) {
+      if (!mounted) return;
+      setState(() {
+        _elderlyConnections = snapshot.docs.map((doc) => doc.data()).toList();
+        _isLoading = false;
+      });
+    }, onError: (e) {
+      print("Error listening to elderlyConnections: $e");
+      if (mounted) {
+        setState(() => _isLoading = false);
+      }
+    });
+
+    _caregiverSub = FirebaseFirestore.instance
+        .collection('users')
+        .doc(uid)
+        .collection('caregiverConnections')
+        .snapshots()
+        .listen((snapshot) {
+      if (!mounted) return;
+      setState(() {
+        _caregiverConnections = snapshot.docs.map((doc) => doc.data()).toList();
+        _isLoading = false;
+      });
+    }, onError: (e) {
+      print("Error listening to caregiverConnections: $e");
+      if (mounted) {
+        setState(() => _isLoading = false);
+      }
+    });
   }
 
   Future<void> _fetchReminders() async {
@@ -244,7 +273,7 @@ class _HomePageState extends State<HomePage> with SingleTickerProviderStateMixin
       // Date Range Check
       final start = DateTime(r.startDate.year, r.startDate.month, r.startDate.day);
       final check = DateTime(_selectedDate.year, _selectedDate.month, _selectedDate.day);
-      
+
       if (check.isBefore(start)) return false;
       if (r.endDate != null) {
         final end = DateTime(r.endDate!.year, r.endDate!.month, r.endDate!.day);
@@ -431,63 +460,63 @@ class _HomePageState extends State<HomePage> with SingleTickerProviderStateMixin
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-                Row(
-                  children: [
-                    Flexible(
-                      child: Text(
-                        userName,
-                        overflow: TextOverflow.ellipsis,
-                        maxLines: 1,
-                        style: TextStyle(
-                          fontSize: 24,
-                          fontWeight: FontWeight.bold,
-                          color: Color(0xFF1A1A1A),
-                        ),
+              Row(
+                children: [
+                  Flexible(
+                    child: Text(
+                      userName,
+                      overflow: TextOverflow.ellipsis,
+                      maxLines: 1,
+                      style: TextStyle(
+                        fontSize: 24,
+                        fontWeight: FontWeight.bold,
+                        color: Color(0xFF1A1A1A),
                       ),
                     ),
-                    if (widget.targetUserId != null) ...[
-                      const SizedBox(width: 10),
-                      Container(
-                        padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
-                        decoration: BoxDecoration(
-                          color: widget.accessLevel == 'view' 
-                              ? const Color(0xFFF59E0B) // Amber/Orange for View Only
-                              : const Color(0xFF2E96B2), // Primary Blue for Manage
-                          borderRadius: BorderRadius.circular(30), // Larger pill shape
-                          boxShadow: [
-                            BoxShadow(
-                              color: (widget.accessLevel == 'view' ? const Color(0xFFF59E0B) : const Color(0xFF2E96B2)).withOpacity(0.4),
-                              blurRadius: 6,
-                              offset: const Offset(0, 3),
-                            ),
-                          ],
-                        ),
-                        child: Row(
-                          mainAxisSize: MainAxisSize.min,
-                          children: [
-                            Icon(
-                              widget.accessLevel == 'view' ? Icons.visibility_rounded : Icons.edit_rounded,
-                              size: 20,
-                              color: Colors.white,
-                            ),
-                            const SizedBox(width: 8),
-                            Text(
-                              widget.accessLevel == 'view'
-                                  ? AppLocalizations.of(context)!.translate('access_view')
-                                  : AppLocalizations.of(context)!.translate('access_manage'),
-                              style: const TextStyle(
-                                fontSize: 16,
-                                fontWeight: FontWeight.bold,
-                                color: Colors.white,
-                                letterSpacing: 0.5,
-                              ),
-                            ),
-                          ],
-                        ),
+                  ),
+                  if (widget.targetUserId != null) ...[
+                    const SizedBox(width: 10),
+                    Container(
+                      padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
+                      decoration: BoxDecoration(
+                        color: widget.accessLevel == 'view'
+                            ? const Color(0xFFF59E0B) // Amber/Orange for View Only
+                            : const Color(0xFF2E96B2), // Primary Blue for Manage
+                        borderRadius: BorderRadius.circular(30), // Larger pill shape
+                        boxShadow: [
+                          BoxShadow(
+                            color: (widget.accessLevel == 'view' ? const Color(0xFFF59E0B) : const Color(0xFF2E96B2)).withOpacity(0.4),
+                            blurRadius: 6,
+                            offset: const Offset(0, 3),
+                          ),
+                        ],
                       ),
-                    ],
+                      child: Row(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          Icon(
+                            widget.accessLevel == 'view' ? Icons.visibility_rounded : Icons.edit_rounded,
+                            size: 20,
+                            color: Colors.white,
+                          ),
+                          const SizedBox(width: 8),
+                          Text(
+                            widget.accessLevel == 'view'
+                                ? AppLocalizations.of(context)!.translate('access_view')
+                                : AppLocalizations.of(context)!.translate('access_manage'),
+                            style: const TextStyle(
+                              fontSize: 16,
+                              fontWeight: FontWeight.bold,
+                              color: Colors.white,
+                              letterSpacing: 0.5,
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
                   ],
-                ),
+                ],
+              ),
             ],
           ),
         ),
@@ -782,7 +811,7 @@ class _HomePageState extends State<HomePage> with SingleTickerProviderStateMixin
             ],
           ),
         ),
-        
+
         const SizedBox(height: 16),
 
         // Accessible Calendar PageView
@@ -840,23 +869,23 @@ class _HomePageState extends State<HomePage> with SingleTickerProviderStateMixin
                                 FittedBox(
                                   fit: BoxFit.scaleDown,
                                   child: Builder(
-                                    builder: (context) {
-                                      String dayStr = DateFormat("E", Provider.of<LanguageProvider>(context).currentLocale.toString()).format(date);
-                                      // Remove '周'/'星期' for Chinese to just show '一', '二', etc.
-                                      if (Provider.of<LanguageProvider>(context).currentLocale.toString().startsWith('zh')) {
-                                        dayStr = dayStr.replaceAll('周', '').replaceAll('星期', '').replaceAll('禮拜', '');
+                                      builder: (context) {
+                                        String dayStr = DateFormat("E", Provider.of<LanguageProvider>(context).currentLocale.toString()).format(date);
+                                        // Remove '周'/'星期' for Chinese to just show '一', '二', etc.
+                                        if (Provider.of<LanguageProvider>(context).currentLocale.toString().startsWith('zh')) {
+                                          dayStr = dayStr.replaceAll('周', '').replaceAll('星期', '').replaceAll('禮拜', '');
+                                        }
+                                        return Text(
+                                          dayStr,
+                                          style: TextStyle(
+                                            fontSize: 16,
+                                            fontWeight: FontWeight.w600,
+                                            color: isSelected
+                                                ? Color(0xFF2E96B2)
+                                                : Colors.grey[600],
+                                          ),
+                                        );
                                       }
-                                      return Text(
-                                        dayStr,
-                                        style: TextStyle(
-                                          fontSize: 16,
-                                          fontWeight: FontWeight.w600,
-                                          color: isSelected
-                                              ? Color(0xFF2E96B2)
-                                              : Colors.grey[600],
-                                        ),
-                                      );
-                                    }
                                   ),
                                 ),
                                 const SizedBox(height: 8),
@@ -869,10 +898,10 @@ class _HomePageState extends State<HomePage> with SingleTickerProviderStateMixin
                                     // SELECTED: always gets the bold solid gradient
                                     gradient: isSelected
                                         ? LinearGradient(
-                                            colors: [Color(0xFF2E96B2), Color(0xFF3AA8C6)],
-                                            begin: Alignment.topLeft,
-                                            end: Alignment.bottomRight,
-                                          )
+                                      colors: [Color(0xFF2E96B2), Color(0xFF3AA8C6)],
+                                      begin: Alignment.topLeft,
+                                      end: Alignment.bottomRight,
+                                    )
                                         : null,
                                     // TODAY (Unselected): gets white bg, OTHERS: grey bg
                                     color: isSelected
@@ -885,12 +914,12 @@ class _HomePageState extends State<HomePage> with SingleTickerProviderStateMixin
                                     // SELECTED: gets a nice shadow to make it pop
                                     boxShadow: isSelected
                                         ? [
-                                            BoxShadow(
-                                              color: Color(0xFF2E96B2).withOpacity(0.4),
-                                              blurRadius: 8,
-                                              offset: const Offset(0, 4),
-                                            ),
-                                          ]
+                                      BoxShadow(
+                                        color: Color(0xFF2E96B2).withOpacity(0.4),
+                                        blurRadius: 8,
+                                        offset: const Offset(0, 4),
+                                      ),
+                                    ]
                                         : null,
                                   ),
                                   alignment: Alignment.center,
@@ -903,8 +932,8 @@ class _HomePageState extends State<HomePage> with SingleTickerProviderStateMixin
                                       color: isSelected
                                           ? Colors.white
                                           : (isToday
-                                              ? Color(0xFF2E96B2)
-                                              : Colors.grey[700]),
+                                          ? Color(0xFF2E96B2)
+                                          : Colors.grey[700]),
                                       fontSize: 18,
                                       fontWeight: FontWeight.bold,
                                     ),
@@ -951,21 +980,21 @@ class _HomePageState extends State<HomePage> with SingleTickerProviderStateMixin
   // ---------------- MEDICATION SCHEDULE ----------------
   Widget _medicationSchedule() {
     final schedule = _getDailySchedule();
-    
+
     // Calculate remaining (simple logic: time > now)
     int remaining = 0;
     bool isTodayWithRemaining = false;
 
     if (DateUtils.isSameDay(_selectedDate, DateTime.now())) {
-       final now = DateTime.now();
-       schedule.forEach((timeStr, reminders) {
-         final t = _parseTimeString(timeStr);
-         final scheduleTime = DateTime(now.year, now.month, now.day, t.hour, t.minute);
-         if (scheduleTime.isAfter(now)) {
-           remaining += reminders.length;
-         }
-       });
-       if(remaining > 0) isTodayWithRemaining = true;
+      final now = DateTime.now();
+      schedule.forEach((timeStr, reminders) {
+        final t = _parseTimeString(timeStr);
+        final scheduleTime = DateTime(now.year, now.month, now.day, t.hour, t.minute);
+        if (scheduleTime.isAfter(now)) {
+          remaining += reminders.length;
+        }
+      });
+      if(remaining > 0) isTodayWithRemaining = true;
     }
 
     // Dynamic Title
@@ -1055,7 +1084,7 @@ class _HomePageState extends State<HomePage> with SingleTickerProviderStateMixin
       crossAxisAlignment: CrossAxisAlignment.start,
       children: schedule.entries.map((entry) {
         final isPast = _isTimeInPast(entry.key);
-        
+
         return Padding(
           padding: const EdgeInsets.only(bottom: 24),
           child: _timelineGroup(
@@ -1075,23 +1104,23 @@ class _HomePageState extends State<HomePage> with SingleTickerProviderStateMixin
                 if (match != null && match.groupCount >= 2) {
                   String amount = match.group(1)!;
                   String rawUnit = match.group(2)!.trim();
-                  
-                  if (rawUnit.isNotEmpty) {
-                     String unitKey = rawUnit.toLowerCase();
-                     String localizedUnit = AppLocalizations.of(context)!.translate(unitKey);
-                     
-                     // If exact match failed, try stripping 's' (e.g. tablets -> tablet)
-                     if (localizedUnit.startsWith('Key not found') && unitKey.endsWith('s')) {
-                       String singularKey = unitKey.substring(0, unitKey.length - 1);
-                       String singularLocalized = AppLocalizations.of(context)!.translate(singularKey);
-                       if (!singularLocalized.startsWith('Key not found')) {
-                         localizedUnit = singularLocalized;
-                       }
-                     }
 
-                     if (!localizedUnit.startsWith('Key not found')) {
-                       displayDosage = "$amount $localizedUnit";
-                     }
+                  if (rawUnit.isNotEmpty) {
+                    String unitKey = rawUnit.toLowerCase();
+                    String localizedUnit = AppLocalizations.of(context)!.translate(unitKey);
+
+                    // If exact match failed, try stripping 's' (e.g. tablets -> tablet)
+                    if (localizedUnit.startsWith('Key not found') && unitKey.endsWith('s')) {
+                      String singularKey = unitKey.substring(0, unitKey.length - 1);
+                      String singularLocalized = AppLocalizations.of(context)!.translate(singularKey);
+                      if (!singularLocalized.startsWith('Key not found')) {
+                        localizedUnit = singularLocalized;
+                      }
+                    }
+
+                    if (!localizedUnit.startsWith('Key not found')) {
+                      displayDosage = "$amount $localizedUnit";
+                    }
                   }
                 }
               } catch (e) {
@@ -1249,8 +1278,8 @@ class _HomePageState extends State<HomePage> with SingleTickerProviderStateMixin
                 ),
                 child: (imagePath != null && imagePath.isNotEmpty)
                     ? (imagePath.startsWith('http')
-                        ? Image.network(imagePath, fit: BoxFit.cover)
-                        : Image.file(File(imagePath), fit: BoxFit.cover, errorBuilder: (c, o, s) => Icon(icon, color: displayColor, size: 30)))
+                    ? Image.network(imagePath, fit: BoxFit.cover)
+                    : Image.file(File(imagePath), fit: BoxFit.cover, errorBuilder: (c, o, s) => Icon(icon, color: displayColor, size: 30)))
                     : Icon(icon, color: displayColor, size: 30),
               ),
             ),
@@ -1456,7 +1485,7 @@ class _HomePageState extends State<HomePage> with SingleTickerProviderStateMixin
                         child: Text(
                           AppLocalizations.of(context)!.translate('loading'),
                           style: TextStyle(
-                          fontSize: 12 * textScale,
+                            fontSize: 12 * textScale,
                             color: Colors.white.withOpacity(0.9),
                             fontWeight: FontWeight.w500,
                           ),
@@ -1568,56 +1597,56 @@ class _HomePageState extends State<HomePage> with SingleTickerProviderStateMixin
                                 elderlyConnection['id'] ??
                                 '';
 
-                              // Fetch the access level from the elderly's caregiverConnections collection
-                              String fetchedAccessLevel = 'view';
-                              final currentUser = FirebaseAuth.instance.currentUser;
+                            // Fetch the access level from the elderly's caregiverConnections collection
+                            String fetchedAccessLevel = 'view';
+                            final currentUser = FirebaseAuth.instance.currentUser;
 
-                              if (currentUser != null && id.toString().isNotEmpty) {
-                                try {
-                                  // Path: users/{elderlyId}/caregiverConnections/{caregiverId}
-                                  final accessDoc = await FirebaseFirestore.instance
-                                      .collection('users')
-                                      .doc(id.toString())
-                                      .collection('caregiverConnections')
-                                      .doc(currentUser.uid)
-                                      .get();
+                            if (currentUser != null && id.toString().isNotEmpty) {
+                              try {
+                                // Path: users/{elderlyId}/caregiverConnections/{caregiverId}
+                                final accessDoc = await FirebaseFirestore.instance
+                                    .collection('users')
+                                    .doc(id.toString())
+                                    .collection('caregiverConnections')
+                                    .doc(currentUser.uid)
+                                    .get();
 
-                                  if (accessDoc.exists) {
-                                    final data = accessDoc.data();
-                                    if (data != null && data.containsKey('accessLevel')) {
-                                      fetchedAccessLevel = data['accessLevel'] ?? 'view';
-                                    }
+                                if (accessDoc.exists) {
+                                  final data = accessDoc.data();
+                                  if (data != null && data.containsKey('accessLevel')) {
+                                    fetchedAccessLevel = data['accessLevel'] ?? 'view';
                                   }
-                                } catch (e) {
-                                  print("Error fetching access level: $e");
-                                  // Fallback to 'view' if fetch fails
                                 }
+                              } catch (e) {
+                                print("Error fetching access level: $e");
+                                // Fallback to 'view' if fetch fails
                               }
+                            }
 
-                              // Close loading dialog
-                              if (context.mounted) Navigator.of(context, rootNavigator: true).pop();
+                            // Close loading dialog
+                            if (context.mounted) Navigator.of(context, rootNavigator: true).pop();
 
-                              if (id.toString().isNotEmpty) {
-                                Navigator.push(
-                                  context,
-                                  MaterialPageRoute(
-                                    settings: const RouteSettings(name: 'ElderlyDashboard'),
-                                    builder: (context) => ElderlyMedicationDashboard(
-                                      elderlyId: id.toString(),
-                                      elderlyName: item,
-                                      accessLevel: fetchedAccessLevel,
-                                    ),
+                            if (id.toString().isNotEmpty) {
+                              Navigator.push(
+                                context,
+                                MaterialPageRoute(
+                                  settings: const RouteSettings(name: 'ElderlyDashboard'),
+                                  builder: (context) => ElderlyMedicationDashboard(
+                                    elderlyId: id.toString(),
+                                    elderlyName: item,
+                                    accessLevel: fetchedAccessLevel,
                                   ),
-                                );
-                              } else {
-                                ScaffoldMessenger.of(context).showSnackBar(
-                                  SnackBar(content: Text("Error: connection ID is missing for $item"), backgroundColor: Colors.red),
-                                );
-                              }
+                                ),
+                              );
+                            } else {
+                              ScaffoldMessenger.of(context).showSnackBar(
+                                SnackBar(content: Text("Error: connection ID is missing for $item"), backgroundColor: Colors.red),
+                              );
+                            }
                           } else {
                             // Close loading dialog if connection not found
                             if (context.mounted) Navigator.of(context, rootNavigator: true).pop();
-                            
+
                             ScaffoldMessenger.of(context).showSnackBar(
                               SnackBar(content: Text("Error: Could not find data for $item"), backgroundColor: Colors.red),
                             );
@@ -1625,9 +1654,9 @@ class _HomePageState extends State<HomePage> with SingleTickerProviderStateMixin
                         } catch (e) {
                           // Close loading dialog if open
                           try {
-                            Navigator.of(context, rootNavigator: true).pop(); 
+                            Navigator.of(context, rootNavigator: true).pop();
                           } catch (_) {}
-                          
+
                           ScaffoldMessenger.of(context).showSnackBar(
                             SnackBar(content: Text("Navigation Error: $e"), backgroundColor: Colors.red),
                           );
@@ -1651,35 +1680,35 @@ class _HomePageState extends State<HomePage> with SingleTickerProviderStateMixin
 
                   // Settings Option - Moved to Bottom
                   Padding(
-                      padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
-                      child: Container(
-                        decoration: BoxDecoration(
-                          color: Colors.white,
-                          borderRadius: BorderRadius.circular(8),
-                          boxShadow: [
-                            BoxShadow(
-                              color: Colors.black.withOpacity(0.1),
-                              blurRadius: 6,
-                              offset: const Offset(0, 2),
-                            ),
-                          ],
-                        ),
-                        child: ListTile(
-                          leading: Icon(Icons.settings, color: Color(0xFF2E96B2), size: 24 * textScale),
-                          title: Text(
-                            AppLocalizations.of(context)!.translate('settings'),
-                            style: TextStyle(fontSize: 14 * textScale, fontWeight: FontWeight.w600),
+                    padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
+                    child: Container(
+                      decoration: BoxDecoration(
+                        color: Colors.white,
+                        borderRadius: BorderRadius.circular(8),
+                        boxShadow: [
+                          BoxShadow(
+                            color: Colors.black.withOpacity(0.1),
+                            blurRadius: 6,
+                            offset: const Offset(0, 2),
                           ),
-                          trailing: Icon(Icons.chevron_right, color: Colors.grey, size: 24 * textScale),
-                          onTap: () {
-                            Navigator.pop(context);
-                            Navigator.push(
-                              context,
-                              MaterialPageRoute(builder: (context) => const SettingsPage()),
-                            );
-                          },
-                        ),
+                        ],
                       ),
+                      child: ListTile(
+                        leading: Icon(Icons.settings, color: Color(0xFF2E96B2), size: 24 * textScale),
+                        title: Text(
+                          AppLocalizations.of(context)!.translate('settings'),
+                          style: TextStyle(fontSize: 14 * textScale, fontWeight: FontWeight.w600),
+                        ),
+                        trailing: Icon(Icons.chevron_right, color: Colors.grey, size: 24 * textScale),
+                        onTap: () {
+                          Navigator.pop(context);
+                          Navigator.push(
+                            context,
+                            MaterialPageRoute(builder: (context) => const SettingsPage()),
+                          );
+                        },
+                      ),
+                    ),
                   ),
 
                   const SizedBox(height: 20),
