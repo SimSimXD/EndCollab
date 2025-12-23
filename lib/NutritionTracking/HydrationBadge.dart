@@ -45,7 +45,7 @@ class _HydrationBadgePageState extends State<HydrationBadgePage> {
       final today = DateTime.now();
       _todayStr = DateFormat('yyyy-MM-dd').format(today);
 
-      // 1. First load user data including streak
+      // First load user data including streak
       final userDoc = await _firestore.collection('users').doc(user.uid).get();
       if (userDoc.exists) {
         final data = userDoc.data()!;
@@ -58,7 +58,7 @@ class _HydrationBadgePageState extends State<HydrationBadgePage> {
         await _checkAndUpdateStreak(user.uid, data);
       }
 
-      // 2. Load today's earned badges
+      // Load today's earned badges
       final todayBadgesSnapshot = await _firestore
           .collection('users')
           .doc(user.uid)
@@ -80,13 +80,13 @@ class _HydrationBadgePageState extends State<HydrationBadgePage> {
         };
       }).toList();
 
-      // 3. Generate daily challenges with current data
+      // Generate daily challenges with current data
       await _generateDailyChallenges();
 
-      // 4. Check for new badge unlocks
+      // Check for new badge unlocks
       await _checkForDailyBadgeUnlocks(user.uid);
 
-      // 5. Load permanent badges
+      // Load permanent badges
       await _loadPermanentBadges(user.uid);
 
     } catch (e) {
@@ -178,7 +178,7 @@ class _HydrationBadgePageState extends State<HydrationBadgePage> {
       }
 
       if (shouldReset) {
-        // New day - reset daily intake
+        //reset daily intake
         await _firestore.collection('users').doc(userId).update({
           'currentIntake': 0,
           'goalMetToday': false,
