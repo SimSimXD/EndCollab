@@ -18,6 +18,7 @@ import 'FamilyConnect/SOSLiveMapScreen.dart';
 import 'FamilyConnect/NotificationsScreen.dart';
 import 'FamilyConnect/AcceptInvitationScreen.dart';
 import 'services/onesignal_service.dart';
+import 'ReminderModule/reminderRepository.dart'; // <--- ADDED IMPORT FOR SYNC
 
 import 'package:care_companion/services/text_size_provider.dart';
 import 'package:care_companion/services/language_provider.dart';
@@ -66,6 +67,7 @@ void main() async {
 
   // Initialise shared local notifications so the reminder module
   // can be launched from anywhere inside the main app.
+  // This handles the "Heads-up" banner logic on Android/iOS
   try {
     await NotificationService().init();
     print('✅ NotificationService initialised successfully');
@@ -75,7 +77,24 @@ void main() async {
 
   await FoodDatabase.loadCSV();
   await EnhancedMedicationService.initialize();
+
+  // --- ADDED: SYNC ALARMS ON STARTUP ---
+  // This wipes all scheduled alarms and re-adds only the active ones.
+  // Critical for fixing "Ghost Notifications" after disabling a reminder.
+  try {
+    final repo = ReminderRepository();
+    // No await needed here, let it run in background so app launches fast
+    repo.synchronizeNotifications();
+    print('🔄 Notification Sync initiated in background');
+  } catch (e) {
+    print("❌ Sync error: $e");
+  }
+  // -------------------------------------
+
+  // Start Safety Net Monitoring
+  // This ensures the background timer starts checking for missed meds immediately
   SafetyNetService().startMonitoring();
+
   runApp(
     MultiProvider(
       providers: [
@@ -108,6 +127,7 @@ class _MyAppState extends State<MyApp> {
     super.initState();
 
     // Global Listener
+    // This catches the tap when user clicks the "Heads-up" banner from outside the app
     NotificationService().onNotificationStream.listen((data) {
       if (data['type'] == 'reminder' && navigatorKey.currentContext != null) {
 

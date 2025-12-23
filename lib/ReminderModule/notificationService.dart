@@ -1,6 +1,7 @@
 import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
+import 'dart:ui'; // Required for Color
 import 'package:flutter/foundation.dart'; // REQUIRED for kIsWeb
 import 'package:flutter_local_notifications/flutter_local_notifications.dart';
 import 'package:timezone/data/latest.dart' as tz;
@@ -100,31 +101,56 @@ class NotificationService {
       }
 
     } else {
-      // --- MOBILE LOGIC (Original) ---
-      // This handles the SOUND and VIBRATION for Android/iOS
+      // --- MOBILE LOGIC  ---
+      // Handles the SOUND and VIBRATION for Android/iOS
       await _plugin.zonedSchedule(
         id,
         title,
         body,
         tz.TZDateTime.from(scheduledTime, tz.local),
         const NotificationDetails(
+          // 1. ANDROID CONFIGURATION (High Priority / Heads-Up)
           android: AndroidNotificationDetails(
-            'medication_channel',
-            'Medication Reminders',
-            channelDescription: 'Reminders to take medication',
-            importance: Importance.max, // High Importance = Sound + Heads-up
-            priority: Priority.high,    // High Priority = Sound + Vibration
+            'medication_channel_critical', // ID
+            'Critical Medication Reminders', // Name
+            channelDescription: 'High priority notifications for medication',
+
+            // THESE LINES FORCE THE BANNER POP-UP
+            importance: Importance.max, // Highest level (Heads-up display)
+            priority: Priority.max,     // Highest priority
+
+            // UI Customization
+            color: Color(0xFF2E96B2),
+            playSound: true,
+            enableVibration: true,
+
+            // Keeps the light blinking on supported phones
+            ledColor: Color(0xFF2E96B2),
+            enableLights: true,
+
+            // This is the "Alarm Clock" style (Android 10+)
+            category: AndroidNotificationCategory.alarm,
+
+            // Shows notification even when screen is locked
+            visibility: NotificationVisibility.public,
+
+            // Makes it persistent (requires user interaction to dismiss)
             fullScreenIntent: true,
-            playSound: true,            // Explicitly play sound
           ),
+
+          // 2. iOS CONFIGURATION
           iOS: DarwinNotificationDetails(
-            presentAlert: true,
-            presentSound: true,         // Explicitly play sound
+            presentAlert: true, // Show the banner
+            presentSound: true, // Play sound
+            presentBanner: true, // Drop down from top
             interruptionLevel: InterruptionLevel.timeSensitive,
+
+            sound: 'default', // Ensures standard alert sound plays
+            badgeNumber: 1,   // Adds a red '1' badge to the app icon, // Break through Focus modes
           ),
         ),
         uiLocalNotificationDateInterpretation: UILocalNotificationDateInterpretation.absoluteTime,
-        androidScheduleMode: AndroidScheduleMode.exactAllowWhileIdle,
+        androidScheduleMode: AndroidScheduleMode.exactAllowWhileIdle, // Fires even in battery saver mode
         matchDateTimeComponents: DateTimeComponents.time,
         payload: payloadString,
       );
@@ -142,4 +168,15 @@ class NotificationService {
     }
   }
 
+  Future<void> cancelAll() async {
+    if (kIsWeb) {
+      for (var timer in _webTimers.values) {
+        timer.cancel();
+      }
+      _webTimers.clear();
+    } else {
+      await _plugin.cancelAll(); // Nukes all pending alarms
+    }
+    print("🔔 All notifications cancelled/cleared.");
+  }
 }

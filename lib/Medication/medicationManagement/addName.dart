@@ -289,6 +289,11 @@ class _AddMedicationNamePageState extends State<AddMedicationNamePage> {
             AppLocalizations.of(context)!.translate('camera_error_service'),
             AppLocalizations.of(context)!.translate('camera_error_service_desc')
           );
+        } else if (errorString.contains('AI_SERVER_BUSY')) {
+          _showErrorDialog(
+            AppLocalizations.of(context)!.translate('camera_error_overloaded'),
+            AppLocalizations.of(context)!.translate('camera_error_overloaded_desc')
+          );
         } else if (errorString.contains('AI_GENERIC_ERROR')) {
           _showErrorDialog(
             AppLocalizations.of(context)!.translate('camera_error_scan_failed'),
@@ -324,12 +329,15 @@ class _AddMedicationNamePageState extends State<AddMedicationNamePage> {
             Row(
               children: [
                 const Icon(Icons.camera_alt, color: Color(0xFF2E96B2), size: 24),
-                SizedBox(width: 10),
-                Text(
-                  AppLocalizations.of(context)!.translate('detected_meds'),
-                  style: const TextStyle(
-                    fontSize: 20,
-                    fontWeight: FontWeight.w600,
+                const SizedBox(width: 10),
+                Expanded(
+                  child: Text(
+                    AppLocalizations.of(context)!.translate('detected_meds'),
+                    style: const TextStyle(
+                      fontSize: 20,
+                      fontWeight: FontWeight.w600,
+                    ),
+                    softWrap: true,
                   ),
                 ),
               ],
@@ -1045,8 +1053,18 @@ class _AddMedicationNamePageState extends State<AddMedicationNamePage> {
         shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(20)),
         title: Row(
           children: [
-            const SizedBox(width: 10),
-            Text(AppLocalizations.of(context)!.translate('add_custom_med_title'), style: const TextStyle(fontSize: 22, fontWeight: FontWeight.bold)),
+            const Icon(Icons.edit_note, color: Color(0xFF2E96B2), size: 26),
+            const SizedBox(width: 12),
+            Expanded(
+              child: Text(
+                AppLocalizations.of(context)!.translate('add_custom_med_title'),
+                style: const TextStyle(
+                  fontSize: 22,
+                  fontWeight: FontWeight.bold,
+                ),
+                softWrap: true,
+              ),
+            ),
           ],
         ),
         content: Column(
@@ -1117,21 +1135,116 @@ class _AddMedicationNamePageState extends State<AddMedicationNamePage> {
   void _showDuplicateWarning(String name) {
     showDialog(
       context: context,
-      builder: (context) => AlertDialog(
-        title: Row(
-          children: [
-            Icon(Icons.warning_amber_rounded, color: Colors.orange, size: 24),
-            const SizedBox(width: 10),
-            Text(AppLocalizations.of(context)!.translate('medication_exists_title'), style: const TextStyle(fontSize: 20)),
-          ],
-        ),
-        content: Text(AppLocalizations.of(context)!.translate('medication_exists_msg').replaceFirst('{name}', name), style: const TextStyle(fontSize: 16)),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.pop(context),
-            child: Text(AppLocalizations.of(context)!.translate('ok'), style: const TextStyle(fontSize: 16)),
+      barrierDismissible: true,
+      builder: (context) => Dialog(
+        backgroundColor: Colors.transparent,
+        elevation: 0,
+        child: Container(
+          width: MediaQuery.of(context).size.width * 0.85,
+          padding: const EdgeInsets.symmetric(horizontal: 24, vertical: 32),
+          decoration: BoxDecoration(
+            color: Colors.white,
+            borderRadius: BorderRadius.circular(28),
+            boxShadow: [
+              BoxShadow(
+                color: Colors.black.withOpacity(0.15),
+                blurRadius: 25,
+                offset: const Offset(0, 10),
+              ),
+            ],
           ),
-        ],
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              // Error Icon
+              Container(
+                padding: const EdgeInsets.all(20),
+                decoration: BoxDecoration(
+                  color: Colors.orange.shade50,
+                  shape: BoxShape.circle,
+                ),
+                child: Icon(
+                  Icons.warning_amber_rounded,
+                  color: Colors.orange.shade700,
+                  size: 56,
+                ),
+              ),
+              const SizedBox(height: 24),
+
+              // Title
+              Text(
+                AppLocalizations.of(context)!.translate('medication_exists_title'),
+                textAlign: TextAlign.center,
+                style: const TextStyle(
+                  fontSize: 24,
+                  fontWeight: FontWeight.w800,
+                  color: Color(0xFF1F1F1F),
+                  letterSpacing: -0.5,
+                ),
+              ),
+              const SizedBox(height: 16),
+
+              // Message with Bold Name
+              RichText(
+                textAlign: TextAlign.center,
+                text: TextSpan(
+                  style: TextStyle(
+                    fontSize: 17,
+                    color: Colors.grey[700],
+                    height: 1.5,
+                  ),
+                  children: [
+                    TextSpan(
+                      text: AppLocalizations.of(context)!.translate('medication_exists_msg')
+                          .split('{name}')[0],
+                    ),
+                    TextSpan(
+                      text: name,
+                      style: const TextStyle(
+                        fontWeight: FontWeight.w900,
+                        color: Colors.black,
+                      ),
+                    ),
+                    TextSpan(
+                      text: AppLocalizations.of(context)!.translate('medication_exists_msg')
+                          .split('{name}').length > 1
+                          ? AppLocalizations.of(context)!.translate('medication_exists_msg')
+                          .split('{name}')[1]
+                          : "",
+                    ),
+                  ],
+                ),
+              ),
+              const SizedBox(height: 32),
+
+              // Action Button
+              SizedBox(
+                width: double.infinity,
+                child: ElevatedButton(
+                  onPressed: () => Navigator.pop(context),
+                  style: ElevatedButton.styleFrom(
+                    backgroundColor: const Color(0xFF2E96B2),
+                    foregroundColor: Colors.white,
+                    padding: const EdgeInsets.symmetric(vertical: 16),
+                    shape: RoundedRectangleBorder(
+                      borderRadius: BorderRadius.circular(16),
+                    ),
+                    elevation: 4,
+                    shadowColor: const Color(0xFF2E96B2).withOpacity(0.4),
+                  ),
+                  child: Text(
+                    AppLocalizations.of(context)!.translate('ok').toUpperCase(),
+                    style: const TextStyle(
+                      fontSize: 16,
+                      fontWeight: FontWeight.w800,
+                      letterSpacing: 1.2,
+                    ),
+                  ),
+                ),
+              ),
+            ],
+          ),
+        ),
       ),
     );
   }
@@ -1152,32 +1265,37 @@ class _AddMedicationNamePageState extends State<AddMedicationNamePage> {
                 crossAxisAlignment: CrossAxisAlignment.start,
                 mainAxisSize: MainAxisSize.min,
                 children: [
-                  Stack(
-                    alignment: Alignment.center,
+                  Row(
                     children: [
-                      // Back Button (Aligned Left)
-                      Align(
-                        alignment: Alignment.centerLeft,
-                        child: Container(
-                          padding: const EdgeInsets.all(5),
-                          decoration: BoxDecoration(
-                            color: Colors.white,
-                            borderRadius: BorderRadius.circular(15),
-                            boxShadow: [BoxShadow(color: Colors.black.withOpacity(0.1), blurRadius: 4, offset: const Offset(0, 2))],
-                          ),
-                          child: IconButton(
-                            onPressed: () => Navigator.pop(context),
-                            icon: const Icon(Icons.arrow_back_ios_new, color: Color(0xFF2E96B2), size: 28),
-                          ),
+                      // Back Button
+                      Container(
+                        padding: const EdgeInsets.all(5),
+                        decoration: BoxDecoration(
+                          color: Colors.white,
+                          borderRadius: BorderRadius.circular(15),
+                          boxShadow: [
+                            BoxShadow(
+                              color: Colors.black.withOpacity(0.1),
+                              blurRadius: 4,
+                              offset: const Offset(0, 2),
+                            )
+                          ],
+                        ),
+                        child: IconButton(
+                          onPressed: () => Navigator.pop(context),
+                          icon: const Icon(Icons.arrow_back_ios_new, color: Color(0xFF2E96B2), size: 28),
                         ),
                       ),
-                      // Title (Centered)
-                      Padding(
-                        padding: const EdgeInsets.symmetric(horizontal: 48.0), // Prevent overlap with back button
+                      const SizedBox(width: 20), // Explicit space between button and title
+                      // Title
+                      Expanded(
                         child: Text(
                           AppLocalizations.of(context)!.translate('add_medication_title'),
-                          style: const TextStyle(color: Colors.white, fontSize: 25, fontWeight: FontWeight.bold),
-                          textAlign: TextAlign.center,
+                          style: const TextStyle(
+                            color: Colors.white,
+                            fontSize: 25,
+                            fontWeight: FontWeight.bold,
+                          ),
                           overflow: TextOverflow.visible,
                         ),
                       ),

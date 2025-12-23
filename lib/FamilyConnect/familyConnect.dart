@@ -1180,6 +1180,39 @@ class _FamilyConnectScreenState extends State<FamilyConnectScreen> with SingleTi
             ),
           ),
 
+          // Settings Option - Always visible
+          Padding(
+              padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
+              child: Container(
+                decoration: BoxDecoration(
+                  color: Colors.white,
+                  borderRadius: BorderRadius.circular(8),
+                  boxShadow: [
+                    BoxShadow(
+                      color: Colors.black.withOpacity(0.05),
+                      blurRadius: 6,
+                      offset: const Offset(0, 2),
+                    ),
+                  ],
+                ),
+                child: ListTile(
+                  leading: Icon(Icons.settings, color: Color(0xFF2E96B2), size: 24 * textScale),
+                  title: Text(
+                    AppLocalizations.of(context)!.translate('settings'),
+                    style: TextStyle(fontSize: 14 * textScale, fontWeight: FontWeight.w600),
+                  ),
+                  trailing: Icon(Icons.chevron_right, color: Colors.grey, size: 24 * textScale),
+                  onTap: () {
+                    Navigator.pop(context);
+                    Navigator.push(
+                      context,
+                      MaterialPageRoute(builder: (context) => const SettingsPage()),
+                    );
+                  },
+                ),
+              ),
+          ),
+
           // Fixed height logout button
           Container(
             width: double.infinity,

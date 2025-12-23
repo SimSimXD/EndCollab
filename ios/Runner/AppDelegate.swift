@@ -4,6 +4,7 @@ import Flutter
 import UIKit
 import flutter_local_notifications
 
+@main
 @UIApplicationMain
 @objc class AppDelegate: FlutterAppDelegate {
 
@@ -15,6 +16,11 @@ import flutter_local_notifications
     _ application: UIApplication,
     didFinishLaunchingWithOptions launchOptions: [UIApplication.LaunchOptionsKey: Any]?
   ) -> Bool {
+
+    // Required for iOS 10+ foreground notifications
+    FlutterLocalNotificationsPlugin.setPluginRegistrantCallback { (registry) in
+        GeneratedPluginRegistrant.register(with: registry)
+    }
 
     // This allows notifications to show even when app is open
     if #available(iOS 10.0, *) {
