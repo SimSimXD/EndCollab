@@ -308,16 +308,19 @@ class OneSignalService {
         'contents': {'en': body},
         'data': data,
         
-        // Android-specific settings for heads-up notifications with sound/vibration
-        'android_channel_id': 'sos_alert_channel',
+        // Android-specific settings for HEADS-UP BANNER notifications
+        // These settings ensure the notification appears as a pop-up banner even when app is closed
+        // Note: android_channel_id removed - OneSignal REST API doesn't support custom channels
+        // The channel created in app code will be used when notification arrives on device
         'android_visibility': 1, // Public (1) - show on lockscreen
         'android_accent_color': 'FF0000', // Red for emergency
         'android_sound': 'default', // Use default notification sound
-        'priority': 10, // High priority (10 = immediate delivery)
+        'android_importance': 'max', // CRITICAL: Must be 'max' for heads-up banner notifications
+        'priority': 10, // High priority (10 = immediate delivery, wakes device)
         'android_group': 'sos_alerts', // Group notifications
         'android_group_message': {'en': '$senderName needs help!'}, // Group message
         
-        // iOS-specific settings
+        // iOS-specific settings for banner notifications
         'ios_sound': 'default',
         'ios_badgeType': 'Increase',
         'ios_badgeCount': 1,

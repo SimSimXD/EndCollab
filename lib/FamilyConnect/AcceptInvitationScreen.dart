@@ -610,8 +610,13 @@ class _AcceptInvitationScreenState extends State<AcceptInvitationScreen> {
 
   void _showError(String message) {
     ScaffoldMessenger.of(context).showSnackBar(
-      SnackBar(content: Text(message), backgroundColor: Colors.red),
+      SnackBar(
+        content: Text(message),
+        backgroundColor: Colors.red,
+        duration: const Duration(seconds: 3),
+      ),
     );
+    // Don't auto-pop - let user press back button manually
   }
 
   Widget _buildInvitationDetails() {
@@ -744,14 +749,26 @@ class _AcceptInvitationScreenState extends State<AcceptInvitationScreen> {
 
   @override
   Widget build(BuildContext context) {
-    return Scaffold(
-      backgroundColor: Colors.white,
-      appBar: AppBar(
-        title: Text(AppLocalizations.of(context)!.translate('accept_invitation')),
-        backgroundColor: primaryColor,
-        foregroundColor: Colors.white,
-        elevation: 0,
-      ),
+    return PopScope(
+      canPop: !_isLoading && !_isProcessing, // Allow pop if not loading/processing
+      child: Scaffold(
+        backgroundColor: Colors.white,
+        appBar: AppBar(
+          title: Text(AppLocalizations.of(context)!.translate('accept_invitation')),
+          backgroundColor: primaryColor,
+          foregroundColor: Colors.white,
+          elevation: 0,
+          leading: IconButton(
+            icon: Icon(Icons.arrow_back),
+            onPressed: _isLoading || _isProcessing
+                ? null
+                : () {
+                    if (Navigator.canPop(context)) {
+                      Navigator.pop(context, false); // Return false to indicate error/cancellation
+                    }
+                  },
+          ),
+        ),
       body: _isLoading
           ? const Center(child: CircularProgressIndicator())
           : _invitationData == null
@@ -815,7 +832,11 @@ class _AcceptInvitationScreenState extends State<AcceptInvitationScreen> {
                           SizedBox(
                             width: double.infinity,
                             child: TextButton(
-                              onPressed: _isProcessing ? null : () => Navigator.pop(context),
+                              onPressed: _isProcessing ? null : () {
+                                if (Navigator.canPop(context)) {
+                                  Navigator.pop(context, false);
+                                }
+                              },
                               child: Text(
                                 AppLocalizations.of(context)!.translate('cancel'),
                                 style: TextStyle(fontSize: 16),
@@ -829,6 +850,7 @@ class _AcceptInvitationScreenState extends State<AcceptInvitationScreen> {
                 );
               },
             ),
+      ),
     );
   }
 }
