@@ -4,7 +4,7 @@ import 'package:flutter/foundation.dart';
 
 class AiMedicationService {
   // IMPORTANT: The user should provide their own API key here
-  static const String _apiKey = 'AIzaSyD6FfDRriJ-J1G9sQ6UvGejXaENEm-fyJY';
+  static const String _apiKey = 'AIzaSyCPD6KfyTrwf6UCY8KiBxHl2lanPMhIEzk';
   
   static final _model = GenerativeModel(
     model: 'gemini-2.5-flash', // Using stable 1.5 flash for high reliability
@@ -167,5 +167,5 @@ class AiMedicationService {
   }
 
   /// Check if the AI service is ready for use (API key check)
-  static bool get isReady => _apiKey != 'AIzaSyD6FfDRriJ-J1G9sQ6UvGejXaENEm-fyJY';
+  static bool get isReady => _apiKey != 'AIzaSyCPD6KfyTrwf6UCY8KiBxHl2lanPMhIEzk';
 }

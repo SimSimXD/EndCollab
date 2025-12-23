@@ -7,6 +7,8 @@ import 'package:firebase_auth/firebase_auth.dart';
 import 'package:image_picker/image_picker.dart';
 import 'package:care_companion/services/app_localizations.dart';
 import 'medicationModel.dart';
+import 'medicationReport.dart';
+import '../ReminderModule/reminderRepository.dart';
 
 class MedicationDetailPage extends StatefulWidget {
   final Medication medication;
@@ -369,6 +371,37 @@ class _MedicationDetailPageState extends State<MedicationDetailPage> {
     }
   }
 
+  Future<void> _deleteMedication() async {
+    try {
+      final User? user = FirebaseAuth.instance.currentUser;
+      if (user == null) throw Exception("No user logged in");
+      final userId = widget.targetUserId ?? user.uid;
+
+      // 1. Delete associated reminders first
+      final reminderRepo = ReminderRepository();
+      final associatedReminders = await reminderRepo.getReminders(medicationId: _medication.id);
+      for (var reminder in associatedReminders) {
+        await reminderRepo.deleteReminder(reminder.id, confirmed: true);
+      }
+
+      // 2. Delete the medication
+      await FirebaseFirestore.instance
+          .collection('users')
+          .doc(userId)
+          .collection('medications')
+          .doc(_medication.id)
+          .delete();
+
+      if (mounted) {
+        Navigator.of(context).pop(); // Close details page
+        widget.onMedicationUpdated();
+      }
+    } catch (e) {
+      print("Error deleting medication: $e");
+      if (mounted) _showErrorSnackbar("Failed to delete medication");
+    }
+  }
+
   Future<void> _updateStock(double newStock, {String action = 'update', String? reason, bool recordHistory = true}) async {
     final double oldStock = _medication.stock;
     final double change = newStock - oldStock;
@@ -475,7 +508,7 @@ class _MedicationDetailPageState extends State<MedicationDetailPage> {
   // Helper method to format date
   String _formatDate(DateTime? date) {
     if (date == null) return "Not set";
-    return "${date.day.toString().padLeft(2, '0')}/${date.month.toString().padLeft(2, '0')}/${date.year}";
+    return "${date.year}/${date.month.toString().padLeft(2, '0')}/${date.day.toString().padLeft(2, '0')}";
   }
 
   // Localization Helpers
@@ -722,12 +755,77 @@ class _MedicationDetailPageState extends State<MedicationDetailPage> {
   }
 
   String _formatValue(double value) {
-    if (value % 1 == 0) return value.toInt().toString();
-    // Use up to 2 decimal places, removing trailing zeros
-    String formatted = value.toStringAsFixed(2);
-    if (formatted.endsWith('.00')) return value.toInt().toString();
-    if (formatted.endsWith('0')) return formatted.substring(0, formatted.length - 1);
-    return formatted;
+    return value % 1 == 0 ? value.toInt().toString() : value.toString();
+  }
+
+  String _getMonthAbbreviation(int month) {
+    return AppLocalizations.of(context)!.translate('month_$month');
+  }
+
+  String _formatCompactDate(DateTime date) {
+    return "${date.year}/${date.month.toString().padLeft(2, '0')}/${date.day.toString().padLeft(2, '0')}";
+  }
+
+  void _navigateToReport() async {
+    showDialog(
+      context: context,
+      barrierDismissible: false,
+      builder: (context) => Center(
+        child: Container(
+          padding: const EdgeInsets.all(20),
+          decoration: BoxDecoration(
+            color: Colors.white,
+            borderRadius: BorderRadius.circular(12),
+          ),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              const CircularProgressIndicator(color: Color(0xFF2E96B2)),
+              const SizedBox(height: 16),
+              Text(
+                AppLocalizations.of(context)!.translate('loading'),
+                style: const TextStyle(fontWeight: FontWeight.bold),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+
+    try {
+      final userId = widget.targetUserId ?? FirebaseAuth.instance.currentUser?.uid;
+      if (userId == null) {
+        Navigator.pop(context);
+        return;
+      }
+
+      final snapshot = await FirebaseFirestore.instance
+          .collection('users')
+          .doc(userId)
+          .collection('medications')
+          .get();
+
+      final medications = snapshot.docs
+          .map((doc) => Medication.fromMap(doc.data(), doc.id))
+          .toList();
+
+      Navigator.pop(context);
+
+      Navigator.push(
+        context,
+        MaterialPageRoute(
+          builder: (context) => MedicationReportPage(
+            medications: medications,
+            initialIndex: 1,
+          ),
+        ),
+      );
+    } catch (e) {
+      Navigator.pop(context);
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text('Error loading report: $e')),
+      );
+    }
   }
 
   bool _isValidStock(String value) {
@@ -1202,6 +1300,52 @@ class _MedicationDetailPageState extends State<MedicationDetailPage> {
     );
   }
 
+  // Helper function to create consistent cancel button
+  Widget _buildCancelButton(BuildContext context) {
+    return OutlinedButton(
+      onPressed: () => Navigator.pop(context),
+      style: OutlinedButton.styleFrom(
+        foregroundColor: Colors.grey[700],
+        side: BorderSide(color: Colors.grey[300]!),
+        shape: RoundedRectangleBorder(
+          borderRadius: BorderRadius.circular(12),
+        ),
+        padding: const EdgeInsets.symmetric(horizontal: 24, vertical: 12),
+      ),
+      child: Text(
+        AppLocalizations.of(context)!.translate('cancel'),
+        style: const TextStyle(fontSize: 15, fontWeight: FontWeight.w600),
+      ),
+    );
+  }
+
+  // Helper function to create consistent confirm button
+  Widget _buildConfirmButton(BuildContext context, {
+    required String label,
+    required VoidCallback? onPressed,  // Made nullable to support disabled state
+    bool isDestructive = false,
+  }) {
+    return ElevatedButton(
+      onPressed: onPressed,
+      style: ElevatedButton.styleFrom(
+        backgroundColor: isDestructive ? Colors.red : const Color(0xFF2E96B2),
+        foregroundColor: Colors.white,
+        shape: RoundedRectangleBorder(
+          borderRadius: BorderRadius.circular(12),
+        ),
+        padding: const EdgeInsets.symmetric(horizontal: 24, vertical: 12),
+        elevation: 0,
+        disabledBackgroundColor: Colors.grey[300],
+        disabledForegroundColor: Colors.grey[600],
+      ),
+      child: Text(
+        label,
+        style: const TextStyle(fontSize: 15, fontWeight: FontWeight.w600),
+      ),
+    );
+  }
+
+
   @override
   Widget build(BuildContext context) {
     final bool isSuspended = _medication.suspended;
@@ -1317,36 +1461,36 @@ class _MedicationDetailPageState extends State<MedicationDetailPage> {
                                   ? Colors.grey[600]
                                   : const Color(0xFF1A1A1A),
                             ),
-                            textAlign: TextAlign.center,
-                          ),
-                          if (isSuspended)
-                            Container(
-                              margin: const EdgeInsets.only(top: 8),
-                              padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
-                              decoration: BoxDecoration(
-                                color: Colors.orange.withOpacity(0.1),
-                                borderRadius: BorderRadius.circular(20),
-                                border: Border.all(color: Colors.orange.withOpacity(0.3)),
-                              ),
-                              child: Row(
-                                mainAxisSize: MainAxisSize.min,
-                                children: [
-                                  Icon(Icons.pause_circle_filled,
-                                      size: 14,
-                                      color: Colors.orange[700]),
-                                  const SizedBox(width: 6),
-                                  Text(
-                                    AppLocalizations.of(context)!.translate('suspended_caps'),
-                                    style: TextStyle(
-                                      color: Colors.orange[700],
-                                      fontSize: 12,
-                                      fontWeight: FontWeight.w700,
-                                      letterSpacing: 0.5,
-                                    ),
-                                  ),
-                                ],
-                              ),
-                            ),
+                             textAlign: TextAlign.center,
+                           ),
+                           if (isSuspended)
+                             Container(
+                               margin: const EdgeInsets.only(top: 8),
+                               padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
+                               decoration: BoxDecoration(
+                                 color: Colors.orange.withOpacity(0.1),
+                                 borderRadius: BorderRadius.circular(20),
+                                 border: Border.all(color: Colors.orange.withOpacity(0.3)),
+                               ),
+                               child: Row(
+                                 mainAxisSize: MainAxisSize.min,
+                                 children: [
+                                   Icon(Icons.pause_circle_filled,
+                                       size: 14,
+                                       color: Colors.orange[700]),
+                                   const SizedBox(width: 6),
+                                   Text(
+                                     AppLocalizations.of(context)!.translate('suspended_caps'),
+                                     style: TextStyle(
+                                       color: Colors.orange[700],
+                                       fontSize: 12,
+                                       fontWeight: FontWeight.w700,
+                                       letterSpacing: 0.5,
+                                     ),
+                                   ),
+                                 ],
+                               ),
+                             ),
                         ],
                       ),
                       SizedBox(height: isSuspended ? 20 : 10),
@@ -1629,48 +1773,89 @@ class _MedicationDetailPageState extends State<MedicationDetailPage> {
                               )
                             : Builder(
                             builder: (context) {
-                              final history = _medication.suspensionHistory;
-                              final displayCount = _showAllHistory ? history.length : 3;
-                              final displayHistory = history.take(displayCount).toList();
+                              final displayHistory = _medication.suspensionHistory.take(2).toList();
                               
+                              Map<String, List<Map<String, dynamic>>> displayGrouped = {};
+                              for (var item in displayHistory) {
+                                final date = item['date'] as DateTime;
+                                final dateKey = "${date.year}/${date.month.toString().padLeft(2, '0')}/${date.day.toString().padLeft(2, '0')}";
+                                if (!displayGrouped.containsKey(dateKey)) {
+                                  displayGrouped[dateKey] = [];
+                                }
+                                displayGrouped[dateKey]!.add(item);
+                              }
+
                               return Column(
                                 children: [
-                                  Column(
-                                    children: displayHistory
-                                        .asMap()
-                                        .entries
-                                        .map(
-                                          (entry) => _buildSuspensionTimelineItem(
-                                        entry.value,
-                                        entry.key == displayHistory.length - 1 && !_showAllHistory && history.length > 3,
-                                        isSuspended,
-                                      ),
-                                    )
-                                        .toList(),
-                                  ),
-                                  if (history.length > 3)
+                                  ...displayGrouped.entries.map((entry) {
+                                    final dateKey = entry.key;
+                                    final items = entry.value;
+                                    
+                                    final dateParts = dateKey.split('/');
+                                    final dateObj = DateTime(int.parse(dateParts[0]), int.parse(dateParts[1]), int.parse(dateParts[2]));
+
+                                    return Column(
+                                      crossAxisAlignment: CrossAxisAlignment.start,
+                                      children: [
+                                          // Date Header
+                                          Padding(
+                                            padding: const EdgeInsets.only(bottom: 12, top: 8),
+                                            child: Row(
+                                              children: [
+                                                  Container(
+                                                    padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 8),
+                                                    decoration: BoxDecoration(
+                                                      color: const Color(0xFFF2FDFF), // Very light blue
+                                                      borderRadius: BorderRadius.circular(20),
+                                                      border: Border.all(color: const Color(0xFFB2EBF2)),
+                                                    ),
+                                                    child: Row(
+                                                      mainAxisSize: MainAxisSize.min,
+                                                      children: [
+                                                        Icon(Icons.calendar_today_rounded, size: 14, color: Colors.black87),
+                                                        const SizedBox(width: 8),
+                                                        Text(
+                                                          _formatCompactDate(dateObj),
+                                                          style: const TextStyle(
+                                                            color: Colors.black87,
+                                                            fontWeight: FontWeight.w700,
+                                                            fontSize: 14,
+                                                          ),
+                                                        ),
+                                                      ],
+                                                    ),
+                                                  ),
+                                                ],
+                                              ),
+                                            ),
+                                            ...items.map((item) => _buildSuspensionTimelineItem(
+                                              item,
+                                              displayHistory.last == item,
+                                              isSuspended
+                                            )).toList()
+                                        ],
+                                      );
+                                    }).toList(),
+                                  if (_medication.suspensionHistory.length > 2)
                                     Padding(
-                                      padding: const EdgeInsets.only(top: 8.0),
-                                      child: TextButton.icon(
-                                        onPressed: () {
-                                          setState(() {
-                                            _showAllHistory = !_showAllHistory;
-                                          });
-                                        },
-                                        icon: Icon(
-                                          _showAllHistory ? Icons.keyboard_arrow_up : Icons.keyboard_arrow_down,
-                                          size: 20,
-                                          color: const Color(0xFF2E96B2),
-                                        ),
-                                        label: Text(
-                                          _showAllHistory 
-                                              ? AppLocalizations.of(context)!.translate('show_less')
-                                              : "${AppLocalizations.of(context)!.translate('view_all_updates')} (${history.length})",
-                                          style: const TextStyle(
-                                            color: Color(0xFF2E96B2),
-                                            fontWeight: FontWeight.w600,
+                                      padding: const EdgeInsets.only(top: 16.0, bottom: 8.0),
+                                      child: Row(
+                                        mainAxisAlignment: MainAxisAlignment.center,
+                                        children: [
+                                          Icon(Icons.info_outline_rounded, size: 16, color: Colors.grey[500]),
+                                          const SizedBox(width: 8),
+                                          Flexible(
+                                            child: Text(
+                                              AppLocalizations.of(context)!.translate('click_report_to_view_details'),
+                                              textAlign: TextAlign.center,
+                                              style: TextStyle(
+                                                color: Colors.grey[500],
+                                                fontSize: 12,
+                                                fontStyle: FontStyle.italic,
+                                              ),
+                                            ),
                                           ),
-                                        ),
+                                        ],
                                       ),
                                     ),
                                 ],
@@ -1727,49 +1912,92 @@ class _MedicationDetailPageState extends State<MedicationDetailPage> {
                               )
                             : Builder(
                             builder: (context) {
-                              final history = _medication.inventoryHistory;
-                              final displayCount = _showAllInventoryHistory ? history.length : 3;
-                              final displayHistory = history.take(displayCount).toList();
+                              final displayHistory = _medication.inventoryHistory.take(2).toList();
                               
+                              Map<String, List<Map<String, dynamic>>> displayGrouped = {};
+                              for (var item in displayHistory) {
+                                final date = item['date'] as DateTime;
+                                final dateKey = "${date.year}/${date.month.toString().padLeft(2, '0')}/${date.day.toString().padLeft(2, '0')}";
+                                if (!displayGrouped.containsKey(dateKey)) {
+                                  displayGrouped[dateKey] = [];
+                                }
+                                displayGrouped[dateKey]!.add(item);
+                              }
+
                               return Column(
                                 children: [
-                                  Column(
-                                    children: displayHistory
-                                        .asMap()
-                                        .entries
-                                        .map(
-                                          (entry) => _buildInventoryTimelineItem(
-                                        entry.value,
-                                        entry.key,
-                                        entry.key == displayHistory.length - 1 && !_showAllInventoryHistory && history.length > 3,
-                                        isSuspended,
-                                      ),
-                                    )
-                                        .toList(),
-                                  ),
-                                  if (history.length > 3)
+                                  ...displayGrouped.entries.map((entry) {
+                                    final dateKey = entry.key;
+                                    final items = entry.value;
+                                      
+                                      final dateParts = dateKey.split('/');
+                                      final dateObj = DateTime(int.parse(dateParts[0]), int.parse(dateParts[1]), int.parse(dateParts[2]));
+
+                                      return Column(
+                                        crossAxisAlignment: CrossAxisAlignment.start,
+                                        children: [
+                                            Padding(
+                                              padding: const EdgeInsets.only(bottom: 12, top: 8),
+                                              child: Row(
+                                                children: [
+                                                  Container(
+                                                    padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 8),
+                                                    decoration: BoxDecoration(
+                                                      color: const Color(0xFFF2FDFF), // Very light blue
+                                                      borderRadius: BorderRadius.circular(20),
+                                                      border: Border.all(color: const Color(0xFFB2EBF2)),
+                                                    ),
+                                                    child: Row(
+                                                      mainAxisSize: MainAxisSize.min,
+                                                      children: [
+                                                        Icon(Icons.calendar_today_rounded, size: 14, color: Colors.black87),
+                                                        const SizedBox(width: 8),
+                                                        Text(
+                                                          _formatCompactDate(dateObj),
+                                                          style: const TextStyle(
+                                                            color: Colors.black87,
+                                                            fontWeight: FontWeight.w700,
+                                                            fontSize: 14,
+                                                          ),
+                                                        ),
+                                                      ],
+                                                    ),
+                                                  ),
+                                                ],
+                                              ),
+                                            ),
+                                            ...items.asMap().entries.map((e) {
+                                               int overallIndex = displayHistory.indexOf(e.value);
+                                               return _buildInventoryTimelineItem(
+                                                e.value,
+                                                overallIndex,
+                                                overallIndex == displayHistory.length - 1,
+                                                isSuspended,
+                                              );
+                                            }).toList()
+                                        ],
+                                      );
+                                    }).toList(),
+                                  if (_medication.inventoryHistory.length > 2)
                                     Padding(
-                                      padding: const EdgeInsets.only(top: 8.0),
-                                      child: TextButton.icon(
-                                        onPressed: () {
-                                          setState(() {
-                                            _showAllInventoryHistory = !_showAllInventoryHistory;
-                                          });
-                                        },
-                                        icon: Icon(
-                                          _showAllInventoryHistory ? Icons.keyboard_arrow_up : Icons.keyboard_arrow_down,
-                                          size: 20,
-                                          color: const Color(0xFF2E96B2),
-                                        ),
-                                        label: Text(
-                                          _showAllInventoryHistory 
-                                              ? AppLocalizations.of(context)!.translate('show_less')
-                                              : "${AppLocalizations.of(context)!.translate('view_all_updates')} (${history.length})",
-                                          style: const TextStyle(
-                                            color: Color(0xFF2E96B2),
-                                            fontWeight: FontWeight.w600,
+                                      padding: const EdgeInsets.only(top: 16.0, bottom: 8.0),
+                                      child: Row(
+                                        mainAxisAlignment: MainAxisAlignment.center,
+                                        children: [
+                                          Icon(Icons.info_outline_rounded, size: 16, color: Colors.grey[500]),
+                                          const SizedBox(width: 8),
+                                          Flexible(
+                                            child: Text(
+                                              AppLocalizations.of(context)!.translate('click_report_to_view_details'),
+                                              textAlign: TextAlign.center,
+                                              style: TextStyle(
+                                                color: Colors.grey[500],
+                                                fontSize: 12,
+                                                fontStyle: FontStyle.italic,
+                                              ),
+                                            ),
                                           ),
-                                        ),
+                                        ],
                                       ),
                                     ),
                                 ],
@@ -1821,7 +2049,7 @@ class _MedicationDetailPageState extends State<MedicationDetailPage> {
                   right: 0,
                   child: Center(
                     child: GestureDetector(
-                      onTap: !isSuspended && widget.accessLevel == 'manage'
+                      onTap: _isEditing && !isSuspended && widget.accessLevel == 'manage'
                           ? () => _showImageIconEditDialog(context)
                           : null,
                       child: Stack(
@@ -1982,11 +2210,10 @@ class _MedicationDetailPageState extends State<MedicationDetailPage> {
                ),
             ),
             actions: [
-              TextButton(
-                onPressed: () => Navigator.pop(context),
-                child: Text(AppLocalizations.of(context)!.translate('cancel'), style: const TextStyle(color: Colors.grey)),
-              ),
-              ElevatedButton(
+              _buildCancelButton(context),
+              _buildConfirmButton(
+                context,
+                label: AppLocalizations.of(context)!.translate('save'),
                 onPressed: () async {
                   onChanged(selectedCategories); 
                     try {
@@ -2000,11 +2227,6 @@ class _MedicationDetailPageState extends State<MedicationDetailPage> {
                       _showErrorSnackbar("Error updating categories: $e");
                     }
                   },
-                style: ElevatedButton.styleFrom(
-                  backgroundColor: const Color(0xFF2E96B2),
-                  foregroundColor: Colors.white,
-                ),
-                child: Text(AppLocalizations.of(context)!.translate('save')),
               ),
             ],
           );
@@ -2038,11 +2260,10 @@ class _MedicationDetailPageState extends State<MedicationDetailPage> {
           style: const TextStyle(fontSize: 16),
         ),
         actions: [
-          TextButton(
-            onPressed: () => Navigator.pop(context),
-            child: Text(AppLocalizations.of(context)!.translate('cancel'), style: const TextStyle(color: Colors.grey)),
-          ),
-          ElevatedButton(
+          _buildCancelButton(context),
+          _buildConfirmButton(
+            context,
+            label: AppLocalizations.of(context)!.translate('save'),
             onPressed: () async {
               if (nameController.text.trim().isNotEmpty) {
                 setState(() {
@@ -2060,14 +2281,6 @@ class _MedicationDetailPageState extends State<MedicationDetailPage> {
                 }
               }
             },
-            style: ElevatedButton.styleFrom(
-              backgroundColor: const Color(0xFF2E96B2),
-              foregroundColor: Colors.white,
-              shape: RoundedRectangleBorder(
-                borderRadius: BorderRadius.circular(12),
-              ),
-            ),
-            child: Text(AppLocalizations.of(context)!.translate('save')),
           ),
         ],
       ),
@@ -2179,9 +2392,10 @@ class _MedicationDetailPageState extends State<MedicationDetailPage> {
                   decoration: InputDecoration(
                     labelText: "${AppLocalizations.of(context)!.translate('dosage_quantity')} *",
                     errorText: dosageQuantityError,
+                    errorMaxLines: 3,
                     helperText: ' ',
-                    helperStyle: const TextStyle(fontSize: 12),
-                    errorStyle: const TextStyle(fontSize: 12),
+                    helperStyle: const TextStyle(fontSize: 11),
+                    errorStyle: const TextStyle(fontSize: 11, height: 1.2),
                     hintText: currentUnit.toLowerCase().contains('tablet') ||
                         currentUnit.toLowerCase().contains('capsule') ||
                         currentUnit.toLowerCase().contains('pill')
@@ -2250,14 +2464,13 @@ class _MedicationDetailPageState extends State<MedicationDetailPage> {
               ],
             ),
             actions: [
-              TextButton(
-                onPressed: () => Navigator.pop(context),
-                child: Text(AppLocalizations.of(context)!.translate('cancel')),
-              ),
-              ElevatedButton(
+              _buildCancelButton(context),
+              _buildConfirmButton(
+                context,
+                label: AppLocalizations.of(context)!.translate('save'),
                 onPressed: dosageQuantityError == null &&
                     dosageQuantityController.text.isNotEmpty
-                    ? () async {
+                    ? () {
                   // Parse based on unit type
                   final unitLower = currentUnit.toLowerCase();
                   final isCountable = unitLower.contains('tablet') ||
@@ -2276,26 +2489,23 @@ class _MedicationDetailPageState extends State<MedicationDetailPage> {
                     _medication.dosageUnit = currentUnit;
                   });
 
-                  try {
-                    if (!_isEditing) {
-                      await _updateMedicationInFirebase();
+                  // Handle async update
+                  (() async {
+                    try {
+                      if (!_isEditing) {
+                        await _updateMedicationInFirebase();
+                      }
+                      final successMsg = AppLocalizations.of(context)!.translate('dosage_updated_msg')
+                          .replaceAll('{dosage}', dosageQuantityController.text)
+                          .replaceAll('{unit}', _getLocalizedUnit(currentUnit));
+                      Navigator.pop(context);
+                      _showSuccessSnackbar(successMsg);
+                    } catch (e) {
+                      _showErrorSnackbar("Error updating dosage: $e");
                     }
-                    final successMsg = AppLocalizations.of(context)!.translate('dosage_updated_msg')
-                        .replaceAll('{dosage}', dosageQuantityController.text)
-                        .replaceAll('{unit}', _getLocalizedUnit(currentUnit));
-                    Navigator.pop(context);
-                    _showSuccessSnackbar(successMsg);
-                  } catch (e) {
-                    _showErrorSnackbar("Error updating dosage: $e");
-                  }
+                  })();
                 }
                     : null,
-                style: ElevatedButton.styleFrom(
-                  backgroundColor: const Color(0xFF2E96B2),
-                  foregroundColor: Colors.white,
-                  disabledBackgroundColor: Colors.grey[300],
-                ),
-                child: Text(AppLocalizations.of(context)!.translate('save')),
               ),
             ],
           );
@@ -2360,11 +2570,10 @@ class _MedicationDetailPageState extends State<MedicationDetailPage> {
               ),
             ),
             actions: [
-              TextButton(
-                onPressed: () => Navigator.pop(context),
-                child: Text(AppLocalizations.of(context)!.translate('cancel')),
-              ),
-              ElevatedButton(
+              _buildCancelButton(context),
+              _buildConfirmButton(
+                context,
+                label: AppLocalizations.of(context)!.translate('save'),
                 onPressed: () async {
                   setState(() {
                     _medication.frequency = currentFrequency;
@@ -2381,11 +2590,6 @@ class _MedicationDetailPageState extends State<MedicationDetailPage> {
                     _showErrorSnackbar("Error updating frequency: $e");
                   }
                 },
-                style: ElevatedButton.styleFrom(
-                  backgroundColor: const Color(0xFF2E96B2),
-                  foregroundColor: Colors.white,
-                ),
-                child: const Text("Save"),
               ),
             ],
           );
@@ -2453,11 +2657,10 @@ class _MedicationDetailPageState extends State<MedicationDetailPage> {
               ),
             ),
             actions: [
-              TextButton(
-                onPressed: () => Navigator.pop(context),
-                child: Text(AppLocalizations.of(context)!.translate('cancel')),
-              ),
-              ElevatedButton(
+              _buildCancelButton(context),
+              _buildConfirmButton(
+                context,
+                label: AppLocalizations.of(context)!.translate('save'),
                 onPressed: () async {
                   setState(() {
                     _medication.mealTiming = currentMealTiming;
@@ -2474,11 +2677,6 @@ class _MedicationDetailPageState extends State<MedicationDetailPage> {
                     _showErrorSnackbar("Error updating meal timing: $e");
                   }
                 },
-                style: ElevatedButton.styleFrom(
-                  backgroundColor: const Color(0xFF2E96B2),
-                  foregroundColor: Colors.white,
-                ),
-                child: const Text("Save"),
               ),
             ],
           );
@@ -2777,6 +2975,261 @@ class _MedicationDetailPageState extends State<MedicationDetailPage> {
   }
 
   void _showDurationEditDialog(BuildContext context) {
+    // Map existing duration
+    final Map<String, dynamic> existingDuration = _medication.duration;
+    final String type = existingDuration['type']?.toString() ?? 'ongoing';
+    final dynamic value = existingDuration['value'];
+    
+    DateTime? startDate = _parseDateFromFirestore(existingDuration['startDate']);
+    DateTime? endDate = _parseDateFromFirestore(existingDuration['endDate']);
+
+    // Default start date to now if not set
+    startDate ??= DateTime.now();
+    
+    // Construct initial selection
+    String selectedDurationOption;
+    if (type == 'ongoing') {
+      selectedDurationOption = 'Ongoing';
+    } else if (type == 'as prescribed') {
+      selectedDurationOption = 'As prescribed';
+    } else if (type == 'custom') {
+       selectedDurationOption = 'Custom dates';
+    } else {
+       if (type == 'weeks' && value != null) selectedDurationOption = "$value weeks";
+       else if (type == 'days' && value != null) selectedDurationOption = "$value days";
+       else if (type == 'months' && value != null) selectedDurationOption = "$value months";
+       else selectedDurationOption = 'Ongoing';
+    }
+
+    final List<String> durationOptions = [
+      '3 days', '5 days', '1 week', '2 weeks', '3 weeks', 
+      '4 weeks (1 month)', '2 months', '3 months', '6 months',
+      'Ongoing', 'As prescribed', 'Custom dates'
+    ];
+    
+    String currentSelection = durationOptions.contains(selectedDurationOption) 
+        ? selectedDurationOption 
+        : (type == 'custom' ? 'Custom dates' : 'Ongoing');
+
+    showDialog(
+      context: context,
+      builder: (context) => StatefulBuilder(
+        builder: (context, setDialogState) => AlertDialog(
+          shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(20)),
+          title: Row(
+            children: [
+              Icon(Icons.calendar_today_rounded, color: const Color(0xFF2E96B2)),
+              const SizedBox(width: 12),
+              Text(
+                AppLocalizations.of(context)!.translate('edit_duration'),
+                style: const TextStyle(fontWeight: FontWeight.bold),
+              ),
+            ],
+          ),
+          content: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              DropdownButtonFormField<String>(
+                value: currentSelection,
+                decoration: InputDecoration(
+                  labelText: AppLocalizations.of(context)!.translate('duration_label'),
+                  border: const OutlineInputBorder(),
+                  contentPadding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+                ),
+                items: durationOptions.map((opt) {
+                  String localizedOpt = opt;
+                  // Localize all options
+                  if (opt == '3 days') localizedOpt = AppLocalizations.of(context)!.translate('dur_3_days');
+                  else if (opt == '5 days') localizedOpt = AppLocalizations.of(context)!.translate('dur_5_days');
+                  else if (opt == '1 week') localizedOpt = AppLocalizations.of(context)!.translate('dur_1_week');
+                  else if (opt == '2 weeks') localizedOpt = AppLocalizations.of(context)!.translate('dur_2_weeks');
+                  else if (opt == '3 weeks') localizedOpt = AppLocalizations.of(context)!.translate('dur_3_weeks');
+                  else if (opt == '4 weeks (1 month)') localizedOpt = AppLocalizations.of(context)!.translate('dur_4_weeks');
+                  else if (opt == '2 months') localizedOpt = AppLocalizations.of(context)!.translate('dur_2_months');
+                  else if (opt == '3 months') localizedOpt = AppLocalizations.of(context)!.translate('dur_3_months');
+                  else if (opt == '6 months') localizedOpt = AppLocalizations.of(context)!.translate('dur_6_months');
+                  else if (opt == 'Ongoing') localizedOpt = AppLocalizations.of(context)!.translate('dur_ongoing');
+                  else if (opt == 'As prescribed') localizedOpt = AppLocalizations.of(context)!.translate('dur_as_prescribed');
+                  else if (opt == 'Custom dates') localizedOpt = AppLocalizations.of(context)!.translate('custom_dates');
+                  
+                  return DropdownMenuItem(value: opt, child: Text(localizedOpt));
+                }).toList(),
+                onChanged: (val) {
+                   if (val != null) {
+                     setDialogState(() {
+                       currentSelection = val;
+                       if (val != 'Custom dates') {
+                         endDate = null;
+                       }
+                     });
+                   }
+                },
+              ),
+              const SizedBox(height: 16),
+              _buildDatePickerField(
+                context: context,
+                label: AppLocalizations.of(context)!.translate('start_date'),
+                date: startDate,
+                onTap: () async {
+                  final picked = await showDatePicker(
+                    context: context,
+                    initialDate: startDate ?? DateTime.now(),
+                    firstDate: DateTime(2000),
+                    lastDate: DateTime(2100),
+                  );
+                  if (picked != null) {
+                    setDialogState(() => startDate = picked);
+                  }
+                }
+              ),
+              if (currentSelection == 'Custom dates') ...[
+                const SizedBox(height: 12),
+                _buildDatePickerField(
+                  context: context,
+                  label: AppLocalizations.of(context)!.translate('end_date'),
+                  date: endDate,
+                  onTap: () async {
+                    final picked = await showDatePicker(
+                      context: context,
+                      initialDate: endDate ?? (startDate ?? DateTime.now()),
+                      firstDate: startDate ?? DateTime(2000),
+                      lastDate: DateTime(2100),
+                    );
+                    if (picked != null) {
+                      setDialogState(() => endDate = picked);
+                    }
+                  }
+                ),
+              ],
+            ],
+          ),
+          actions: [
+            _buildCancelButton(context),
+            _buildConfirmButton(
+              context,
+              label: AppLocalizations.of(context)!.translate('save'),
+              onPressed: () {
+                // Validation
+                if (currentSelection == 'Custom dates' && endDate == null) {
+                  ScaffoldMessenger.of(context).showSnackBar(
+                    SnackBar(
+                      content: Text(AppLocalizations.of(context)!.translate('end_date_required')),
+                      backgroundColor: Colors.red,
+                    ),
+                  );
+                  return;
+                }
+
+                if (currentSelection == 'Custom dates' && endDate != null && endDate!.isBefore(startDate!)) {
+                  ScaffoldMessenger.of(context).showSnackBar(
+                    SnackBar(
+                      content: Text(AppLocalizations.of(context)!.translate('end_date_before_start')),
+                      backgroundColor: Colors.red,
+                    ),
+                  );
+                  return;
+                }
+
+                Map<String, dynamic> newDuration = {};
+                
+                // Ensure startDate is set
+                final DateTime s = startDate ?? DateTime.now();
+
+                if (currentSelection == 'Custom dates') {
+                  newDuration = {
+                    'type': 'custom',
+                    'startDate': s,
+                    'endDate': endDate,
+                    'value': null
+                  };
+                } else if (currentSelection == 'Ongoing') {
+                  newDuration = {'type': 'ongoing', 'startDate': s, 'endDate': null, 'value': null};
+                } else if (currentSelection == 'As prescribed') {
+                   newDuration = {'type': 'as prescribed', 'startDate': s, 'endDate': null, 'value': null};
+                } else {
+                   // Calculate end date based on duration
+                   final parts = currentSelection.split(' ');
+                   int val = 1;
+                   String unit = 'days';
+                   if (parts.length >= 2) {
+                     val = int.tryParse(parts[0]) ?? 1;
+                     // Normalize
+                     if (currentSelection.contains('month')) unit = 'months';
+                     else if (currentSelection.contains('week')) unit = 'weeks';
+                     else if (currentSelection.contains('day')) unit = 'days';
+                   }
+                   
+                   DateTime? e;
+                   if (unit == 'days') e = s.add(Duration(days: val));
+                   else if (unit == 'weeks') e = s.add(Duration(days: val * 7));
+                   else if (unit == 'months') e = DateTime(s.year, s.month + val, s.day);
+
+                   newDuration = {
+                     'type': unit, 
+                     'value': val,
+                     'startDate': s,
+                     'endDate': e
+                   };
+                }
+
+                setState(() {
+                  _medication.duration = newDuration;
+                });
+
+                // Save if not in edit mode
+                (() async {
+                  try {
+                    if (!_isEditing) {
+                      await _updateMedicationInFirebase();
+                    }
+                    Navigator.pop(context);
+                    _showSuccessSnackbar(AppLocalizations.of(context)!.translate('duration_updated_success'));
+                  } catch (e) {
+                    _showErrorSnackbar("Error updating duration: $e");
+                  }
+                })();
+              },
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+
+  Widget _buildDatePickerField({
+    required BuildContext context,
+    required String label,
+    required DateTime? date,
+    required VoidCallback onTap,
+  }) {
+    return InkWell(
+      onTap: onTap,
+      child: Container(
+        height: 50,
+        padding: const EdgeInsets.symmetric(horizontal: 12),
+        decoration: BoxDecoration(
+          color: Colors.grey.shade100,
+          borderRadius: BorderRadius.circular(8),
+          border: Border.all(color: Colors.grey.shade300),
+        ),
+        child: Row(
+          children: [
+            Icon(Icons.calendar_today, color: const Color(0xFF2E96B2), size: 20),
+            const SizedBox(width: 12),
+            Text(
+              date != null ? _formatDate(date) : label,
+              style: TextStyle(
+                fontSize: 16,
+                color: date != null ? Colors.black87 : Colors.grey.shade600,
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+
+  void _showDurationEditDialog_OLD(BuildContext context) {
     // Get current duration data
     final Map<String, dynamic> currentDuration = _medication.duration ?? {};
     final String currentType = currentDuration['type'] ?? 'weeks';
@@ -2984,11 +3437,10 @@ class _MedicationDetailPageState extends State<MedicationDetailPage> {
               ),
             ),
             actions: [
-              TextButton(
-                onPressed: () => Navigator.pop(context),
-                child: Text(AppLocalizations.of(context)!.translate('cancel')),
-              ),
-              ElevatedButton(
+              _buildCancelButton(context),
+              _buildConfirmButton(
+                context,
+                label: AppLocalizations.of(context)!.translate('save'),
                 onPressed: () async {
                   if (selectedStartDate == null) {
                     ScaffoldMessenger.of(context).showSnackBar(
@@ -3056,11 +3508,6 @@ class _MedicationDetailPageState extends State<MedicationDetailPage> {
                     );
                   }
                 },
-                style: ElevatedButton.styleFrom(
-                  backgroundColor: const Color(0xFF2E96B2),
-                  foregroundColor: Colors.white,
-                ),
-                child: Text(AppLocalizations.of(context)!.translate('save')),
               ),
             ],
           );
@@ -3165,11 +3612,10 @@ class _MedicationDetailPageState extends State<MedicationDetailPage> {
           decoration: InputDecoration(labelText: AppLocalizations.of(context)!.translate('description_section')),
         ),
         actions: [
-          TextButton(
-            onPressed: () => Navigator.pop(context),
-            child: Text(AppLocalizations.of(context)!.translate('cancel')),
-          ),
-          ElevatedButton(
+          _buildCancelButton(context),
+          _buildConfirmButton(
+            context,
+            label: AppLocalizations.of(context)!.translate('save'),
             onPressed: () async {
               setState(() {
                 _medication.description = descriptionController.text.isEmpty
@@ -3187,11 +3633,6 @@ class _MedicationDetailPageState extends State<MedicationDetailPage> {
                 _showErrorSnackbar("Error updating description: $e");
               }
             },
-            style: ElevatedButton.styleFrom(
-              backgroundColor: const Color(0xFF2E96B2),
-              foregroundColor: Colors.white,
-            ),
-            child: Text(AppLocalizations.of(context)!.translate('save')),
           ),
         ],
       ),
@@ -3505,9 +3946,18 @@ class _MedicationDetailPageState extends State<MedicationDetailPage> {
             
             if (stockUpdateMode == 0) {
               previewStock = _medication.stock + inputVal;
+              if (stockError == AppLocalizations.of(context)!.translate('error_reduction_exceeds_stock')) {
+                  stockError = null;
+              }
             } else {
               previewStock = _medication.stock - inputVal;
               if (previewStock < 0) previewStock = 0.0;
+              
+              if (inputVal > _medication.stock) {
+                 stockError = AppLocalizations.of(context)!.translate('error_reduction_exceeds_stock');
+              } else if (stockError == AppLocalizations.of(context)!.translate('error_reduction_exceeds_stock')) {
+                 stockError = null;
+              }
             }
           }
 
@@ -3681,6 +4131,8 @@ class _MedicationDetailPageState extends State<MedicationDetailPage> {
                           final val = double.tryParse(value);
                           if (val == null && value.isNotEmpty) {
                             stockError = AppLocalizations.of(context)!.translate('enter_valid_number');
+                          } else if (val != null && val <= 0) {
+                            stockError = AppLocalizations.of(context)!.translate('must_be_positive');
                           } else if (_isIntegerUnit() && value.contains('.')) {
                             stockError = AppLocalizations.of(context)!.translate('whole_numbers_only');
                           } else {
@@ -3752,6 +4204,7 @@ class _MedicationDetailPageState extends State<MedicationDetailPage> {
                                     setDialogState(() {
                                       if (val.isEmpty) qtyError = AppLocalizations.of(context)!.translate('field_required');
                                       else if (int.tryParse(val) == null) qtyError = AppLocalizations.of(context)!.translate('whole_numbers_only');
+                                      else if (int.parse(val) <= 0) qtyError = AppLocalizations.of(context)!.translate('must_be_positive');
                                       else qtyError = null;
                                       if (qtyError == null) updateFromCalculator();
                                     });
@@ -3827,7 +4280,7 @@ class _MedicationDetailPageState extends State<MedicationDetailPage> {
                                   ),
                                   if (effectivePackageSize > 0)
                                     Text(
-                                      "≈ ${_formatValue(_medication.stock / effectivePackageSize)} ${AppLocalizations.of(context)!.translate('bottle')}${AppLocalizations.of(context)!.locale.languageCode == 'zh' ? '' : '(s)'}",
+                                      "≈ ${(_medication.stock / effectivePackageSize).toStringAsFixed(2).replaceAll(RegExp(r'([.]*0)(?!.*\d)'), '')} ${AppLocalizations.of(context)!.translate('bottle')}${AppLocalizations.of(context)!.locale.languageCode == 'zh' ? '' : '(s)'}",
                                       style: TextStyle(color: Colors.grey[600], fontSize: 13),
                                     ),
                                 ],
@@ -3846,13 +4299,13 @@ class _MedicationDetailPageState extends State<MedicationDetailPage> {
                                     style: TextStyle(color: accentColor.withOpacity(0.8), fontSize: 14, fontWeight: FontWeight.bold),
                                   ),
                                   const SizedBox(height: 4),
-                                  Text(
+                                    Text(
                                     "${_formatValue(previewStock)} ${_getLocalizedUnit(_medication.dosageUnit)}",
-                                    style: TextStyle(fontWeight: FontWeight.w900, fontSize: 22, color: accentColor),
+                                    style: TextStyle(fontWeight: FontWeight.w900, fontSize: 19, color: accentColor),
                                   ),
                                   if (effectivePackageSize > 0)
                                     Text(
-                                      "≈ ${_formatValue(previewStock / effectivePackageSize)} ${AppLocalizations.of(context)!.translate('bottle')}${AppLocalizations.of(context)!.locale.languageCode == 'zh' ? '' : '(s)'}",
+                                      "≈ ${(previewStock / effectivePackageSize).toStringAsFixed(2).replaceAll(RegExp(r'([.]*0)(?!.*\d)'), '')} ${AppLocalizations.of(context)!.translate('bottle')}${AppLocalizations.of(context)!.locale.languageCode == 'zh' ? '' : '(s)'}",
                                       style: TextStyle(color: accentColor.withOpacity(0.7), fontSize: 13),
                                     ),
                                 ],
@@ -3931,7 +4384,7 @@ class _MedicationDetailPageState extends State<MedicationDetailPage> {
                     ? () async {
                         setState(() {
                            if (showCalculator && containerSizeCtrl.text.isNotEmpty) {
-                              _medication.packageSize = double.tryParse(containerSizeCtrl.text);
+                               _medication.packageSize = double.tryParse(containerSizeCtrl.text);
                            }
                         });
                         final successMsg = AppLocalizations.of(context)!.translate('stock_updated_msg')
@@ -4779,7 +5232,7 @@ class _MedicationDetailPageState extends State<MedicationDetailPage> {
                       crossAxisAlignment: CrossAxisAlignment.start,
                       children: [
                         Text(
-                          "${t.day}/${t.month}/${t.year}",
+                          "${t.year}/${t.month.toString().padLeft(2, '0')}/${t.day.toString().padLeft(2, '0')}",
                           style: TextStyle(
                             fontSize: 15,
                             fontWeight: FontWeight.w600,
@@ -4818,106 +5271,93 @@ class _MedicationDetailPageState extends State<MedicationDetailPage> {
     final int hour = date.hour > 12 ? date.hour - 12 : (date.hour == 0 ? 12 : date.hour);
     final String formattedTime = "$hour:${date.minute.toString().padLeft(2, '0')} $period";
 
-    return Container(
-      margin: const EdgeInsets.only(bottom: 16),
+    return IntrinsicHeight(
       child: Row(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
+          // Timeline Indicator
           Column(
             children: [
               Container(
-                width: 14,
-                height: 14,
+                width: 40,
+                height: 40,
                 decoration: BoxDecoration(
-                  gradient: isSuspended
-                      ? LinearGradient(colors: [Colors.grey[400]!, Colors.grey[400]!])
-                      : LinearGradient(
-                    colors: isSuspendAction
-                        ? [Colors.orange, Colors.deepOrange]
-                        : [Colors.green, Colors.teal],
-                  ),
+                  color: isSuspendAction ? const Color(0xFFFFF3E0) : const Color(0xFFE8F5E9),
                   shape: BoxShape.circle,
-                  boxShadow: [
-                    BoxShadow(
-                      color: (isSuspended
-                          ? Colors.grey[400]!
-                          : (isSuspendAction ? Colors.orange : Colors.green))
-                          .withOpacity(0.3),
-                      blurRadius: 8,
-                      spreadRadius: 1,
-                    ),
-                  ],
+                  border: Border.all(
+                    color: isSuspendAction ? Colors.orange : Colors.green,
+                    width: 2,
+                  ),
+                ),
+                child: Icon(
+                  isSuspendAction ? Icons.pause_circle_outline_rounded : Icons.play_circle_outline_rounded,
+                  size: 20,
+                  color: isSuspendAction ? Colors.orange[800] : Colors.green[800],
                 ),
               ),
               if (!isLast)
-                Container(
-                  width: 2,
-                  height: 55,
-                  decoration: BoxDecoration(
-                    gradient: LinearGradient(
-                      begin: Alignment.topCenter,
-                      end: Alignment.bottomCenter,
-                      colors: [
-                        (isSuspended
-                            ? Colors.grey[400]!
-                            : (isSuspendAction ? Colors.orange : Colors.green))
-                            .withOpacity(0.3),
-                        Colors.grey.withOpacity(0.1),
-                      ],
+                Expanded(
+                  child: Container(
+                    width: 2,
+                    margin: const EdgeInsets.symmetric(vertical: 4),
+                    decoration: BoxDecoration(
+                      color: Colors.grey[300],
+                      borderRadius: BorderRadius.circular(1),
                     ),
                   ),
                 ),
             ],
           ),
           const SizedBox(width: 16),
+          // Content Card
           Expanded(
             child: Container(
-              padding: const EdgeInsets.symmetric(vertical: 4),
-              child: Row(
-                children: [
-                  Container(
-                    padding: const EdgeInsets.all(10),
-                    decoration: BoxDecoration(
-                      color: (isSuspended
-                          ? Colors.grey[400]!
-                          : (isSuspendAction ? Colors.orange : Colors.green))
-                          .withOpacity(0.08),
-                      borderRadius: BorderRadius.circular(10),
-                    ),
-                    child: Icon(
-                      isSuspendAction ? Icons.pause_circle_outline : Icons.play_circle_outline,
-                      size: 24,
-                      color: isSuspended
-                          ? Colors.grey[600]!
-                          : (isSuspendAction ? Colors.orange : Colors.green),
-                    ),
+              margin: const EdgeInsets.only(bottom: 20),
+              decoration: BoxDecoration(
+                color: Colors.white,
+                borderRadius: BorderRadius.circular(16),
+                border: Border.all(color: Colors.grey.withOpacity(0.1)),
+                boxShadow: [
+                  BoxShadow(
+                    color: Colors.black.withOpacity(0.02),
+                    blurRadius: 10,
+                    offset: const Offset(0, 4),
                   ),
-                  const SizedBox(width: 14),
-                  Expanded(
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
+                ],
+              ),
+              child: Padding(
+                padding: const EdgeInsets.all(16),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      isSuspendAction 
+                          ? AppLocalizations.of(context)!.translate('suspended_status') 
+                          : AppLocalizations.of(context)!.translate('recovered_status'),
+                      style: TextStyle(
+                        fontSize: 16,
+                        fontWeight: FontWeight.w700,
+                        color: isSuspendAction ? Colors.orange[800] : Colors.green[800],
+                      ),
+                    ),
+                    const SizedBox(height: 6),
+                    Row(
                       children: [
+                        Icon(Icons.calendar_today_rounded, size: 14, color: Colors.grey[400]),
+                        const SizedBox(width: 6),
                         Text(
-                          isSuspendAction ? AppLocalizations.of(context)!.translate('suspended_status') : AppLocalizations.of(context)!.translate('recovered_status'),
+                          "${date.year}/${date.month.toString().padLeft(2, '0')}/${date.day.toString().padLeft(2, '0')} • $formattedTime",
                           style: TextStyle(
-                            fontSize: 15,
-                            fontWeight: FontWeight.w600,
-                            color: isSuspended ? Colors.grey[600]! : const Color(0xFF1A1A1A),
-                          ),
-                        ),
-                        const SizedBox(height: 2),
-                        Text(
-                          "${date.day}/${date.month}/${date.year} at $formattedTime",
-                          style: TextStyle(
-                            fontSize: 12,
-                            color: isSuspended ? Colors.grey[500]! : Colors.grey[600],
+                            fontSize: 13,
+                            color: Colors.grey[500],
                             fontWeight: FontWeight.w500,
                           ),
                         ),
                       ],
                     ),
-                  ),
-                ],
+
+                  ],
+                ),
               ),
             ),
           ),
@@ -4938,170 +5378,210 @@ class _MedicationDetailPageState extends State<MedicationDetailPage> {
     final int hour = date.hour > 12 ? date.hour - 12 : (date.hour == 0 ? 12 : date.hour);
     final String formattedTime = "$hour:${date.minute.toString().padLeft(2, '0')} $period";
 
-    return Container(
-      margin: const EdgeInsets.only(bottom: 16),
+    // Format reason text
+    String reasonText = reason == 'Manual Adjustment'
+        ? AppLocalizations.of(context)!.translate('manual_adjustment')
+        : reason == 'Manual Correction'
+          ? AppLocalizations.of(context)!.translate('manual_correction')
+          : reason == 'Stock Refill'
+            ? AppLocalizations.of(context)!.translate('stock_refill')
+            : reason == 'Quick Refill'
+              ? AppLocalizations.of(context)!.translate('quick_refill')
+              : reason == 'Edit Total Stock'
+                ? AppLocalizations.of(context)!.translate('edit_total_stock')
+                : reason == 'Manual Refill'
+                  ? AppLocalizations.of(context)!.translate('manual_refill')
+                  : reason == 'Manual Reduction'
+                    ? AppLocalizations.of(context)!.translate('reduction') // Shortened for display
+                    : reason;
+
+    // Further robust check: if the translated string was still used and is "Manual Reduction", shorten it
+    if (reason == 'Manual Reduction' && reasonText.contains('Manual')) {
+       reasonText = AppLocalizations.of(context)!.translate('reduction');
+    }
+
+    return IntrinsicHeight(
       child: Row(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
+          // Timeline Indicator
           Column(
             children: [
               Container(
-                width: 14,
-                height: 14,
+                width: 40,
+                height: 40,
                 decoration: BoxDecoration(
-                  gradient: isSuspended
-                      ? LinearGradient(colors: [Colors.grey[400]!, Colors.grey[400]!])
-                      : LinearGradient(
-                    colors: isIncrease
-                        ? [const Color(0xFF2E96B2), const Color(0xFF1E7A8F)]
-                        : [Colors.orange, Colors.deepOrange],
-                  ),
+                  color: isSuspended
+                      ? Colors.grey[200]
+                      : (isIncrease ? const Color(0xFFE0F2F1) : const Color(0xFFFFEBEE)), // Custom light backgrounds
                   shape: BoxShape.circle,
-                  boxShadow: [
-                    BoxShadow(
-                      color: (isSuspended
-                          ? Colors.grey[400]!
-                          : (isIncrease ? const Color(0xFF2E96B2) : Colors.orange))
-                          .withOpacity(0.3),
-                      blurRadius: 8,
-                      spreadRadius: 1,
-                    ),
-                  ],
+                  border: Border.all(
+                    color: isSuspended
+                        ? Colors.grey[400]!
+                        : (isIncrease ? const Color(0xFF2E96B2) : Colors.redAccent),
+                    width: 2,
+                  ),
+                ),
+                child: Icon(
+                  isIncrease ? Icons.add_rounded : Icons.remove_rounded,
+                  size: 20,
+                  color: isSuspended
+                      ? Colors.grey[600]
+                      : (isIncrease ? const Color(0xFF2E96B2) : Colors.redAccent),
                 ),
               ),
               if (!isLast)
-                Container(
-                  width: 2,
-                  height: 55,
-                  decoration: BoxDecoration(
-                    gradient: LinearGradient(
-                      begin: Alignment.topCenter,
-                      end: Alignment.bottomCenter,
-                      colors: [
-                        (isSuspended
-                            ? Colors.grey[400]!
-                            : (isIncrease ? const Color(0xFF2E96B2) : Colors.orange))
-                            .withOpacity(0.3),
-                        Colors.grey.withOpacity(0.1),
-                      ],
+                Expanded(
+                  child: Container(
+                    width: 2,
+                    margin: const EdgeInsets.symmetric(vertical: 4),
+                    decoration: BoxDecoration(
+                      color: Colors.grey[300],
+                      borderRadius: BorderRadius.circular(1),
                     ),
                   ),
                 ),
             ],
           ),
           const SizedBox(width: 16),
+          // Content Card
           Expanded(
             child: Container(
-              padding: const EdgeInsets.symmetric(vertical: 4),
-              child: Row(
-                children: [
-                   Container(
-                    padding: const EdgeInsets.all(10),
-                    decoration: BoxDecoration(
-                      color: (isSuspended
-                          ? Colors.grey[400]!
-                          : (isIncrease ? const Color(0xFF2E96B2) : Colors.orange))
-                          .withOpacity(0.08),
-                      borderRadius: BorderRadius.circular(10),
-                    ),
-                    child: Icon(
-                      isIncrease ? Icons.add_shopping_cart : Icons.edit_note,
-                      size: 24,
-                      color: isSuspended
-                          ? Colors.grey[600]!
-                          : (isIncrease ? const Color(0xFF2E96B2) : Colors.orange),
-                    ),
+              margin: const EdgeInsets.only(bottom: 20),
+              decoration: BoxDecoration(
+                color: Colors.white,
+                borderRadius: BorderRadius.circular(16),
+                border: Border.all(color: Colors.grey.withOpacity(0.1)),
+                boxShadow: [
+                  BoxShadow(
+                    color: Colors.black.withOpacity(0.02),
+                    blurRadius: 10,
+                    offset: const Offset(0, 4),
                   ),
-                  const SizedBox(width: 14),
-                  Expanded(
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
+                ],
+              ),
+              child: Padding(
+                padding: const EdgeInsets.all(16),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Row(
+                      mainAxisAlignment: MainAxisAlignment.spaceBetween,
                       children: [
-                        Row(
-                          mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                          children: [
-                            Expanded(
-                              child: Text(
-                                reason == 'Manual Adjustment'
-                                    ? AppLocalizations.of(context)!.translate('manual_adjustment')
-                                    : reason == 'Manual Correction'
-                                      ? AppLocalizations.of(context)!.translate('manual_correction')
-                                      : reason == 'Stock Refill'
-                                        ? AppLocalizations.of(context)!.translate('stock_refill')
-                                        : reason == 'Quick Refill'
-                                          ? AppLocalizations.of(context)!.translate('quick_refill')
-
-                                          : reason == 'Edit Total Stock'
-                                            ? AppLocalizations.of(context)!.translate('edit_total_stock')
-                                            : reason == 'Manual Refill'
-                                              ? AppLocalizations.of(context)!.translate('manual_refill')
-                                              : reason == 'Manual Reduction'
-                                                ? AppLocalizations.of(context)!.translate('manual_reduction')
-                                                : reason,
-                                style: TextStyle(
-                                  fontSize: 15,
-                                  fontWeight: FontWeight.w600,
-                                  color: isSuspended ? Colors.grey[600]! : Colors.black87,
-                                ),
-                                overflow: TextOverflow.ellipsis,
-                              ),
+                        Expanded(
+                          child: Text(
+                            reasonText,
+                            style: const TextStyle(
+                              fontSize: 16,
+                              fontWeight: FontWeight.w700,
+                              color: Color(0xFF2D3748),
                             ),
-                            const SizedBox(width: 8),
-                            Text(
-                              isIncrease ? "+$change" : "$change",
-                              style: TextStyle(
-                                fontSize: 14,
-                                fontWeight: FontWeight.w800,
-                                color: isIncrease ? Colors.green[700] : Colors.orange[700],
-                              ),
-                            ),
-                          ],
+                          ),
                         ),
-                        const SizedBox(height: 2),
-                         Row(
-                          mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                          children: [
-                            Expanded(
-                              child: Text(
-                                "${date.day}/${date.month}/${date.year} at $formattedTime",
-                                style: TextStyle(
-                                  fontSize: 11,
-                                  color: isSuspended ? Colors.grey[500]! : Colors.grey[600],
-                                  fontWeight: FontWeight.w500,
-                                ),
-                              ),
+                        Container(
+                          padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
+                          decoration: BoxDecoration(
+                            color: isIncrease ? Colors.green.withOpacity(0.1) : Colors.red.withOpacity(0.1),
+                            borderRadius: BorderRadius.circular(8),
+                          ),
+                          child: Text(
+                            "${isIncrease ? '+' : ''}${_formatValue(change)} ${_getLocalizedUnit(_medication.dosageUnit)}",
+                            style: TextStyle(
+                              fontWeight: FontWeight.w800,
+                              color: isIncrease ? Colors.green[700] : Colors.red[700],
+                              fontSize: 12,
                             ),
-                            Text(
-                              "$previousStock → $newStock",
-                              style: TextStyle(
-                                fontSize: 11,
-                                color: Colors.grey[500],
-                                fontStyle: FontStyle.italic,
-                              ),
-                            ),
-                          ],
+                          ),
                         ),
                       ],
                     ),
-                  ),
-                  if (widget.accessLevel == 'manage')
-                    GestureDetector(
-                      onTap: () => _showDeleteInventoryHistoryDialog(index, item),
-                      child: Container(
+                    const SizedBox(height: 8),
+                    Row(
+                      children: [
+                        Icon(Icons.calendar_today_rounded, size: 14, color: Colors.grey[400]),
+                        const SizedBox(width: 6),
+                        Text(
+                          "${date.year}/${date.month.toString().padLeft(2, '0')}/${date.day.toString().padLeft(2, '0')} • $formattedTime",
+                          style: TextStyle(
+                            fontSize: 13,
+                            color: Colors.grey[500],
+                            fontWeight: FontWeight.w500,
+                          ),
+                        ),
+                      ],
+                    ),
+                      const SizedBox(height: 12),
+                      Container(
                         padding: const EdgeInsets.all(8),
                         decoration: BoxDecoration(
-                          color: Colors.red[50],
-                          shape: BoxShape.circle,
+                          color: Colors.grey[50],
+                          borderRadius: BorderRadius.circular(8),
                         ),
-                        child: Icon(Icons.delete_outline, color: Colors.red[400], size: 20),
+                        child: Row(
+                          mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                          children: [
+                            _buildStockChangeItem(AppLocalizations.of(context)!.translate('previous_stock'), previousStock),
+                            Icon(Icons.arrow_forward_rounded, size: 16, color: Colors.grey[400]),
+                            _buildStockChangeItem(AppLocalizations.of(context)!.translate('new_stock'), newStock, isHighlight: true),
+                          ],
+                        ),
                       ),
-                    ),
-                ],
+                    if (widget.accessLevel == 'manage') ...[
+                       const SizedBox(height: 12),
+                       Align(
+                         alignment: Alignment.centerRight,
+                         child: InkWell(
+                           onTap: () => _showDeleteInventoryHistoryDialog(index, item),
+                           borderRadius: BorderRadius.circular(8),
+                           child: Padding(
+                             padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
+                             child: Row(
+                               mainAxisSize: MainAxisSize.min,
+                               children: [
+                                 const Icon(Icons.delete_outline_rounded, size: 20, color: Colors.red),
+                                 const SizedBox(width: 6),
+                                 Text(
+                                   AppLocalizations.of(context)!.translate('delete'),
+                                   style: const TextStyle(fontSize: 14, color: Colors.red, fontWeight: FontWeight.w600),
+                                 ),
+                               ],
+                             ),
+                           ),
+                         ),
+                       ),
+                    ],
+                  ],
+                ),
               ),
             ),
           ),
         ],
       ),
+    );
+  }
+
+  Widget _buildStockChangeItem(String label, double value, {bool isHighlight = false}) {
+    return Column(
+      children: [
+        Text(
+          label.toUpperCase(),
+          style: TextStyle(
+            fontSize: 10,
+            fontWeight: FontWeight.bold,
+            color: Colors.grey[400],
+            letterSpacing: 0.5,
+          ),
+        ),
+        const SizedBox(height: 2),
+        Text(
+          _formatValue(value),
+          style: TextStyle(
+            fontSize: 16,
+            fontWeight: isHighlight ? FontWeight.w800 : FontWeight.w600,
+            color: isHighlight ? const Color(0xFF2E96B2) : Colors.grey[700],
+          ),
+        ),
+      ],
     );
   }
 
@@ -5173,7 +5653,7 @@ class _MedicationDetailPageState extends State<MedicationDetailPage> {
                           style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 14),
                         ),
                         Text(
-                          "${(item['date'] as DateTime).day}/${(item['date'] as DateTime).month}",
+                          "${(item['date'] as DateTime).year}/${(item['date'] as DateTime).month.toString().padLeft(2, '0')}/${(item['date'] as DateTime).day.toString().padLeft(2, '0')}",
                           style: TextStyle(color: Colors.grey[500], fontSize: 12),
                         ),
                       ],
@@ -5358,6 +5838,8 @@ class _MedicationDetailPageState extends State<MedicationDetailPage> {
       ),
     );
   }
+
+
 
   Widget _buildEmptyState(bool isSuspended) {
     return _buildEmptyHistoryState(

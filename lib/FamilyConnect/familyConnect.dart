@@ -996,25 +996,35 @@ class _FamilyConnectScreenState extends State<FamilyConnectScreen> with SingleTi
                           builder: (context) => Center(
                             child: Material(
                               type: MaterialType.transparency,
-                              child: Container(
-                                padding: const EdgeInsets.all(24),
-                                decoration: BoxDecoration(
-                                  color: Colors.white,
-                                  borderRadius: BorderRadius.circular(16),
-                                  boxShadow: [BoxShadow(color: Colors.black26, blurRadius: 10)],
+                                child: Container(
+                                  padding: const EdgeInsets.symmetric(horizontal: 40, vertical: 30),
+                                  decoration: BoxDecoration(
+                                    color: Colors.white,
+                                    borderRadius: BorderRadius.circular(20),
+                                    boxShadow: [
+                                      BoxShadow(
+                                        color: Colors.black.withOpacity(0.05),
+                                        blurRadius: 15,
+                                        offset: const Offset(0, 5),
+                                      )
+                                    ],
+                                  ),
+                                  child: Column(
+                                    mainAxisSize: MainAxisSize.min,
+                                    children: [
+                                      const CircularProgressIndicator(color: Color(0xFF2E96B2)),
+                                      const SizedBox(height: 16),
+                                      Text(
+                                        "Opening ${item}...",
+                                        style: const TextStyle(
+                                          fontSize: 16,
+                                          color: Color(0xFF2E96B2),
+                                          fontWeight: FontWeight.bold,
+                                        ),
+                                      ),
+                                    ],
+                                  ),
                                 ),
-                                child: Column(
-                                  mainAxisSize: MainAxisSize.min,
-                                  children: [
-                                    const CircularProgressIndicator(color: Color(0xFF2E96B2)),
-                                    const SizedBox(height: 16),
-                                    Text(
-                                      "Opening ${item}...",
-                                      style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 16, color: Colors.black),
-                                    ),
-                                  ],
-                                ),
-                              ),
                             ),
                           ),
                         );
