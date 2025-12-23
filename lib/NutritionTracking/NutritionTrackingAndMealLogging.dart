@@ -579,7 +579,7 @@ class _NutritionMealPageState extends State<NutritionMealPage>
                                     const CircularProgressIndicator(color: Color(0xFF2E96B2)),
                                     const SizedBox(height: 16),
                                     Text(
-                                      "Opening ${item}...",
+                                      AppLocalizations.of(context)!.translate('opening_item').replaceAll('{item}', item),
                                       style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 16, color: Colors.black),
                                     ),
                                   ],
@@ -946,7 +946,7 @@ class _NutritionMealPageState extends State<NutritionMealPage>
             Padding(
               padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
               child: Text(
-                "+ ${items.length - 5} more...",
+                AppLocalizations.of(context)!.translate('more_items').replaceAll('{count}', (items.length - 5).toString()),
                 style: TextStyle(
                   fontSize: 14 * textScale,
                   color: Colors.grey[600],
