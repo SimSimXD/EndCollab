@@ -199,12 +199,11 @@ class _HydrationTrackerPageState extends State<HydrationTrackerPage> {
           .doc(todayStr)
           .get();
 
-      // If there's an existing doc from a different day, we should check
+      // If there's an existing doc from a different day
       if (existingDoc.exists) {
         final existingData = existingDoc.data()!;
         final existingDateStr = existingData['date'] as String?;
         if (existingDateStr != null && existingDateStr != todayStr) {
-          // This shouldn't happen with our current logic, but just in case
           print("Warning: Found mismatch in dates. Expected $todayStr, found $existingDateStr");
         }
       }
@@ -300,11 +299,11 @@ class _HydrationTrackerPageState extends State<HydrationTrackerPage> {
     }
   }
 
-  // PERMANENT BADGE METHODS - USING YOUR EXISTING BADGES
+  // permanent badge method
 
   Future<void> _checkForPermanentBadgeUnlocks(String userId) async {
     try {
-      // Your existing permanent badges
+      // existing permanent badges
       final permanentBadges = [
         {
           'id': 'first_drop',
@@ -732,7 +731,7 @@ class _HydrationTrackerPageState extends State<HydrationTrackerPage> {
                   padding: const EdgeInsets.all(16.0),
                   child: Column(
                     children: [
-                      // Progress Circle with Celebration Badge - ENLARGED
+                      // Progress Circle with Celebration Badge
                       Container(
                         padding: EdgeInsets.all(20),
                         decoration: BoxDecoration(
@@ -752,11 +751,11 @@ class _HydrationTrackerPageState extends State<HydrationTrackerPage> {
                               alignment: Alignment.center,
                               children: [
                                 SizedBox(
-                                  width: 290, // Increased from 200
-                                  height: 290, // Increased from 200
+                                  width: 285,
+                                  height: 285,
                                   child: CircularProgressIndicator(
                                     value: progress,
-                                    strokeWidth: 14, // Slightly thicker stroke
+                                    strokeWidth: 14,
                                     backgroundColor: Colors.grey.shade200,
                                     color: goalReached ? Colors.green : Color(0xFF2E96B2),
                                   ),
@@ -770,7 +769,7 @@ class _HydrationTrackerPageState extends State<HydrationTrackerPage> {
                                         child: Icon(
                                           Icons.celebration_rounded,
                                           color: Colors.amber,
-                                          size: 50, // Slightly larger
+                                          size: 50,
                                         ),
                                       ),
                                     ],
@@ -786,7 +785,7 @@ class _HydrationTrackerPageState extends State<HydrationTrackerPage> {
                                     Text(
                                       "of $dailyGoal ml",
                                       style: TextStyle(
-                                        fontSize: 18, // Larger font
+                                        fontSize: 18,
                                         color: Colors.grey.shade600,
                                       ),
                                     ),
