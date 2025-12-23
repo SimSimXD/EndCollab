@@ -2707,7 +2707,29 @@ class _MedicationReportPageState extends State<MedicationReportPage> with Single
 
                       return pw.TableRow(
                         children: [
-                          _buildTableCell(med.name, isCritical: isCritical, isLow: isLow),
+                          pw.Padding(
+                            padding: const pw.EdgeInsets.all(5),
+                            child: pw.Column(
+                              crossAxisAlignment: pw.CrossAxisAlignment.start,
+                              children: [
+                                pw.Text(
+                                  med.name,
+                                  style: pw.TextStyle(
+                                    fontSize: 8,
+                                    color: isCritical ? PdfColors.red : isLow ? PdfColors.orange : PdfColors.black,
+                                  ),
+                                ),
+                                if (med.packageSize != null && med.packageSize! > 0)
+                                  pw.Text(
+                                    "(${med.packageSize! % 1 == 0 ? med.packageSize!.toInt() : med.packageSize}${_getLocalizedUnit(med.dosageUnit)}/${AppLocalizations.of(context)!.translate('bottle')})",
+                                    style: pw.TextStyle(
+                                      fontSize: 6,
+                                      color: PdfColors.grey600,
+                                    ),
+                                  ),
+                              ],
+                            ),
+                          ),
                           _buildTableCell(_formatDosage(med.dosageQuantity, med.dosageUnit), isCritical: isCritical, isLow: isLow),
                           _buildTableCell(
                             "${med.stock % 1 == 0 ? med.stock.toInt() : med.stock} ${_getLocalizedUnit(med.dosageUnit)}",
@@ -2801,7 +2823,6 @@ class _MedicationReportPageState extends State<MedicationReportPage> with Single
                                     style: pw.TextStyle(
                                       fontSize: 8,
                                       color: PdfColors.grey600,
-                                      fontStyle: pw.FontStyle.italic,
                                     ),
                                   ),
                                 ],
@@ -2817,8 +2838,9 @@ class _MedicationReportPageState extends State<MedicationReportPage> with Single
                                 final bottles = currentStock / med.packageSize!;
                                 if (bottles == bottles.toInt().toDouble() && bottles >= 1) {
                                   final locale = Localizations.localeOf(context);
-                                  String bottleUnit = locale.languageCode == 'zh' ? '瓶' : 'bottle';
-                                  if (bottles > 1 && locale.languageCode != 'zh') bottleUnit = 'bottles';
+                                  String bottleUnit = bottles > 1 && locale.languageCode != 'zh' 
+                                      ? AppLocalizations.of(context)!.translate('bottles') 
+                                      : AppLocalizations.of(context)!.translate('bottle');
                                   stockText += " (${bottles.toInt()} $bottleUnit)";
                                 }
                               }
@@ -2908,8 +2930,9 @@ class _MedicationReportPageState extends State<MedicationReportPage> with Single
                                           
                                           // Get localized unit for package
                                           final locale = Localizations.localeOf(context);
-                                          String packageUnit = locale.languageCode == 'zh' ? '瓶' : 'bottle';
-                                          if (packages > 1 && locale.languageCode != 'zh') packageUnit = 'bottles';
+                                          String packageUnit = packages > 1 && locale.languageCode != 'zh' 
+                                              ? AppLocalizations.of(context)!.translate('bottles') 
+                                              : AppLocalizations.of(context)!.translate('bottle');
                                           
                                           packageInfo = " ($packageCount $packageUnit)";
                                         }
