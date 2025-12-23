@@ -1,6 +1,59 @@
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'AcceptInvitationScreen.dart';
 import '../services/app_localizations.dart';
+
+// Custom TextInputFormatter to handle paste operations
+class CodeInputFormatter extends TextInputFormatter {
+  final Function(String, int) onPaste;
+  final int index;
+  
+  CodeInputFormatter(this.onPaste, this.index);
+  
+  @override
+  TextEditingValue formatEditUpdate(
+    TextEditingValue oldValue,
+    TextEditingValue newValue,
+  ) {
+    // If the new value is longer than 1 character, it's a paste operation
+    if (newValue.text.length > 1) {
+      // Clean the text first
+      final cleanedText = newValue.text.replaceAll(RegExp(r'[^a-zA-Z0-9]'), '').toUpperCase();
+      
+      if (cleanedText.isEmpty) {
+        return oldValue;
+      }
+      
+      // Call the paste handler to fill all fields (including first field)
+      // Use Future.microtask to ensure it runs after the formatter returns
+      Future.microtask(() {
+        onPaste(newValue.text, index);
+      });
+      
+      // Return the first character for the current field so it shows immediately
+      // The _handlePaste will fill all other fields
+      return TextEditingValue(
+        text: cleanedText[0],
+        selection: TextSelection.collapsed(offset: 1),
+      );
+    }
+    
+    // For single character, filter to alphanumeric only
+    if (newValue.text.isNotEmpty && !RegExp(r'^[a-zA-Z0-9]$').hasMatch(newValue.text)) {
+      return oldValue;
+    }
+    
+    // Convert to uppercase for single character
+    if (newValue.text.isNotEmpty) {
+      return TextEditingValue(
+        text: newValue.text.toUpperCase(),
+        selection: newValue.selection,
+      );
+    }
+    
+    return newValue;
+  }
+}
 
 class InvitationCodeEntry extends StatefulWidget {
   const InvitationCodeEntry({super.key});
@@ -24,6 +77,11 @@ class _InvitationCodeEntryState extends State<InvitationCodeEntry> {
         _updateEnteredCode();
       });
     }
+    
+    // Auto-focus on the first entry field when page opens
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      _focusNodes[0].requestFocus();
+    });
   }
 
   void _updateEnteredCode() {
@@ -34,27 +92,114 @@ class _InvitationCodeEntryState extends State<InvitationCodeEntry> {
     setState(() {
       _enteredCode = code;
     });
+    
+    // Auto-continue when all 6 digits are entered
+    if (code.length == 6) {
+      Future.delayed(const Duration(milliseconds: 100), () {
+        if (mounted && _enteredCode.length == 6) {
+          _validateInvitationCode();
+        }
+      });
+    }
   }
 
   void _onDigitChanged(String value, int index) {
-    // Only allow single character
+    // Handle paste: if value length > 1, it's a paste operation
     if (value.length > 1) {
+      _handlePaste(value, index);
+      return;
+    }
+    
+    // For single character input, ensure only one character is stored
+    if (value.length > 1) {
+      // This shouldn't happen for normal typing, but handle it
       _controllers[index].text = value[value.length - 1];
+      return;
+    }
+    
+    // Filter out non-alphanumeric characters
+    if (value.isNotEmpty && !RegExp(r'^[a-zA-Z0-9]$').hasMatch(value)) {
+      _controllers[index].clear();
+      return;
     }
 
     // Auto move to next field
     if (value.isNotEmpty && index < 5) {
       Future.delayed(Duration(milliseconds: 50), () {
-        _focusNodes[index + 1].requestFocus();
+        if (mounted) {
+          _focusNodes[index + 1].requestFocus();
+        }
       });
     }
 
     // Auto move to previous field on backspace
     if (value.isEmpty && index > 0) {
       Future.delayed(Duration(milliseconds: 50), () {
-        _focusNodes[index - 1].requestFocus();
+        if (mounted) {
+          _focusNodes[index - 1].requestFocus();
+        }
       });
     }
+  }
+  
+  void _handlePaste(String pastedText, int startIndex) {
+    // Remove non-alphanumeric characters from pasted text
+    final cleanedText = pastedText.replaceAll(RegExp(r'[^a-zA-Z0-9]'), '').toUpperCase();
+    
+    if (cleanedText.isEmpty) {
+      // If paste contains no valid characters, clear current field
+      _controllers[startIndex].clear();
+      return;
+    }
+    
+    // Clear all fields from startIndex onwards first
+    for (int i = startIndex; i < 6; i++) {
+      _controllers[i].clear();
+    }
+    
+    // Fill fields starting from current index synchronously
+    // Use a loop that properly maps cleanedText characters to controller indices
+    int textIndex = 0;
+    int controllerIndex = startIndex;
+    
+    while (textIndex < cleanedText.length && controllerIndex < 6) {
+      // Set the text directly - this ensures all fields including first get filled
+      _controllers[controllerIndex].text = cleanedText[textIndex];
+      textIndex++;
+      controllerIndex++;
+    }
+    
+    // Force update by rebuilding the code string
+    String newCode = '';
+    for (int i = 0; i < 6; i++) {
+      newCode += _controllers[i].text;
+    }
+    
+    // Update the entered code state immediately
+    setState(() {
+      _enteredCode = newCode;
+    });
+    
+    // Focus on the next empty field or the last field if all filled
+    final finalControllerIndex = controllerIndex;
+    Future.microtask(() {
+      if (mounted) {
+        if (finalControllerIndex < 6) {
+          _focusNodes[finalControllerIndex].requestFocus();
+        } else {
+          // All fields filled, focus on last field and auto-submit
+          _focusNodes[5].requestFocus();
+          // Auto-submit if all 6 characters are filled
+          if (_enteredCode.length == 6) {
+            Future.delayed(Duration(milliseconds: 300), () {
+              if (mounted) {
+                _validateInvitationCode();
+              }
+            });
+          }
+        }
+      }
+    });
   }
 
   void _validateInvitationCode() {
@@ -192,7 +337,8 @@ class _InvitationCodeEntryState extends State<InvitationCodeEntry> {
               focusNode: _focusNodes[index],
               keyboardType: TextInputType.text,
               textAlign: TextAlign.center,
-              maxLength: 1,
+              // Remove maxLength to allow paste detection
+              // We'll handle single character restriction in onChanged
               style: TextStyle(
                 fontSize: 24,
                 fontWeight: FontWeight.bold,
@@ -204,6 +350,10 @@ class _InvitationCodeEntryState extends State<InvitationCodeEntry> {
                 border: InputBorder.none,
                 contentPadding: EdgeInsets.zero,
               ),
+              inputFormatters: [
+                // Custom formatter to handle paste and single character input
+                CodeInputFormatter(_handlePaste, index),
+              ],
               onChanged: (value) => _onDigitChanged(value, index),
               onTap: () {
                 // Select all text when tapped

@@ -46,12 +46,20 @@ class _InvitationScreenState extends State<InvitationScreen> {
   // Form validation
   final _formKey = GlobalKey<FormState>();
 
+  // Rate limiting variables
+  DateTime? _lastInvitationTime;
+  int _invitationCount = 0;
+
+  // Test mode flag (set based on your environment)
+  final bool _isTestMode = false;
+
   static const Color primaryColor = Color(0xFF2E96B2);
 
   @override
   void initState() {
     super.initState();
     _getCurrentUser();
+    _cleanupExpiredInvitations();
   }
 
   void _getCurrentUser() {
@@ -81,15 +89,52 @@ class _InvitationScreenState extends State<InvitationScreen> {
     return normalized1 == normalized2;
   }
 
-  // Check if user with email/phone is already connected
-  Future<String?> _checkExistingConnectionByEmailOrPhone(String email, String phone) async {
+  // Enhanced phone validation with country-specific rules
+  bool _isValidPhone(String phone, String countryCode) {
+    // Remove any non-digit characters for validation
+    final digitsOnly = phone.replaceAll(RegExp(r'[^0-9]'), '');
+
+    // Country-specific validation rules
+    final Map<String, int> minLengths = {
+      '60': 8,  // Malaysia: 8-9 digits without country code
+      '65': 8,  // Singapore: 8 digits
+      '62': 9,  // Indonesia: 9-13 digits
+      '63': 9,  // Philippines: 9-10 digits
+      '66': 8,  // Thailand: 8-9 digits
+      '84': 9,  // Vietnam: 9-10 digits
+      '91': 10, // India: 10 digits
+      '86': 11, // China: 11 digits
+      '1': 10,  // USA/Canada: 10 digits
+      '44': 10, // UK: 10-11 digits
+      '61': 9,  // Australia: 9 digits
+      '64': 9,  // New Zealand: 9-10 digits
+    };
+
+    final minLength = minLengths[countryCode] ?? 7;
+    final maxLength = 15; // Global maximum
+
+    if (digitsOnly.length < minLength || digitsOnly.length > maxLength) {
+      return false;
+    }
+
+    // Additional validation: check if it's all zeros or repeated digits
+    if (RegExp(r'^0+$').hasMatch(digitsOnly) ||
+        RegExp(r'^(\d)\1+$').hasMatch(digitsOnly)) {
+      return false;
+    }
+
+    return true;
+  }
+
+  // Find target user by exact email & phone and check if already connected
+  Future<Map<String, dynamic>?> _findTargetUserAndConnectionStatus(String email, String phone) async {
     try {
       if (_currentUserId == null) return null;
 
       // Normalize phone number for comparison
       final String normalizedPhone = _normalizePhoneNumber(phone);
 
-      // Find user by email or phone
+      // 1) Find user by EXACT email
       QuerySnapshot emailQuery = await FirebaseFirestore.instance
           .collection('users')
           .where('UserEmail', isEqualTo: email)
@@ -101,32 +146,31 @@ class _InvitationScreenState extends State<InvitationScreen> {
         targetUserId = emailQuery.docs.first.id;
       }
 
-      // Check by phone number - search all users and compare normalized phone numbers
-      if (targetUserId == null) {
-        final allUsersSnapshot = await FirebaseFirestore.instance
-            .collection('users')
-            .get();
-        
-        for (var doc in allUsersSnapshot.docs) {
-          final userData = doc.data();
-          final userPhone = userData['phone']?.toString() ?? '';
-          if (userPhone.isNotEmpty && _phoneNumbersMatch(userPhone, normalizedPhone)) {
-            targetUserId = doc.id;
-            break;
-          }
-        }
-      }
-
-      // Check existing connections by phone number stored in connection documents
-      String? connectionByPhone = await _checkExistingConnectionByPhoneInConnections(normalizedPhone);
-      if (connectionByPhone != null) {
-        return connectionByPhone;
-      }
-
       if (targetUserId == null || targetUserId == _currentUserId) {
         return null; // User not found or same user
       }
 
+      // 2) Verify phone also matches the same Firestore user
+      final targetUserDoc = await FirebaseFirestore.instance
+          .collection('users')
+          .doc(targetUserId)
+          .get();
+
+      if (!targetUserDoc.exists) {
+        return null;
+      }
+
+      final targetData = targetUserDoc.data() as Map<String, dynamic>;
+      final storedPhone = targetData['UserContact']?.toString() ?? targetData['phone']?.toString() ?? '';
+      if (storedPhone.isEmpty || !_phoneNumbersMatch(storedPhone, normalizedPhone)) {
+        // Email matched but phone did not match this user
+        return {
+          'targetUserId': targetUserId,
+          'phoneMismatch': true,
+        };
+      }
+
+      // 3) Check if already connected
       // Check if target user is already in current user's connections
       final elderlyConnection = await FirebaseFirestore.instance
           .collection('users')
@@ -136,7 +180,10 @@ class _InvitationScreenState extends State<InvitationScreen> {
           .get();
 
       if (elderlyConnection.exists) {
-        return 'elderly';
+        return {
+          'targetUserId': targetUserId,
+          'connectionType': 'elderly',
+        };
       }
 
       final caregiverConnection = await FirebaseFirestore.instance
@@ -147,7 +194,10 @@ class _InvitationScreenState extends State<InvitationScreen> {
           .get();
 
       if (caregiverConnection.exists) {
-        return 'caregiver';
+        return {
+          'targetUserId': targetUserId,
+          'connectionType': 'caregiver',
+        };
       }
 
       // Check if current user is already in target user's connections
@@ -159,7 +209,10 @@ class _InvitationScreenState extends State<InvitationScreen> {
           .get();
 
       if (targetElderlyConnection.exists) {
-        return 'elderly';
+        return {
+          'targetUserId': targetUserId,
+          'connectionType': 'elderly',
+        };
       }
 
       final targetCaregiverConnection = await FirebaseFirestore.instance
@@ -170,97 +223,73 @@ class _InvitationScreenState extends State<InvitationScreen> {
           .get();
 
       if (targetCaregiverConnection.exists) {
-        return 'caregiver';
+        return {
+          'targetUserId': targetUserId,
+          'connectionType': 'caregiver',
+        };
       }
 
-      return null; // No existing connection
+      return {
+        'targetUserId': targetUserId,
+        'connectionType': null,
+        'phoneMismatch': false,
+      };
     } catch (e) {
       print("Error checking existing connection: $e");
       return null; // If error, allow invitation (fail open)
     }
   }
 
-  // Check existing connections by phone number stored in connection documents
+  // Optimized method to check existing connections by phone
   Future<String?> _checkExistingConnectionByPhoneInConnections(String normalizedPhone) async {
     try {
       if (_currentUserId == null) return null;
 
-      // Check elderly connections for matching phone numbers
-      final elderlyConnections = await FirebaseFirestore.instance
-          .collection('users')
-          .doc(_currentUserId)
-          .collection('elderlyConnections')
+      // Check both connection types using collectionGroup queries
+      final elderlyConnectionsQuery = await FirebaseFirestore.instance
+          .collectionGroup('elderlyConnections')
+          .where('elderlyPhone', isEqualTo: normalizedPhone)
+          .limit(1)
           .get();
 
-      for (var doc in elderlyConnections.docs) {
-        final data = doc.data();
-        final elderlyPhone = data['elderlyPhone']?.toString() ?? '';
-        if (elderlyPhone.isNotEmpty && _phoneNumbersMatch(elderlyPhone, normalizedPhone)) {
-          return 'elderly';
-        }
+      if (elderlyConnectionsQuery.docs.isNotEmpty) {
+        return 'elderly';
       }
 
-      // Check caregiver connections for matching phone numbers
-      final caregiverConnections = await FirebaseFirestore.instance
-          .collection('users')
-          .doc(_currentUserId)
-          .collection('caregiverConnections')
+      final caregiverConnectionsQuery = await FirebaseFirestore.instance
+          .collectionGroup('caregiverConnections')
+          .where('caregiverPhone', isEqualTo: normalizedPhone)
+          .limit(1)
           .get();
 
-      for (var doc in caregiverConnections.docs) {
-        final data = doc.data();
-        final caregiverPhone = data['caregiverPhone']?.toString() ?? '';
-        if (caregiverPhone.isNotEmpty && _phoneNumbersMatch(caregiverPhone, normalizedPhone)) {
-          return 'caregiver';
-        }
-      }
-
-      // Check reverse connections (where current user is in other users' connections)
-      // Get all users and check their connections
-      final allUsersSnapshot = await FirebaseFirestore.instance
-          .collection('users')
-          .get();
-
-      for (var userDoc in allUsersSnapshot.docs) {
-        if (userDoc.id == _currentUserId) continue;
-
-        final userData = userDoc.data();
-        final userPhone = userData['phone']?.toString() ?? '';
-        
-        // Only check if this user's phone matches
-        if (userPhone.isEmpty || !_phoneNumbersMatch(userPhone, normalizedPhone)) {
-          continue;
-        }
-
-        // Check if this user has current user as elderly
-        final elderlyConn = await FirebaseFirestore.instance
-            .collection('users')
-            .doc(userDoc.id)
-            .collection('elderlyConnections')
-            .doc(_currentUserId)
-            .get();
-
-        if (elderlyConn.exists) {
-          return 'elderly';
-        }
-
-        // Check if this user has current user as caregiver
-        final caregiverConn = await FirebaseFirestore.instance
-            .collection('users')
-            .doc(userDoc.id)
-            .collection('caregiverConnections')
-            .doc(_currentUserId)
-            .get();
-
-        if (caregiverConn.exists) {
-          return 'caregiver';
-        }
+      if (caregiverConnectionsQuery.docs.isNotEmpty) {
+        return 'caregiver';
       }
 
       return null; // No existing connection found
     } catch (e) {
       print("Error checking connections by phone: $e");
       return null;
+    }
+  }
+
+  // Cleanup expired invitations
+  Future<void> _cleanupExpiredInvitations() async {
+    if (_isTestMode) return;
+
+    try {
+      final now = DateTime.now();
+      final expiredInvitations = await FirebaseFirestore.instance
+          .collection('invitations')
+          .where('expiresAt', isLessThan: now)
+          .where('status', isEqualTo: 'pending')
+          .get();
+
+      for (var doc in expiredInvitations.docs) {
+        await doc.reference.update({'status': 'expired'});
+      }
+    } catch (e) {
+      print("Error cleaning up expired invitations: $e");
     }
   }
 
@@ -276,7 +305,68 @@ class _InvitationScreenState extends State<InvitationScreen> {
     );
   }
 
+  // Format phone number as user types
+  void _formatPhoneNumber() {
+    String digits = _phoneController.text.replaceAll(RegExp(r'[^0-9]'), '');
+    if (digits.isEmpty) return;
+
+    // Different formatting based on country code
+    if (_selectedCountryCode == '1') {
+      // US/Canada format: (XXX) XXX-XXXX
+      if (digits.length <= 3) {
+        _phoneController.text = digits;
+      } else if (digits.length <= 6) {
+        _phoneController.text = '(${digits.substring(0, 3)}) ${digits.substring(3)}';
+      } else if (digits.length <= 10) {
+        _phoneController.text = '(${digits.substring(0, 3)}) ${digits.substring(3, 6)}-${digits.substring(6)}';
+      } else {
+        _phoneController.text = '(${digits.substring(0, 3)}) ${digits.substring(3, 6)}-${digits.substring(6, 10)}';
+      }
+    } else {
+      // Generic international format
+      if (digits.length <= 3) {
+        _phoneController.text = digits;
+      } else if (digits.length <= 6) {
+        _phoneController.text = '${digits.substring(0, 3)} ${digits.substring(3)}';
+      } else {
+        _phoneController.text = '${digits.substring(0, 3)} ${digits.substring(3, 6)} ${digits.substring(6)}';
+      }
+    }
+
+    _phoneController.selection = TextSelection.fromPosition(
+      TextPosition(offset: _phoneController.text.length),
+    );
+  }
+
+  // Log invitation for analytics
+  Future<void> _logInvitationSent(String invitationCode) async {
+    if (_isTestMode) return;
+
+    try {
+      await FirebaseFirestore.instance
+          .collection('analytics')
+          .doc('invitations')
+          .collection('sent')
+          .add({
+        'invitationCode': invitationCode,
+        'senderId': _currentUserId,
+        'targetType': widget.targetUserType,
+        'timestamp': FieldValue.serverTimestamp(),
+        'accessLevel': _accessLevel,
+        'countryCode': _selectedCountryCode,
+      });
+    } catch (e) {
+      print("Error logging invitation: $e");
+      // Non-critical, so don't throw
+    }
+  }
+
   Future<void> _sendInvitation() async {
+    // Rate limiting check
+    if (!_checkRateLimit()) {
+      return;
+    }
+
     if (!_formKey.currentState!.validate()) {
       return;
     }
@@ -289,19 +379,46 @@ class _InvitationScreenState extends State<InvitationScreen> {
     setState(() => _isLoading = true);
 
     try {
+      // Test mode: skip all Firestore operations
+      if (_isTestMode) {
+        await Future.delayed(Duration(seconds: 1)); // Simulate network delay
+        final String testCode = _generateInvitationCode();
+        _logInvitationSent(testCode); // Still log in test mode if needed
+        if (!mounted) return;
+        _showSuccessDialog(testCode);
+        _invitationCount++;
+        _lastInvitationTime = DateTime.now();
+        return;
+      }
+
       // Combine country code with phone number
       final String fullPhoneNumber = '+$_selectedCountryCode${_phoneController.text.trim().replaceAll(RegExp(r'[^0-9]'), '')}';
       final String targetEmail = _emailController.text.trim().toLowerCase();
 
-      // Check if user with this email/phone is already connected
-      String? existingConnectionType = await _checkExistingConnectionByEmailOrPhone(targetEmail, fullPhoneNumber);
-      if (existingConnectionType != null) {
-        String connectionType = existingConnectionType == 'elderly' 
+      // Find the exact target user and see if already connected
+      final targetInfo = await _findTargetUserAndConnectionStatus(targetEmail, fullPhoneNumber);
+      if (targetInfo == null) {
+        _showError(AppLocalizations.of(context)!.translate('invitation_target_not_found'));
+        setState(() => _isLoading = false);
+        return;
+      }
+
+      if (targetInfo['phoneMismatch'] == true) {
+        _showError(AppLocalizations.of(context)!.translate('invitation_email_phone_mismatch'));
+        setState(() => _isLoading = false);
+        return;
+      }
+
+      if (targetInfo['connectionType'] != null) {
+        final String existingConnectionType = targetInfo['connectionType'] as String;
+        String connectionTypeLabel = existingConnectionType == 'elderly'
             ? AppLocalizations.of(context)!.translate('elderly_role')
             : AppLocalizations.of(context)!.translate('caregiver_role');
-        _showError(AppLocalizations.of(context)!.translate('already_connected_error')
-            .replaceAll('{name}', 'this user') // 'this user' could also be localized if strictly needed
-            .replaceAll('{type}', connectionType));
+        _showError(
+          AppLocalizations.of(context)!.translate('already_connected_error')
+              .replaceAll('{name}', 'this user')
+              .replaceAll('{type}', connectionTypeLabel),
+        );
         setState(() => _isLoading = false);
         return;
       }
@@ -309,11 +426,10 @@ class _InvitationScreenState extends State<InvitationScreen> {
       // Generate 6-digit invitation code
       final String invitationCode = _generateInvitationCode();
 
-
       // Create invitation data matching your Firestore structure
       final Map<String, dynamic> invitationData = {
         'fromUserId': _currentUserId,
-        'toEmail': _emailController.text.trim().toLowerCase(),
+        'toEmail': targetEmail,
         'targetUserType': widget.targetUserType,
         'targetName': _nameController.text.trim(),
         'targetPhone': fullPhoneNumber,
@@ -322,6 +438,7 @@ class _InvitationScreenState extends State<InvitationScreen> {
         'invitationCode': invitationCode, // Store the 6-digit code
         'sentAt': FieldValue.serverTimestamp(),
         'expiresAt': DateTime.now().add(Duration(days: 7)),
+        'countryCode': _selectedCountryCode,
       };
 
       // Store in global invitations collection
@@ -338,11 +455,18 @@ class _InvitationScreenState extends State<InvitationScreen> {
           .doc(invitationCode)
           .set(invitationData);
 
+      // Log the invitation for analytics
+      await _logInvitationSent(invitationCode);
+
       // Send WhatsApp invitation
       await _sendWhatsAppInvitation(
         fullPhoneNumber,
         invitationCode,
       );
+
+      // Update rate limiting counters
+      _invitationCount++;
+      _lastInvitationTime = DateTime.now();
 
       if (!mounted) return;
       _showSuccessDialog(invitationCode);
@@ -354,15 +478,44 @@ class _InvitationScreenState extends State<InvitationScreen> {
     }
   }
 
+  // Check rate limiting
+  bool _checkRateLimit() {
+    final now = DateTime.now();
+
+    // Reset counter if more than 1 hour has passed
+    if (_lastInvitationTime != null) {
+      final diff = now.difference(_lastInvitationTime!);
+      if (diff.inHours >= 1) {
+        _invitationCount = 0;
+      }
+    }
+
+    // Check if user has exceeded limit (5 invitations per hour)
+    if (_invitationCount >= 5) {
+      _showError(AppLocalizations.of(context)!.translate('rate_limit_error') ??
+          'Too many invitations sent. Please try again later.');
+      return false;
+    }
+
+    return true;
+  }
+
   Future<void> _sendWhatsAppInvitation(String phone, String invitationCode) async {
     try {
       final String role = widget.targetUserType == 'elderly'
           ? AppLocalizations.of(context)!.translate('elderly_role')
           : AppLocalizations.of(context)!.translate('caregiver_role');
-      
+
+      // Generate deep link
+      final String deepLink = _generateDeepLink(invitationCode);
+
       String message = AppLocalizations.of(context)!.translate('whatsapp_invite_msg')
           .replaceAll('{role}', role)
           .replaceAll('{code}', invitationCode);
+
+      // Append quick-connect link (HTTPS link is clickable in WhatsApp)
+      // Format: Put link on its own line for better clickability
+      message += "\n\n${AppLocalizations.of(context)!.translate('quick_connect_link')}:\n$deepLink";
 
       // Remove + from phone number for wa.me
       final formattedPhone = phone.replaceAll('+', '');
@@ -389,6 +542,16 @@ class _InvitationScreenState extends State<InvitationScreen> {
     }
   }
 
+  // Generate deep link
+  String _generateDeepLink(String invitationCode) {
+    // Use HTTPS universal link (App Link/Universal Link)
+    // This is clickable in WhatsApp and opens directly in app when installed
+    // Format: https://carecompanion.app/invitation/<code>
+    // Note: Requires proper App Link/Universal Link configuration
+    // If app is not installed, it will open in browser (but user should have app)
+    return "https://carecompanion.app/invitation/$invitationCode";
+  }
+  
   void _showSuccessDialog(String invitationCode) {
     showDialog(
       context: context,
@@ -476,21 +639,36 @@ class _InvitationScreenState extends State<InvitationScreen> {
     return emailRegex.hasMatch(email);
   }
 
-  bool _isValidPhone(String phone) {
-    // Remove any non-digit characters for validation
-    final digitsOnly = phone.replaceAll(RegExp(r'[^0-9]'), '');
-    return digitsOnly.length >= 7; // At least 7 digits after country code
-  }
-
   void _showError(String message) {
     if (!mounted) return;
-    ScaffoldMessenger.of(context).showSnackBar(
-      SnackBar(
-        content: Text(message),
-        backgroundColor: Colors.red,
-        duration: Duration(seconds: 3),
-      ),
-    );
+
+    // Check if it's a rate limit error to show in dialog
+    if (message.contains('Too many invitations')) {
+      showDialog(
+        context: context,
+        builder: (context) => AlertDialog(
+          title: Text(
+            AppLocalizations.of(context)!.translate('error') ?? 'Error',
+            style: TextStyle(color: Colors.red),
+          ),
+          content: Text(message),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.pop(context),
+              child: Text('OK', style: TextStyle(color: primaryColor)),
+            ),
+          ],
+        ),
+      );
+    } else {
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text(message),
+          backgroundColor: Colors.red,
+          duration: Duration(seconds: 3),
+        ),
+      );
+    }
   }
 
   @override
@@ -505,7 +683,7 @@ class _InvitationScreenState extends State<InvitationScreen> {
   @override
   Widget build(BuildContext context) {
     final isElderly = widget.targetUserType == 'elderly';
-    final title = isElderly 
+    final title = isElderly
         ? AppLocalizations.of(context)!.translate('invite_elderly_title')
         : AppLocalizations.of(context)!.translate('invite_caregiver_title');
     final description = isElderly
@@ -514,132 +692,171 @@ class _InvitationScreenState extends State<InvitationScreen> {
 
     return Scaffold(
       backgroundColor: Colors.white,
-      body: Column(
+      body: Stack(
         children: [
-          // Header with background color
-          Container(
-            color: primaryColor,
-            child: SafeArea(
-              bottom: false,
-              child: Padding(
-                padding: const EdgeInsets.fromLTRB(20, 10, 20, 20),
-                child: Column(
-                  children: [
-                    // Back button and title row
-                    Row(
+          Column(
+            children: [
+              // Header with background color
+              Container(
+                color: primaryColor,
+                child: SafeArea(
+                  bottom: false,
+                  child: Padding(
+                    padding: const EdgeInsets.fromLTRB(20, 10, 20, 20),
+                    child: Column(
                       children: [
-                        GestureDetector(
-                          onTap: () => Navigator.pop(context),
+                        // Back button and title row
+                        Row(
+                          children: [
+                            GestureDetector(
+                              onTap: () => Navigator.pop(context),
+                              child: Container(
+                                width: 44,
+                                height: 44,
+                                decoration: BoxDecoration(
+                                  color: Colors.white,
+                                  borderRadius: BorderRadius.circular(10),
+                                ),
+                                child: Center(
+                                  child: Icon(Icons.arrow_back, color: primaryColor),
+                                ),
+                              ),
+                            ),
+                            SizedBox(width: 16),
+                            Expanded(
+                              child: Column(
+                                crossAxisAlignment: CrossAxisAlignment.start,
+                                children: [
+                                  SizedBox(height: 6),
+                                  Text(
+                                    title,
+                                    style: TextStyle(
+                                      color: Colors.white,
+                                      fontSize: 20,
+                                      fontWeight: FontWeight.bold,
+                                    ),
+                                  ),
+                                  SizedBox(height: 8),
+                                  Text(
+                                    description,
+                                    style: TextStyle(
+                                      color: Colors.white70,
+                                      fontSize: 13,
+                                    ),
+                                  ),
+                                ],
+                              ),
+                            ),
+                          ],
+                        ),
+                        // Icon in the header
+                        SizedBox(height: 16),
+                        Center(
                           child: Container(
-                            width: 44,
-                            height: 44,
+                            width: 76,
+                            height: 76,
                             decoration: BoxDecoration(
                               color: Colors.white,
-                              borderRadius: BorderRadius.circular(10),
+                              shape: BoxShape.circle,
+                              boxShadow: [
+                                BoxShadow(
+                                    color: Colors.black.withOpacity(0.12),
+                                    blurRadius: 8,
+                                    offset: Offset(0, 4)
+                                ),
+                              ],
                             ),
                             child: Center(
-                              child: Icon(Icons.arrow_back, color: primaryColor),
+                              child: Icon(
+                                isElderly ? Icons.elderly : Icons.health_and_safety,
+                                size: 36,
+                                color: primaryColor,
+                              ),
                             ),
-                          ),
-                        ),
-                        SizedBox(width: 16),
-                        Expanded(
-                          child: Column(
-                            crossAxisAlignment: CrossAxisAlignment.start,
-                            children: [
-                              SizedBox(height: 6),
-                              Text(
-                                title,
-                                style: TextStyle(
-                                  color: Colors.white,
-                                  fontSize: 20,
-                                  fontWeight: FontWeight.bold,
-                                ),
-                              ),
-                              SizedBox(height: 8),
-                              Text(
-                                description,
-                                style: TextStyle(
-                                  color: Colors.white70,
-                                  fontSize: 13,
-                                ),
-                              ),
-                            ],
                           ),
                         ),
                       ],
                     ),
-                    // Icon in the header
-                    SizedBox(height: 16),
-                    Center(
-                      child: Container(
-                        width: 76,
-                        height: 76,
-                        decoration: BoxDecoration(
-                          color: Colors.white,
-                          shape: BoxShape.circle,
-                          boxShadow: [
-                            BoxShadow(
-                                color: Colors.black.withOpacity(0.12),
-                                blurRadius: 8,
-                                offset: Offset(0, 4)
-                            ),
+                  ),
+                ),
+              ),
+              // Form content
+              Expanded(
+                child: Container(
+                  decoration: BoxDecoration(
+                    color: Colors.white,
+                    borderRadius: BorderRadius.vertical(top: Radius.circular(16)),
+                  ),
+                  child: SingleChildScrollView(
+                    padding: EdgeInsets.fromLTRB(20, 20, 20, 24),
+                    child: Form(
+                      key: _formKey,
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.stretch,
+                        children: [
+                          // Name Field
+                          _buildNameField(),
+                          SizedBox(height: 16),
+
+                          // Phone Number Field with Country Code
+                          _buildPhoneField(),
+                          SizedBox(height: 16),
+
+                          // Email Field
+                          _buildEmailField(),
+                          SizedBox(height: 16),
+
+                          // Access Level Section (for caregivers only)
+                          if (!isElderly) ...[
+                            _buildAccessLevelSection(),
+                            SizedBox(height: 16),
                           ],
-                        ),
-                        child: Center(
-                          child: Icon(
-                            isElderly ? Icons.elderly : Icons.health_and_safety,
-                            size: 36,
-                            color: primaryColor,
+
+                          // Send Button
+                          _buildSendButton(),
+                        ],
+                      ),
+                    ),
+                  ),
+                ),
+              ),
+            ],
+          ),
+
+          // Loading overlay
+          if (_isLoading)
+            Container(
+              color: Colors.black.withOpacity(0.5),
+              child: Center(
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    Container(
+                      padding: EdgeInsets.all(20),
+                      decoration: BoxDecoration(
+                        color: Colors.white,
+                        borderRadius: BorderRadius.circular(16),
+                      ),
+                      child: Column(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          CircularProgressIndicator(color: primaryColor),
+                          SizedBox(height: 16),
+                          Text(
+                            AppLocalizations.of(context)!.translate('sending_invitation') ?? 'Sending invitation...',
+                            style: TextStyle(
+                              color: Colors.grey[700],
+                              fontSize: 16,
+                              fontWeight: FontWeight.w500,
+                            ),
                           ),
-                        ),
+                        ],
                       ),
                     ),
                   ],
                 ),
               ),
             ),
-          ),
-          // Form content
-          Expanded(
-            child: Container(
-              decoration: BoxDecoration(
-                color: Colors.white,
-                borderRadius: BorderRadius.vertical(top: Radius.circular(16)),
-              ),
-              child: SingleChildScrollView(
-                padding: EdgeInsets.fromLTRB(20, 20, 20, 24),
-                child: Form(
-                  key: _formKey,
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.stretch,
-                    children: [
-                      // Name Field
-                      _buildNameField(),
-                      SizedBox(height: 16),
-
-                      // Phone Number Field with Country Code
-                      _buildPhoneField(),
-                      SizedBox(height: 16),
-
-                      // Email Field
-                      _buildEmailField(),
-                      SizedBox(height: 16),
-
-                      // Access Level Section (for caregivers only)
-                      if (!isElderly) ...[
-                        _buildAccessLevelSection(),
-                        SizedBox(height: 16),
-                      ],
-
-                      // Send Button
-                      _buildSendButton(),
-                    ],
-                  ),
-                ),
-              ),
-            ),
-          ),
         ],
       ),
     );
@@ -650,7 +867,7 @@ class _InvitationScreenState extends State<InvitationScreen> {
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
         Text(
-          widget.targetUserType == 'elderly' 
+          widget.targetUserType == 'elderly'
               ? AppLocalizations.of(context)!.translate('elderly_name_label')
               : AppLocalizations.of(context)!.translate('caregiver_name_label'),
           style: TextStyle(
@@ -689,6 +906,7 @@ class _InvitationScreenState extends State<InvitationScreen> {
                     }
                     return null;
                   },
+                  autofillHints: [AutofillHints.name],
                 ),
               ),
               SizedBox(width: 16),
@@ -772,15 +990,21 @@ class _InvitationScreenState extends State<InvitationScreen> {
                           hintStyle: TextStyle(color: Colors.grey.shade500, fontSize: 16),
                         ),
                         style: TextStyle(fontSize: 16),
+                        onChanged: (value) => _formatPhoneNumber(),
                         validator: (value) {
                           if (value == null || value.trim().isEmpty) {
                             return AppLocalizations.of(context)!.translate('phone_required');
                           }
-                          if (!_isValidPhone(value.trim())) {
-                            return AppLocalizations.of(context)!.translate('phone_required');
+
+                          // Get digits only for validation
+                          final digitsOnly = value.replaceAll(RegExp(r'[^0-9]'), '');
+                          if (!_isValidPhone(digitsOnly, _selectedCountryCode)) {
+                            return AppLocalizations.of(context)!.translate('phone_invalid_format') ??
+                                'Please enter a valid phone number for this country';
                           }
                           return null;
                         },
+                        autofillHints: [AutofillHints.telephoneNumber],
                       ),
                     ),
                     SizedBox(width: 16),
@@ -791,8 +1015,30 @@ class _InvitationScreenState extends State<InvitationScreen> {
           ],
         ),
         SizedBox(height: 8),
+        // Country-specific hint
+        Padding(
+          padding: const EdgeInsets.only(left: 4.0),
+          child: Text(
+            _getCountryPhoneHint(),
+            style: TextStyle(
+              fontSize: 12,
+              color: Colors.grey[600],
+            ),
+          ),
+        ),
       ],
     );
+  }
+
+  String _getCountryPhoneHint() {
+    final Map<String, String> hints = {
+      '60': 'Example: 123456789 (9 digits)',
+      '65': 'Example: 91234567 (8 digits)',
+      '1': 'Example: (123) 456-7890 (10 digits)',
+      '44': 'Example: 7123456789 (10-11 digits)',
+      '91': 'Example: 9876543210 (10 digits)',
+    };
+    return hints[_selectedCountryCode] ?? 'Enter phone number without country code';
   }
 
   Widget _buildEmailField() {
@@ -824,7 +1070,7 @@ class _InvitationScreenState extends State<InvitationScreen> {
                   controller: _emailController,
                   keyboardType: TextInputType.emailAddress,
                   decoration: InputDecoration(
-                    hintText: AppLocalizations.of(context)!.translate('caregiver_email_hint'), // Reusing caregiver hint or just 'Enter email'
+                    hintText: AppLocalizations.of(context)!.translate('caregiver_email_hint'),
                     border: InputBorder.none,
                     hintStyle: TextStyle(color: Colors.grey.shade500, fontSize: 16),
                   ),
@@ -834,10 +1080,12 @@ class _InvitationScreenState extends State<InvitationScreen> {
                       return AppLocalizations.of(context)!.translate('email_required');
                     }
                     if (!_isValidEmail(value.trim())) {
-                      return AppLocalizations.of(context)!.translate('email_required');
+                      return AppLocalizations.of(context)!.translate('email_invalid_format') ??
+                          'Please enter a valid email address';
                     }
                     return null;
                   },
+                  autofillHints: [AutofillHints.email],
                 ),
               ),
               SizedBox(width: 16),

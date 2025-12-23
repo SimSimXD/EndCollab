@@ -68,37 +68,36 @@ class _ManageConnectionsState extends State<ManageConnections> {
     }
   }
 
-  Future<void> _removeConnection(String connectionId, String collectionName, String connectionType) async {
+  Future<void> _removeConnection(String connectionUserId, String collectionName) async {
     try {
       final User? user = FirebaseAuth.instance.currentUser;
       if (user == null) return;
 
-      // Remove from user's connections
+      final currentUserId = user.uid;
+
+      // 1) Remove from CURRENT user's connections
       await FirebaseFirestore.instance
           .collection('users')
-          .doc(user.uid)
+          .doc(currentUserId)
           .collection(collectionName)
-          .doc(connectionId)
+          .doc(connectionUserId)
           .delete();
 
-      // Remove reciprocal connection
+      // 2) Remove RECIPROCAL connection from the OTHER user
       final reciprocalCollection = collectionName == 'elderlyConnections'
           ? 'caregiverConnections'
           : 'elderlyConnections';
 
-      final reciprocalUserId = collectionName == 'elderlyConnections' ? user.uid : connectionId;
-
       await FirebaseFirestore.instance
           .collection('users')
-          .doc(connectionId)
+          .doc(connectionUserId)
           .collection(reciprocalCollection)
-          .doc(reciprocalUserId)
+          .doc(currentUserId)
           .delete();
 
-      // Reload the connections
+      // Reload the connections for this screen
       await _loadConnections();
 
-      if (!mounted) return;
       if (!mounted) return;
       ScaffoldMessenger.of(context).showSnackBar(
         SnackBar(
@@ -166,7 +165,7 @@ class _ManageConnectionsState extends State<ManageConnections> {
             onPressed: () async {
               Navigator.pop(context);
               final collection = type == 'elderly' ? 'elderlyConnections' : 'caregiverConnections';
-              await _removeConnection(userId, collection, type);
+              await _removeConnection(userId, collection);
             },
             child: Text(AppLocalizations.of(context)!.translate('remove_btn'), style: TextStyle(fontWeight: FontWeight.w600)),
           ),

@@ -5,7 +5,9 @@ import 'signup.dart';
 import '../services/app_localizations.dart';
 
 class LoginPage extends StatefulWidget {
-  const LoginPage({super.key});
+  final bool hasPendingInvitation;
+  
+  const LoginPage({super.key, this.hasPendingInvitation = false});
 
   @override
   State<LoginPage> createState() => _LoginPageState();
