@@ -106,7 +106,7 @@ class _NutritionAnalyticsPageState extends State<NutritionAnalyticsPage> {
   double _calculateAgeBasedCalorieGoal(int? age) {
     if (age == null) return 2000.0; // Default if age not set
 
-    // Age-based calorie recommendations (approximate daily needs for sedentary adults)
+    // Age-based calorie recommendations
     if (age <= 2) return 1000.0; // Toddlers
     if (age <= 8) return 1400.0; // Children
     if (age <= 13) return 2000.0; // Pre-teens
@@ -198,7 +198,7 @@ class _NutritionAnalyticsPageState extends State<NutritionAnalyticsPage> {
   }
 
   void _prepareChartData() {
-    // Pie chart data for macronutrients (only if there are calories)
+    // Pie chart data for macronutrients
     if (_totalCalories > 0) {
       _pieChartData = [
         NutritionData('Protein', _totalProtein * 4, Colors.blue),
@@ -300,7 +300,6 @@ class _NutritionAnalyticsPageState extends State<NutritionAnalyticsPage> {
     final sortedMonths = monthlyCalories.keys.toList()
       ..sort((a, b) => DateFormat('MMM yyyy').parse(a).compareTo(DateFormat('MMM yyyy').parse(b)));
 
-    // Take last 12 months or all if less
     final displayMonths = sortedMonths.length > 12 ? sortedMonths.sublist(sortedMonths.length - 12) : sortedMonths;
 
     for (var month in displayMonths) {
@@ -487,7 +486,7 @@ class _NutritionAnalyticsPageState extends State<NutritionAnalyticsPage> {
     final percentageText = "(${caloriePercentage.toInt()}% of recommended)";
 
     if (_isElderly) {
-      // SIMPLIFIED for elderly
+      // for elderly
       if (caloriePercentage < 50) {
         title = "Too Little Food";
         message = "You're eating too little. This can cause weakness.";
@@ -530,7 +529,7 @@ class _NutritionAnalyticsPageState extends State<NutritionAnalyticsPage> {
         ];
       }
     } else if (age == null || age < 18) {
-      // For children and teenagers (unchanged)
+      // for children and teenagers
       if (caloriePercentage < 50) {
         title = "Growing Bodies Need Energy";
         message = "As a $ageGroup, your $calorieText is $percentageText. Adequate calories are crucial for growth and development.";
@@ -560,7 +559,7 @@ class _NutritionAnalyticsPageState extends State<NutritionAnalyticsPage> {
         ];
       }
     } else {
-      // For adults (18-64) (unchanged)
+      // for adults (18-64)
       if (caloriePercentage < 50) {
         title = "Low Calorie Intake";
         message = "Your $calorieText is $percentageText. Consider increasing your intake with nutrient-rich foods.";
@@ -923,7 +922,7 @@ class _NutritionAnalyticsPageState extends State<NutritionAnalyticsPage> {
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-            // Personalization Header (Simplified for elderly)
+            // Personalization Header
             if (_userName != null || _userAge != null)
               _buildPersonalizedHeader(),
 
@@ -933,7 +932,7 @@ class _NutritionAnalyticsPageState extends State<NutritionAnalyticsPage> {
 
             // Show content based on whether there are meals
             if (filteredMeals.isNotEmpty) ...[
-              // Show analytics if there are meals AND it's a time-based filter
+              // Show analytics if there are meals and time-based filter
               if (isTimeBasedFilter)
                 _buildAnalyticsSection()
               else
@@ -1143,7 +1142,7 @@ class _NutritionAnalyticsPageState extends State<NutritionAnalyticsPage> {
             ),
             const SizedBox(height: 12),
 
-            // Macronutrient Progress (placeholder)
+            // Macronutrient Progress
             Row(
               children: [
                 Expanded(
@@ -1204,7 +1203,7 @@ class _NutritionAnalyticsPageState extends State<NutritionAnalyticsPage> {
       displayFat = _totalFat / filterDays;
     }
 
-    // Calculate percentages of GOAL
+    // Calculate percentages of goal
     final double caloriePercentage =
     _totalCalories > 0 ? (displayCalories / _dailyCalorieGoal) * 100 : 0.0;
     final double proteinPercentage =
@@ -1302,7 +1301,7 @@ class _NutritionAnalyticsPageState extends State<NutritionAnalyticsPage> {
           ),
           const SizedBox(height: 16),
 
-          // Calorie Status Alert (only if extreme)
+          // Calorie Status Alert
           if (caloriePercentage < 50 || caloriePercentage > 150)
             Container(
               padding: const EdgeInsets.all(12),
@@ -1614,7 +1613,7 @@ class _NutritionAnalyticsPageState extends State<NutritionAnalyticsPage> {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        // Pie Chart Section (for everyone)
+        // Pie Chart Section
         Container(
           padding: const EdgeInsets.all(16),
           decoration: BoxDecoration(
@@ -2232,7 +2231,7 @@ class _NutritionAnalyticsPageState extends State<NutritionAnalyticsPage> {
   }
 }
 
-// Data Models for Analytics (Keep these separate from MealLog)
+// Data Models for Analytics
 class NutritionData {
   final String category;
   final double value;
