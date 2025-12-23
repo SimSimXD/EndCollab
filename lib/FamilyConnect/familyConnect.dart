@@ -725,13 +725,13 @@ class _FamilyConnectScreenState extends State<FamilyConnectScreen> with SingleTi
         ),
 
         // Notifications icon with SOS alert badge
-        _buildNotificationBell(),
+        _buildNotificationIcons(),
       ],
     );
   }
 
-  // ---------------- NOTIFICATION BELL WITH BADGE ----------------
-  Widget _buildNotificationBell() {
+  // ---------------- NOTIFICATION ICONS (BELL + HISTORY) ----------------
+  Widget _buildNotificationIcons() {
     final Color iconColor = const Color(0xFF2E96B2);
 
     final user = FirebaseAuth.instance.currentUser;
@@ -740,37 +740,55 @@ class _FamilyConnectScreenState extends State<FamilyConnectScreen> with SingleTi
         icon: Icon(Icons.notifications_none_outlined, color: iconColor, size: 35),
         onPressed: () {
           Navigator.of(context).push(
-            MaterialPageRoute(builder: (_) => NotificationsScreen()),
+            MaterialPageRoute(builder: (_) => NotificationsScreen(showActiveOnly: true)),
           );
         },
       );
     }
 
-    // Query notifications with active SOS alerts
+    // Query all notifications to count active SOS alerts + unread notifications
     return StreamBuilder<QuerySnapshot>(
       stream: FirebaseFirestore.instance
           .collection('users')
           .doc(user.uid)
           .collection('notifications')
-          .where('type', isEqualTo: 'sos_alert')
+          .orderBy('timestamp', descending: true)
           .snapshots(),
       builder: (context, snapshot) {
         int activeSOSCount = 0;
+        int unreadCount = 0;
 
         if (snapshot.hasData && snapshot.data != null) {
-          // Count notifications where sosData.status is 'active'
-          activeSOSCount = snapshot.data!.docs.where((doc) {
+          snapshot.data!.docs.forEach((doc) {
             final data = doc.data() as Map<String, dynamic>;
+            final isRead = data['read'] ?? false;
+            final type = data['type'] ?? 'general';
             final sosData = data['sosData'] as Map<String, dynamic>?;
-            final status = sosData?['status'] as String?;
-            return status == 'active';
-          }).length;
+            final sosStatus = sosData?['status'] as String?;
+            final status = data['status'] ?? 'active';
+            
+            // Count active SOS alerts
+            if (type == 'sos_alert' && sosStatus == 'active') {
+              activeSOSCount++;
+            }
+            
+            // Count unread notifications from other modules (excluding inactive SOS)
+            if (type != 'sos_alert' && !isRead) {
+              unreadCount++;
+            }
+            // Also count active medication alerts even if read
+            if (type == 'medication_missed' && status == 'active' && !isRead) {
+              unreadCount++;
+            }
+          });
         }
 
+        final totalCount = activeSOSCount + unreadCount;
+        
         // Control animation based on notification count
-        if (activeSOSCount > 0 && !_shakeController.isAnimating) {
+        if (totalCount > 0 && !_shakeController.isAnimating) {
           _shakeController.repeat(reverse: true);
-        } else if (activeSOSCount == 0 && _shakeController.isAnimating) {
+        } else if (totalCount == 0 && _shakeController.isAnimating) {
           _shakeController.stop();
           _shakeController.reset();
         }
@@ -779,9 +797,9 @@ class _FamilyConnectScreenState extends State<FamilyConnectScreen> with SingleTi
           animation: _shakeController,
           builder: (context, child) {
             return Transform.scale(
-              scale: activeSOSCount > 0 ? _scaleAnimation.value : 1.0,
+              scale: totalCount > 0 ? _scaleAnimation.value : 1.0,
               child: Transform.rotate(
-                angle: activeSOSCount > 0 ? _shakeAnimation.value : 0.0,
+                angle: totalCount > 0 ? _shakeAnimation.value : 0.0,
                 child: Stack(
                   clipBehavior: Clip.none,
                   children: [
@@ -793,11 +811,11 @@ class _FamilyConnectScreenState extends State<FamilyConnectScreen> with SingleTi
                       ),
                       onPressed: () {
                         Navigator.of(context).push(
-                          MaterialPageRoute(builder: (_) => NotificationsScreen()),
+                          MaterialPageRoute(builder: (_) => NotificationsScreen(showActiveOnly: true)),
                         );
                       },
                     ),
-                    if (activeSOSCount > 0)
+                    if (totalCount > 0)
                       Positioned(
                         right: 4,
                         top: 4,
@@ -821,7 +839,7 @@ class _FamilyConnectScreenState extends State<FamilyConnectScreen> with SingleTi
                           ),
                           child: Center(
                             child: Text(
-                              activeSOSCount > 99 ? '99+' : '$activeSOSCount',
+                              totalCount > 99 ? '99+' : '$totalCount',
                               style: TextStyle(
                                 color: Colors.white,
                                 fontSize: 14,
