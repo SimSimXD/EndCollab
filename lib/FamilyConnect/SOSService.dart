@@ -222,6 +222,7 @@ class SOSService {
       await _firestore.collection('users').doc(userId).collection('sosHistory').doc(sosId).set(sosData);
 
       // Get all connections to notify
+      print("📱 [SOS] Notifying connections for user: $userId ($userName)");
       await _notifyConnections(userId, userName, sosData);
 
       // Start continuous location tracking
@@ -258,16 +259,31 @@ class SOSService {
       // Combine all connections
       List<String> allConnectionIds = [];
 
+      // Get connection IDs from elderlyConnections
+      // The document ID should be the user ID, but also check the elderlyUserId field as fallback
       for (var doc in elderlySnapshot.docs) {
-        allConnectionIds.add(doc.id);
+        final docData = doc.data();
+        // Use elderlyUserId field if available, otherwise use document ID
+        final connectionId = docData['elderlyUserId'] as String? ?? doc.id;
+        allConnectionIds.add(connectionId);
+        print("   - Elderly connection: doc.id=${doc.id}, elderlyUserId=${docData['elderlyUserId']}, using=$connectionId");
       }
 
+      // Get connection IDs from caregiverConnections
+      // The document ID should be the user ID, but also check the caregiverUserId field as fallback
       for (var doc in caregiverSnapshot.docs) {
-        allConnectionIds.add(doc.id);
+        final docData = doc.data();
+        // Use caregiverUserId field if available, otherwise use document ID
+        final connectionId = docData['caregiverUserId'] as String? ?? doc.id;
+        allConnectionIds.add(connectionId);
+        print("   - Caregiver connection: doc.id=${doc.id}, caregiverUserId=${docData['caregiverUserId']}, using=$connectionId");
       }
 
       // Remove duplicates
       allConnectionIds = allConnectionIds.toSet().toList();
+
+      print("📱 [SOS] Connection IDs to notify: ${allConnectionIds.length}");
+      print("   - Connection IDs: $allConnectionIds");
 
       // Send notification to each connection
       for (String connectionId in allConnectionIds) {
@@ -298,17 +314,22 @@ class SOSService {
       // Try OneSignal first, fallback to Cloud Functions
       bool useOneSignal = false;
       
+      print("📱 [SOS] Checking OneSignal availability...");
+      
       // Check if OneSignal is available
       try {
         // Import OneSignalService at top of file
         // ignore: avoid_slow_async_io
         final oneSignalService = await _checkOneSignalAvailable();
         useOneSignal = oneSignalService;
+        print("📱 [SOS] OneSignal available: $useOneSignal");
       } catch (e) {
         print("⚠️ [SOS] OneSignal not available, using Cloud Functions");
+        print("   - Error: $e");
       }
 
       if (useOneSignal) {
+        print("📱 [SOS] Using OneSignal for notifications");
         // Use OneSignal
         await _sendPushNotificationsViaOneSignal(
           connectionIds: connectionIds,
@@ -316,6 +337,7 @@ class SOSService {
           sosData: sosData,
         );
       } else {
+        print("📱 [SOS] Using Cloud Functions (FCM) for notifications");
         // Use Cloud Functions (existing method)
         List<String> fcmTokens = [];
 
@@ -377,45 +399,40 @@ class SOSService {
     required Map<String, dynamic> sosData,
   }) async {
     try {
-      List<String> playerIds = [];
-
-      // Get OneSignal Player IDs for all connections
-      for (String connectionId in connectionIds) {
-        String? playerId = await OneSignalService.getUserPlayerId(connectionId);
-        if (playerId != null && playerId.isNotEmpty) {
-          playerIds.add(playerId);
-        }
+      if (connectionIds.isEmpty) {
+        print("⚠️ [SOS] No connections to notify");
+        return;
       }
 
-      if (playerIds.isNotEmpty) {
-        final sosId = sosData['sosId'] as String? ?? '';
-        
-        print("📱 [SOS] Preparing to send OneSignal notifications:");
-        print("   - SOS ID: $sosId");
-        print("   - Sender: $senderName");
-        print("   - Player IDs found: ${playerIds.length}");
-        
-        await OneSignalService.sendNotification(
-          playerIds: playerIds,
-          title: '🚨 EMERGENCY SOS: $senderName',
-          body: '$senderName has activated an emergency SOS! Tap to view location.',
-          data: {
-            'type': 'sos_alert',
-            'sosId': sosId,
-            'senderName': senderName,
-            'senderUserId': sosData['userId'] as String? ?? '',
-            'latitude': (sosData['location'] as Map<String, dynamic>?)?['latitude']?.toString() ?? '0',
-            'longitude': (sosData['location'] as Map<String, dynamic>?)?['longitude']?.toString() ?? '0',
-            'timestamp': DateTime.now().toIso8601String(),
-          },
-        );
+      final sosId = sosData['sosId'] as String? ?? '';
+      
+      print("📱 [SOS] Starting OneSignal notification process:");
+      print("   - Total connections: ${connectionIds.length}");
+      print("   - Connection IDs (External User IDs): $connectionIds");
+      print("   - SOS ID: $sosId");
+      print("   - Sender: $senderName");
+      
+      // Use External User IDs (Firebase User IDs) directly
+      // No need to look up Player IDs - External User IDs work directly!
+      await OneSignalService.sendNotification(
+        externalUserIds: connectionIds, // Use Firebase User IDs directly
+        title: '🚨 EMERGENCY SOS: $senderName',
+        body: '$senderName has activated an emergency SOS! Tap to view location.',
+        data: {
+          'type': 'sos_alert',
+          'sosId': sosId,
+          'senderName': senderName,
+          'senderUserId': sosData['userId'] as String? ?? '',
+          'latitude': (sosData['location'] as Map<String, dynamic>?)?['latitude']?.toString() ?? '0',
+          'longitude': (sosData['location'] as Map<String, dynamic>?)?['longitude']?.toString() ?? '0',
+          'timestamp': DateTime.now().toIso8601String(),
+        },
+      );
 
-        print("✅ [SOS] OneSignal notification sent to ${playerIds.length} devices");
-      } else {
-        print("⚠️ [SOS] No OneSignal Player IDs found for connections");
-      }
-    } catch (e) {
+      print("✅ [SOS] OneSignal notification sent to ${connectionIds.length} connection(s)");
+    } catch (e, stackTrace) {
       print("❌ [SOS] Error sending OneSignal notifications: $e");
+      print("   - Stack trace: $stackTrace");
       // Fallback to Cloud Functions
       throw e;
     }
