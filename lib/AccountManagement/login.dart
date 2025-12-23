@@ -3,6 +3,7 @@ import 'package:firebase_auth/firebase_auth.dart';
 import '../home.dart';
 import 'signup.dart';
 import '../services/app_localizations.dart';
+import '../services/onesignal_service.dart';
 
 class LoginPage extends StatefulWidget {
   final bool hasPendingInvitation;
@@ -262,10 +263,20 @@ class _LoginPageState extends State<LoginPage> {
     setState(() => _isLoading = true);
 
     try {
-      await FirebaseAuth.instance.signInWithEmailAndPassword(
+      final userCredential = await FirebaseAuth.instance.signInWithEmailAndPassword(
         email: _emailController.text.trim(),
         password: _passwordController.text.trim(),
       );
+
+      // Set OneSignal External User ID after successful login
+      if (userCredential.user != null) {
+        try {
+          // Set External User ID for OneSignal
+          await OneSignalService.setExternalUserId(userCredential.user!.uid);
+        } catch (e) {
+          print('⚠️ [Login] Could not set OneSignal External User ID: $e');
+        }
+      }
 
       Navigator.pushReplacement(
         context,

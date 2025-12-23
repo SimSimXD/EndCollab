@@ -90,7 +90,6 @@ class _HomePageState extends State<HomePage> with SingleTickerProviderStateMixin
     fetchUserName();
     _listenToConnections(); // live updates
     _fetchReminders();
-    _fetchConnections(); // Added
     _setupReminderListener();
     _fetchAdherenceLogs();
     _ensureFCMTokenSaved(); // Ensure FCM token is saved after login
@@ -563,6 +562,7 @@ class _HomePageState extends State<HomePage> with SingleTickerProviderStateMixin
                         color: Color(0xFF1A1A1A),
                       ),
                     ),
+                  ),
                     if (widget.targetUserId != null) ...[
                       const SizedBox(width: 10),
                       Container(
@@ -587,13 +587,12 @@ class _HomePageState extends State<HomePage> with SingleTickerProviderStateMixin
                           ),
                         ),
                       ),
-                    ),
+                    ],
                   ],
-                ],
-              ),
-            ],
+                ),
+              ],
+            ),
           ),
-        ),
 
         // Bell icon with SOS alert badge on the RIGHT
         _buildNotificationBell(),
