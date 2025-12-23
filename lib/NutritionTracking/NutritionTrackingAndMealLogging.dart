@@ -5,8 +5,10 @@ import 'package:intl/intl.dart';
 import '../../../services/firebase_service.dart';
 import '../database/food_database.dart';
 import '../ReminderModule/notificationEntry.dart';
+import '../FamilyConnect/NotificationsScreen.dart';
 import '../../services/app_localizations.dart';
 import '../NutritionTracking/NutritionAnalytics.dart';
+
 
 // Export this class to be used by HomePage
 class NutritionMealPage extends StatefulWidget {
@@ -17,7 +19,8 @@ class NutritionMealPage extends StatefulWidget {
   State<NutritionMealPage> createState() => _NutritionMealPageState();
 }
 
-class _NutritionMealPageState extends State<NutritionMealPage> {
+class _NutritionMealPageState extends State<NutritionMealPage>
+    with SingleTickerProviderStateMixin { // ADD THIS MIXIN
   Map<String, List<MealLog>> mealLogs = {
     "Breakfast": [],
     "Lunch": [],
@@ -28,6 +31,11 @@ class _NutritionMealPageState extends State<NutritionMealPage> {
   final FirebaseAuth _auth = FirebaseAuth.instance;
   final FirebaseFirestore _firestore = FirebaseFirestore.instance;
   String userName = "";
+
+  // Animation controllers for notification bell (same as HomePage)
+  late AnimationController _shakeController;
+  late Animation<double> _shakeAnimation;
+  late Animation<double> _scaleAnimation;
 
   @override
   void initState() {
@@ -44,6 +52,24 @@ class _NutritionMealPageState extends State<NutritionMealPage> {
       // Fallback: fetch from Firebase if not passed
       _fetchUserName();
     }
+
+    // Initialize animations (same as HomePage)
+    _shakeController = AnimationController(
+      duration: const Duration(milliseconds: 300),
+      vsync: this, // Now 'this' works because we have the mixin
+    )..repeat(reverse: true);
+    _shakeAnimation = Tween<double>(begin: -0.15, end: 0.15).animate(
+      CurvedAnimation(parent: _shakeController, curve: Curves.easeInOut),
+    );
+    _scaleAnimation = Tween<double>(begin: 1.0, end: 1.15).animate(
+      CurvedAnimation(parent: _shakeController, curve: Curves.easeInOut),
+    );
+  }
+
+  @override
+  void dispose() {
+    _shakeController.dispose();
+    super.dispose();
   }
 
   // Fetch user name from Firebase (fallback only)
@@ -66,53 +92,193 @@ class _NutritionMealPageState extends State<NutritionMealPage> {
     }
   }
 
-  // ---------------- MODERN HEADER ----------------
+  // ---------------- MODERN HEADER
   Widget _modernHeader() {
-    return Row(
-      mainAxisAlignment: MainAxisAlignment.spaceBetween,
-      children: [
-        Container(
-          decoration: BoxDecoration(
-            shape: BoxShape.circle,
-            gradient: LinearGradient(
-              colors: [Color(0xFF2E96B2), Color(0xFF3AA8C6)],
-              begin: Alignment.topLeft,
-              end: Alignment.bottomRight,
-            ),
-            boxShadow: [
-              BoxShadow(
-                color: Color(0xFF2E96B2).withOpacity(0.3),
-                blurRadius: 8,
-                offset: Offset(0, 4),
-              ),
-            ],
-          ),
-          child: CircleAvatar(
-            radius: 22, // Slightly smaller
-            backgroundColor: Colors.transparent,
-            child: Icon(Icons.person, color: Colors.white, size: 24), // Smaller icon
-          ),
-        ),
-        const SizedBox(width: 12),
-        Expanded(
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Text(
-                userName,
-                style: TextStyle(
-                  fontSize: 20, // Smaller font
-                  fontWeight: FontWeight.bold,
-                  color: Color(0xFF1A1A1A),
+    return Container(
+      padding: EdgeInsets.only(top: 5),
+      child: Row(
+        mainAxisAlignment: MainAxisAlignment.spaceBetween,
+        children: [
+          SizedBox(width: 4),
+
+          Flexible(
+            flex: 0,
+            child: GestureDetector(
+              onTap: () {},
+              child: Container(
+                decoration: BoxDecoration(
+                  shape: BoxShape.circle,
+                  gradient: LinearGradient(
+                    colors: [Color(0xFF2E96B2), Color(0xFF3AA8C6)],
+                    begin: Alignment.topLeft,
+                    end: Alignment.bottomRight,
+                  ),
+                  boxShadow: [
+                    BoxShadow(
+                      color: Color(0xFF2E96B2).withOpacity(0.3),
+                      blurRadius: 8,
+                      offset: Offset(0, 4),
+                    ),
+                  ],
+                ),
+                child: CircleAvatar(
+                  radius: 24,
+                  backgroundColor: Colors.transparent,
+                  child: Icon(
+                    Icons.person,
+                    color: Colors.white,
+                    size: 28,
+                  ),
                 ),
               ),
-            ],
+            ),
           ),
-        ),
 
-        // clock reminder icon
-        const NotificationEntryButton(),
-      ],
+          const SizedBox(width: 12),
+
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Row(
+                  children: [
+                    Flexible(
+                      child: Text(
+                        userName,
+                        overflow: TextOverflow.ellipsis,
+                        maxLines: 1,
+                        style: TextStyle(
+                          fontSize: 24,
+                          fontWeight: FontWeight.bold,
+                          color: Color(0xFF1A1A1A),
+                        ),
+                      ),
+                    ),
+                  ],
+                ),
+              ],
+            ),
+          ),
+
+          _buildNotificationBell(),
+
+          SizedBox(width: 4),
+        ],
+      ),
+    );
+  }
+
+  Widget _buildNotificationBell() {
+    final user = FirebaseAuth.instance.currentUser;
+    if (user == null) {
+      return IconButton(
+        icon: Icon(Icons.notifications_none_outlined, color: Color(0xFF2E96B2), size: 35),
+        onPressed: () {
+          Navigator.of(context).push(
+            MaterialPageRoute(builder: (_) => NotificationsScreen()),
+          );
+        },
+      );
+    }
+
+    // Query notifications with active SOS alerts
+    return StreamBuilder<QuerySnapshot>(
+      stream: FirebaseFirestore.instance
+          .collection('users')
+          .doc(user.uid)
+          .collection('notifications')
+          .where('type', isEqualTo: 'sos_alert')
+          .snapshots(),
+      builder: (context, snapshot) {
+        int activeSOSCount = 0;
+
+        if (snapshot.hasData && snapshot.data != null) {
+          // Count notifications where sosData.status is 'active'
+          activeSOSCount = snapshot.data!.docs.where((doc) {
+            final data = doc.data() as Map<String, dynamic>;
+            final sosData = data['sosData'] as Map<String, dynamic>?;
+            final status = sosData?['status'] as String?;
+            return status == 'active';
+          }).length;
+        }
+
+        return _buildBellIcon(activeSOSCount);
+      },
+    );
+  }
+
+  // Helper method for the animated bell icon
+  Widget _buildBellIcon(int count) {
+    // Control animation based on notification count
+    if (count > 0 && !_shakeController.isAnimating) {
+      _shakeController.repeat(reverse: true);
+    } else if (count == 0 && _shakeController.isAnimating) {
+      _shakeController.stop();
+      _shakeController.reset();
+    }
+
+    return AnimatedBuilder(
+      animation: _shakeController,
+      builder: (context, child) {
+        return Transform.scale(
+          scale: count > 0 ? _scaleAnimation.value : 1.0,
+          child: Transform.rotate(
+            angle: count > 0 ? _shakeAnimation.value : 0.0,
+            child: Stack(
+              clipBehavior: Clip.none,
+              children: [
+                IconButton(
+                  icon: Icon(
+                    Icons.notifications_none_outlined,
+                    color: Color(0xFF2E96B2),
+                    size: 42,
+                  ),
+                  onPressed: () {
+                    Navigator.of(context).push(
+                      MaterialPageRoute(builder: (_) => NotificationsScreen()),
+                    );
+                  },
+                ),
+                if (count > 0)
+                  Positioned(
+                    right: 4,
+                    top: 4,
+                    child: Container(
+                      padding: EdgeInsets.symmetric(horizontal: 6, vertical: 4),
+                      decoration: BoxDecoration(
+                        color: Colors.red,
+                        shape: BoxShape.circle,
+                        border: Border.all(color: Colors.white, width: 2.5),
+                        boxShadow: [
+                          BoxShadow(
+                            color: Colors.red.withOpacity(0.5),
+                            blurRadius: 8,
+                            spreadRadius: 1,
+                          ),
+                        ],
+                      ),
+                      constraints: BoxConstraints(
+                        minWidth: 24,
+                        minHeight: 24,
+                      ),
+                      child: Center(
+                        child: Text(
+                          count > 99 ? '99+' : '$count',
+                          style: TextStyle(
+                            color: Colors.white,
+                            fontSize: 14,
+                            fontWeight: FontWeight.bold,
+                          ),
+                          textAlign: TextAlign.center,
+                        ),
+                      ),
+                    ),
+                  ),
+              ],
+            ),
+          ),
+        );
+      },
     );
   }
 
@@ -484,10 +650,10 @@ class _NutritionMealPageState extends State<NutritionMealPage> {
         ),
       ),
 
-      // FLOATING ACTION BUTTON for Summary with summary.png icon
+      // floating action button for Summary with summary.png icon
       floatingActionButton: Container(
-        width: 58,
-        height: 58,
+        width: 65,
+        height: 65,
         decoration: BoxDecoration(
           gradient: LinearGradient(
             colors: [Color(0xFF2E96B2), Color(0xFF3AA8C6)],
@@ -513,8 +679,8 @@ class _NutritionMealPageState extends State<NutritionMealPage> {
             child: Center(
               child: Image.asset(
                 "assets/icons/summary.png",
-                width: 40,
-                height: 40,
+                width: 50,
+                height: 50,
               ),
             ),
           ),
@@ -1198,6 +1364,7 @@ class _NutritionMealPageState extends State<NutritionMealPage> {
   }
 }
 
+
 //Meal log
 class MealLog {
   DateTime date;
@@ -1695,45 +1862,49 @@ class _DailySummaryPageState extends State<DailySummaryPage> {
   Widget _buildEmptyState() {
     String message = _getEmptyStateMessage();
 
-    return Center(
-      child: Column(
-        mainAxisAlignment: MainAxisAlignment.center,
-        children: [
-          Container(
-            width: 100, // Smaller
-            height: 100, // Smaller
-            decoration: BoxDecoration(
-              color: Color(0xFF2E96B2).withOpacity(0.1),
-              shape: BoxShape.circle,
-            ),
-            child: Icon(
-              Icons.restaurant_menu_outlined,
-              size: 50, // Smaller
-              color: Color(0xFF2E96B2).withOpacity(0.5),
-            ),
-          ),
-          const SizedBox(height: 20), // Reduced spacing
-          Text(
-            "No meals found",
-            style: TextStyle(
-              fontSize: 18, // Smaller font
-              color: Colors.grey[700],
-              fontWeight: FontWeight.w600,
-            ),
-          ),
-          const SizedBox(height: 6),
-          Padding(
-            padding: const EdgeInsets.symmetric(horizontal: 24.0),
-            child: Text(
-              message,
-              style: TextStyle(
-                color: Colors.grey[500],
-                fontSize: 12, // Smaller font
+    return Padding(
+      padding: const EdgeInsets.only(top: 60.0),
+      child: Center(
+        child: Column(
+          mainAxisAlignment: MainAxisAlignment.center,
+          children: [
+            Container(
+              width: 100,
+              height: 100,
+              decoration: BoxDecoration(
+                color: Color(0xFF2E96B2).withOpacity(0.1),
+                shape: BoxShape.circle,
               ),
-              textAlign: TextAlign.center,
+              child: Icon(
+                Icons.restaurant_menu_outlined,
+                size: 50,
+                color: Color(0xFF2E96B2).withOpacity(0.5),
+              ),
             ),
-          ),
-        ],
+            const SizedBox(height: 24),
+            Text(
+              "No meals found",
+              style: TextStyle(
+                fontSize: 20, // Slightly larger
+                color: Colors.grey[700],
+                fontWeight: FontWeight.w600,
+              ),
+            ),
+            const SizedBox(height: 12),
+            Padding(
+              padding: const EdgeInsets.symmetric(horizontal: 32.0), // More horizontal padding
+              child: Text(
+                message,
+                style: TextStyle(
+                  color: Colors.grey[600],
+                  fontSize: 14,
+                  height: 1.4,
+                ),
+                textAlign: TextAlign.center,
+              ),
+            ),
+          ],
+        ),
       ),
     );
   }
@@ -2082,43 +2253,6 @@ class _DailySummaryPageState extends State<DailySummaryPage> {
             ),
           ),
           const SizedBox(height: 12),
-
-          // Simple Suggestions
-          if (recommendations.isNotEmpty)
-            Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Text(
-                  "Recommendations:",
-                  style: TextStyle(
-                    fontSize: 14,
-                    fontWeight: FontWeight.w600,
-                    color: Colors.grey[700],
-                  ),
-                ),
-                const SizedBox(height: 8),
-                ...recommendations.take(3).map((recommendation) => Padding(
-                  padding: const EdgeInsets.only(bottom: 6),
-                  child: Row(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Icon(Icons.check_circle_rounded, color: Color(0xFF2E96B2), size: 16),
-                      const SizedBox(width: 6),
-                      Expanded(
-                        child: Text(
-                          recommendation,
-                          style: TextStyle(
-                            fontSize: 13,
-                            color: Colors.grey[700],
-                          ),
-                        ),
-                      ),
-                    ],
-                  ),
-                )),
-                const SizedBox(height: 12),
-              ],
-            ),
 
           // Macronutrient Summary
           Text(

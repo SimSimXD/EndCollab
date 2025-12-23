@@ -732,9 +732,9 @@ class _HydrationTrackerPageState extends State<HydrationTrackerPage> {
                   padding: const EdgeInsets.all(16.0),
                   child: Column(
                     children: [
-                      // Progress Circle with Celebration Badge
+                      // Progress Circle with Celebration Badge - ENLARGED
                       Container(
-                        padding: EdgeInsets.all(16),
+                        padding: EdgeInsets.all(20),
                         decoration: BoxDecoration(
                           color: Colors.white,
                           borderRadius: BorderRadius.circular(20),
@@ -751,62 +751,66 @@ class _HydrationTrackerPageState extends State<HydrationTrackerPage> {
                             Stack(
                               alignment: Alignment.center,
                               children: [
-                                // progress circle
                                 SizedBox(
-                                  width: 200,
-                                  height: 200,
+                                  width: 290, // Increased from 200
+                                  height: 290, // Increased from 200
                                   child: CircularProgressIndicator(
                                     value: progress,
-                                    strokeWidth: 12,
+                                    strokeWidth: 14, // Slightly thicker stroke
                                     backgroundColor: Colors.grey.shade200,
                                     color: goalReached ? Colors.green : Color(0xFF2E96B2),
                                   ),
                                 ),
                                 Column(
+                                  mainAxisSize: MainAxisSize.min,
                                   children: [
                                     if (goalReached) ...[
-                                      Icon(
-                                        Icons.celebration_rounded,
-                                        color: Colors.amber,
-                                        size: 36,
+                                      Container(
+                                        margin: EdgeInsets.only(bottom: 4),
+                                        child: Icon(
+                                          Icons.celebration_rounded,
+                                          color: Colors.amber,
+                                          size: 50, // Slightly larger
+                                        ),
                                       ),
-                                      SizedBox(height: 6),
                                     ],
                                     Text(
                                       "$currentIntake ml",
                                       style: TextStyle(
-                                        fontSize: goalReached ? 20 : 22,
+                                        fontSize: goalReached ? 24 : 26, // Larger font
                                         fontWeight: FontWeight.bold,
                                         color: goalReached ? Colors.green : Color(0xFF2E96B2),
                                       ),
                                     ),
-                                    SizedBox(height: 4),
+                                    SizedBox(height: 6),
                                     Text(
                                       "of $dailyGoal ml",
                                       style: TextStyle(
-                                        fontSize: 13,
+                                        fontSize: 18, // Larger font
                                         color: Colors.grey.shade600,
                                       ),
                                     ),
-                                    SizedBox(height: 12),
+                                    SizedBox(height: 14),
                                     Container(
-                                      padding: EdgeInsets.symmetric(horizontal: 14, vertical: 6),
+                                      padding: EdgeInsets.symmetric(horizontal: 16, vertical: 8),
                                       decoration: BoxDecoration(
                                         color: goalReached ? Colors.green.withOpacity(0.1) : Color(0xFF2E96B2).withOpacity(0.1),
-                                        borderRadius: BorderRadius.circular(16),
+                                        borderRadius: BorderRadius.circular(18),
                                       ),
                                       child: Row(
                                         mainAxisSize: MainAxisSize.min,
                                         children: [
                                           if (goalReached)
-                                            Icon(Icons.check_circle_rounded, color: Colors.green, size: 16),
-                                          SizedBox(width: goalReached ? 5 : 0),
+                                            Icon(Icons.check_circle_rounded, color: Colors.green, size: 18),
+                                          SizedBox(width: goalReached ? 6 : 0),
                                           Text(
-                                            goalReached ? "${AppLocalizations.of(context)!.translate('goal_completed')} 🎉" : "${(progress * 100).toStringAsFixed(1)}% ${AppLocalizations.of(context)!.translate('complete')}",
+                                            goalReached
+                                                ? "${AppLocalizations.of(context)!.translate('goal_completed')} 🎉"
+                                                : "${(progress * 100).toStringAsFixed(1)}% ${AppLocalizations.of(context)!.translate('complete')}",
                                             style: TextStyle(
                                               color: goalReached ? Colors.green : Color(0xFF2E96B2),
                                               fontWeight: FontWeight.w600,
-                                              fontSize: 12,
+                                              fontSize: 13,
                                             ),
                                           ),
                                         ],
@@ -816,11 +820,11 @@ class _HydrationTrackerPageState extends State<HydrationTrackerPage> {
                                 ),
                               ],
                             ),
-                            SizedBox(height: 16),
+                            SizedBox(height: 20),
 
                             // Glasses Left Info
                             Container(
-                              padding: EdgeInsets.all(12),
+                              padding: EdgeInsets.all(14),
                               decoration: BoxDecoration(
                                 color: goalReached ? Color(0xFFE8F5E8) : Color(0xFFFFF9E7),
                                 borderRadius: BorderRadius.circular(14),
@@ -833,9 +837,9 @@ class _HydrationTrackerPageState extends State<HydrationTrackerPage> {
                                   Icon(
                                     goalReached ? Icons.celebration_rounded : Icons.info_rounded,
                                     color: goalReached ? Colors.green : Colors.amber,
-                                    size: 18,
+                                    size: 20,
                                   ),
-                                  SizedBox(width: 8),
+                                  SizedBox(width: 10),
                                   Expanded(
                                     child: Column(
                                       crossAxisAlignment: CrossAxisAlignment.start,
@@ -845,17 +849,17 @@ class _HydrationTrackerPageState extends State<HydrationTrackerPage> {
                                           style: TextStyle(
                                             fontWeight: FontWeight.bold,
                                             color: goalReached ? Colors.green.shade800 : Colors.amber.shade800,
-                                            fontSize: 14,
+                                            fontSize: 16,
                                           ),
                                         ),
-                                        SizedBox(height: 2),
+                                        SizedBox(height: 4),
                                         Text(
                                           goalReached
                                               ? "${AppLocalizations.of(context)!.translate('goal_crushed')} 💪"
                                               : "$glassesLeft ${AppLocalizations.of(context)!.translate('glasses_left_msg')}",
                                           style: TextStyle(
                                             color: goalReached ? Colors.green.shade800 : Colors.amber.shade800,
-                                            fontSize: 12,
+                                            fontSize: 14,
                                           ),
                                         ),
                                       ],
@@ -873,7 +877,7 @@ class _HydrationTrackerPageState extends State<HydrationTrackerPage> {
                       // Achievement Badge Section
                       if (goalReached)
                         Container(
-                          padding: EdgeInsets.all(14),
+                          padding: EdgeInsets.all(16),
                           decoration: BoxDecoration(
                             gradient: LinearGradient(
                               colors: [Colors.amber.shade100, Colors.orange.shade100],
@@ -886,8 +890,8 @@ class _HydrationTrackerPageState extends State<HydrationTrackerPage> {
                           child: Row(
                             children: [
                               Container(
-                                width: 50,
-                                height: 50,
+                                width: 55,
+                                height: 55,
                                 decoration: BoxDecoration(
                                   color: Colors.amber,
                                   shape: BoxShape.circle,
@@ -902,10 +906,10 @@ class _HydrationTrackerPageState extends State<HydrationTrackerPage> {
                                 child: Icon(
                                   Icons.emoji_events_rounded,
                                   color: Colors.white,
-                                  size: 26,
+                                  size: 28,
                                 ),
                               ),
-                              SizedBox(width: 12),
+                              SizedBox(width: 14),
                               Expanded(
                                 child: Column(
                                   crossAxisAlignment: CrossAxisAlignment.start,
@@ -913,16 +917,16 @@ class _HydrationTrackerPageState extends State<HydrationTrackerPage> {
                                     Text(
                                       "Hydration Champion!",
                                       style: TextStyle(
-                                        fontSize: 14,
+                                        fontSize: 16,
                                         fontWeight: FontWeight.bold,
                                         color: Colors.orange.shade900,
                                       ),
                                     ),
-                                    SizedBox(height: 2),
+                                    SizedBox(height: 4),
                                     Text(
                                       "You've reached your daily water goal. Keep up the great work!",
                                       style: TextStyle(
-                                        fontSize: 12,
+                                        fontSize: 13,
                                         color: Colors.orange.shade800,
                                       ),
                                       maxLines: 2,
