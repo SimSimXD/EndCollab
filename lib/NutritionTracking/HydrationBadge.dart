@@ -42,8 +42,8 @@ class _HydrationBadgePageState extends State<HydrationBadgePage> {
       final today = DateTime.now();
       _todayStr = DateFormat('yyyy-MM-dd').format(today);
 
-      // ========== 1. Load YOUR PERMANENT badges ==========
-      // Your existing permanent badges: custom_pour, first_drop, goal_setter
+      // load permanent badges
+      // Existing permanent badges: custom_pour, first_drop, goal_setter
       final permanentBadges = [
         {
           'id': 'first_drop',
@@ -93,7 +93,7 @@ class _HydrationBadgePageState extends State<HydrationBadgePage> {
         };
       }).toList();
 
-      // ========== 2. Load TODAY'S hydration data ==========
+      // load hydration data
       final hydrationDoc = await _firestore
           .collection('users')
           .doc(user.uid)
@@ -113,7 +113,7 @@ class _HydrationBadgePageState extends State<HydrationBadgePage> {
         _dailyGoal = userDoc.data()!['dailyWaterGoal'] as int;
       }
 
-      // ========== 3. Load TODAY'S earned daily badges ==========
+      // load today earned daily badges
       final todayBadgesSnapshot = await _firestore
           .collection('users')
           .doc(user.uid)
@@ -135,13 +135,13 @@ class _HydrationBadgePageState extends State<HydrationBadgePage> {
         };
       }).toList();
 
-      // ========== 4. Calculate hydration streak ==========
+      // calculate hydration streak
       await _calculateStreak(user.uid);
 
-      // ========== 5. Generate YOUR DAILY challenges ==========
+      // generate daily challenges
       await _generateDailyChallenges();
 
-      // ========== 6. Check for new daily badge unlocks ==========
+      // checks for new daily badge unlocks
       await _checkForDailyBadgeUnlocks(user.uid);
 
     } catch (e) {
@@ -196,7 +196,7 @@ class _HydrationBadgePageState extends State<HydrationBadgePage> {
 
   Future<void> _generateDailyChallenges() async {
     try {
-      // Your existing daily challenges: consistency_streak, daily_goal, glass_collector, half_goal, morning_starter
+      // Existing daily challenges: consistency_streak, daily_goal, glass_collector, half_goal, morning_starter
       final dailyChallenges = [
         {
           'id': 'daily_goal',
