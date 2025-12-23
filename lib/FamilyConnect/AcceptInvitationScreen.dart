@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:firebase_auth/firebase_auth.dart';
 import 'package:cloud_firestore/cloud_firestore.dart';
@@ -17,6 +18,7 @@ class AcceptInvitationScreen extends StatefulWidget {
 class _AcceptInvitationScreenState extends State<AcceptInvitationScreen> {
   Map<String, dynamic>? _invitationData;
   Map<String, dynamic>? _inviterData;
+  DocumentSnapshot? currentUserDoc; // Cache current user doc to avoid refetching
   bool _isLoading = true;
   bool _isProcessing = false;
   final Color primaryColor = const Color(0xFF2E96B2);
@@ -29,11 +31,17 @@ class _AcceptInvitationScreenState extends State<AcceptInvitationScreen> {
 
   Future<void> _fetchInvitationData() async {
     try {
-      // Fetch invitation document first
+      // Fetch invitation document first with timeout
       DocumentSnapshot invitationDoc = await FirebaseFirestore.instance
           .collection('invitations')
           .doc(widget.invitationId)
-          .get();
+          .get()
+          .timeout(
+            const Duration(seconds: 10),
+            onTimeout: () {
+              throw TimeoutException('Invitation fetch timed out');
+            },
+          );
 
       if (!invitationDoc.exists) {
         setState(() {
@@ -75,7 +83,6 @@ class _AcceptInvitationScreenState extends State<AcceptInvitationScreen> {
       
       // Execute all queries in parallel
       DocumentSnapshot? inviterDoc;
-      DocumentSnapshot? currentUserDoc;
       
       if (futures.isNotEmpty) {
         final results = await Future.wait(futures);
@@ -94,8 +101,9 @@ class _AcceptInvitationScreenState extends State<AcceptInvitationScreen> {
       }
       
       // Validate current user matches invitation target (if logged in)
-      if (currentUser != null && currentUserDoc != null && currentUserDoc.exists) {
-        final currentData = currentUserDoc.data() as Map<String, dynamic>? ?? {};
+      // Always validate, even during auto-accept, to prevent wrong users from accepting
+      if (currentUser != null && currentUserDoc != null && currentUserDoc!.exists) {
+        final currentData = currentUserDoc!.data() as Map<String, dynamic>? ?? {};
         final currentEmail = (currentData['UserEmail']?.toString() ?? currentUser.email ?? '').toLowerCase();
         final currentPhone = currentData['UserContact']?.toString() ?? currentData['phone']?.toString() ?? '';
 
@@ -109,7 +117,9 @@ class _AcceptInvitationScreenState extends State<AcceptInvitationScreen> {
           setState(() {
             _isLoading = false;
           });
-          _showError(AppLocalizations.of(context)!.translate('invitation_wrong_recipient'));
+          
+          // Show dialog instead of error message
+          _showWrongUserDialog();
           return;
         }
       }
@@ -157,52 +167,53 @@ class _AcceptInvitationScreenState extends State<AcceptInvitationScreen> {
   }
 
   // Check if users are already connected (as elderly or caregiver)
+  // Optimized with parallel queries for faster execution
   Future<String?> _checkExistingConnection(String currentUserId, String otherUserId) async {
     try {
-      // Check if current user already has the inviter as elderly or caregiver
-      final currentUserElderlyConnections = await FirebaseFirestore.instance
-          .collection('users')
-          .doc(currentUserId)
-          .collection('elderlyConnections')
-          .doc(otherUserId)
-          .get();
+      // Execute all connection checks in parallel for faster response
+      final futures = [
+        // Check if current user already has the inviter as elderly
+        FirebaseFirestore.instance
+            .collection('users')
+            .doc(currentUserId)
+            .collection('elderlyConnections')
+            .doc(otherUserId)
+            .get(),
+        // Check if current user already has the inviter as caregiver
+        FirebaseFirestore.instance
+            .collection('users')
+            .doc(currentUserId)
+            .collection('caregiverConnections')
+            .doc(otherUserId)
+            .get(),
+        // Check if inviter already has current user as elderly
+        FirebaseFirestore.instance
+            .collection('users')
+            .doc(otherUserId)
+            .collection('elderlyConnections')
+            .doc(currentUserId)
+            .get(),
+        // Check if inviter already has current user as caregiver
+        FirebaseFirestore.instance
+            .collection('users')
+            .doc(otherUserId)
+            .collection('caregiverConnections')
+            .doc(currentUserId)
+            .get(),
+      ];
 
-      if (currentUserElderlyConnections.exists) {
-        return 'elderly'; // Current user already has inviter as elderly
-      }
+      final results = await Future.wait(futures);
 
-      final currentUserCaregiverConnections = await FirebaseFirestore.instance
-          .collection('users')
-          .doc(currentUserId)
-          .collection('caregiverConnections')
-          .doc(otherUserId)
-          .get();
+      // Check results in order
+      if (results[0].exists) return 'elderly';
+      if (results[1].exists) return 'caregiver';
+      if (results[2].exists) return 'elderly';
+      if (results[3].exists) return 'caregiver';
 
-      if (currentUserCaregiverConnections.exists) {
-        return 'caregiver'; // Current user already has inviter as caregiver
-      }
-
-      // Check if inviter already has current user as elderly or caregiver
-      final inviterElderlyConnections = await FirebaseFirestore.instance
-          .collection('users')
-          .doc(otherUserId)
-          .collection('elderlyConnections')
-          .doc(currentUserId)
-          .get();
-
-      if (inviterElderlyConnections.exists) {
-        return 'elderly'; // Inviter already has current user as elderly
-      }
-
-      final inviterCaregiverConnections = await FirebaseFirestore.instance
-          .collection('users')
-          .doc(otherUserId)
-          .collection('caregiverConnections')
-          .doc(currentUserId)
-          .get();
-
-      if (inviterCaregiverConnections.exists) {
-        return 'caregiver'; // Inviter already has current user as caregiver
+      // Skip phone number check for auto-accept to speed up (fail open)
+      // Phone check is expensive and can cause delays
+      if (widget.autoAccept) {
+        return null; // Allow connection during auto-accept
       }
 
       // Also check by phone number in case phone numbers match but user IDs differ
@@ -221,7 +232,7 @@ class _AcceptInvitationScreenState extends State<AcceptInvitationScreen> {
           return 'caregiver'; // Same phone number
         }
 
-        // Check connections by phone number
+        // Check connections by phone number (only if not auto-accept)
         String? phoneConnection = await _checkExistingConnectionByPhone(
           currentUserId, 
           otherUserId, 
@@ -306,14 +317,66 @@ class _AcceptInvitationScreenState extends State<AcceptInvitationScreen> {
         return;
       }
 
-      // Verify current user matches invitation email
-      if (currentUser.email?.toLowerCase() != _invitationData!['toEmail']?.toLowerCase()) {
+      final String targetUserType = _invitationData!['targetUserType'] ?? 'elderly';
+      final String fromUserId = _invitationData!['fromUserId'];
+      final String currentUserId = currentUser.uid;
+
+      // Get current user data from users collection (reuse if already fetched)
+      Map<String, dynamic> currentUserData;
+      if (currentUserDoc != null && currentUserDoc!.exists) {
+        // Reuse the document we already fetched
+        currentUserData = currentUserDoc!.data() as Map<String, dynamic>;
+      } else {
+        // Fetch if not already available
+        DocumentSnapshot currentUserDocSnapshot = await FirebaseFirestore.instance
+            .collection('users')
+            .doc(currentUserId)
+            .get();
+
+        if (!currentUserDocSnapshot.exists) {
+          setState(() {
+            _isLoading = false;
+            _isProcessing = false;
+          });
+          _showError(AppLocalizations.of(context)!.translate('profile_not_found'));
+          return;
+        }
+
+        currentUserData = currentUserDocSnapshot.data() as Map<String, dynamic>;
+      }
+
+      // Verify current user matches invitation email (more lenient check)
+      final invitationEmail = (_invitationData!['toEmail']?.toString() ?? '').toLowerCase();
+      final currentEmail = (currentUser.email ?? '').toLowerCase();
+      final currentUserEmail = (currentUserData['UserEmail']?.toString() ?? currentEmail).toLowerCase();
+      
+      // Allow if either email matches (Firebase email or Firestore UserEmail)
+      bool emailMatches = invitationEmail.isEmpty || 
+                          invitationEmail == currentEmail || 
+                          invitationEmail == currentUserEmail;
+      
+      if (!emailMatches && invitationEmail.isNotEmpty) {
         setState(() {
           _isLoading = false;
           _isProcessing = false;
         });
-        _showError(AppLocalizations.of(context)!.translate('invitation_wrong_email')
-            .replaceAll('{email}', _invitationData!['toEmail']));
+        // Show dialog instead of error message
+        _showWrongUserDialog();
+        return;
+      }
+      
+      // Also check phone number match
+      final invitationPhone = _invitationData!['targetPhone']?.toString() ?? '';
+      final currentPhone = currentUserData['UserContact']?.toString() ?? currentUserData['phone']?.toString() ?? '';
+      bool phoneMatches = invitationPhone.isEmpty || _phoneNumbersMatch(invitationPhone, currentPhone);
+      
+      if (!phoneMatches && invitationPhone.isNotEmpty) {
+        setState(() {
+          _isLoading = false;
+          _isProcessing = false;
+        });
+        // Show dialog instead of error message
+        _showWrongUserDialog();
         return;
       }
 
@@ -327,27 +390,6 @@ class _AcceptInvitationScreenState extends State<AcceptInvitationScreen> {
             .replaceAll('{status}', _invitationData!['status']));
         return;
       }
-
-      final String targetUserType = _invitationData!['targetUserType'] ?? 'elderly';
-      final String fromUserId = _invitationData!['fromUserId'];
-      final String currentUserId = currentUser.uid;
-
-      // Get current user data from users collection
-      DocumentSnapshot currentUserDoc = await FirebaseFirestore.instance
-          .collection('users')
-          .doc(currentUserId)
-          .get();
-
-      if (!currentUserDoc.exists) {
-        setState(() {
-          _isLoading = false;
-          _isProcessing = false;
-        });
-        _showError(AppLocalizations.of(context)!.translate('profile_not_found'));
-        return;
-      }
-
-      Map<String, dynamic> currentUserData = currentUserDoc.data() as Map<String, dynamic>;
 
       // Check if users are already connected
       String? existingConnectionType = await _checkExistingConnection(currentUserId, fromUserId);
@@ -606,6 +648,59 @@ class _AcceptInvitationScreenState extends State<AcceptInvitationScreen> {
       print("Error sharing elderly connections: $e");
       // Don't fail the whole process if sharing fails
     }
+  }
+
+  void _showWrongUserDialog() {
+    showDialog(
+      context: context,
+      barrierDismissible: false,
+      builder: (context) => AlertDialog(
+        shape: RoundedRectangleBorder(
+          borderRadius: BorderRadius.circular(20),
+        ),
+        title: Row(
+          children: [
+            Icon(Icons.warning_amber_rounded, color: Colors.orange, size: 28),
+            const SizedBox(width: 12),
+            Expanded(
+              child: Text(
+                AppLocalizations.of(context)!.translate('invitation_not_for_you_title') ?? 
+                'Invitation Not For You',
+                style: const TextStyle(
+                  fontSize: 20,
+                  fontWeight: FontWeight.bold,
+                ),
+              ),
+            ),
+          ],
+        ),
+        content: Text(
+          AppLocalizations.of(context)!.translate('invitation_not_for_you_message') ?? 
+          'This invitation was not sent to your account. Please ask the sender to send you a new invitation.',
+          style: const TextStyle(fontSize: 16),
+        ),
+        actions: [
+          TextButton(
+            onPressed: () {
+              Navigator.of(context).pop(); // Close dialog
+              // Navigate back to home page
+              Navigator.pushAndRemoveUntil(
+                context,
+                MaterialPageRoute(builder: (_) => HomePage()),
+                (route) => false,
+              );
+            },
+            child: Text(
+              AppLocalizations.of(context)!.translate('ok') ?? 'OK',
+              style: TextStyle(
+                color: primaryColor,
+                fontWeight: FontWeight.bold,
+              ),
+            ),
+          ),
+        ],
+      ),
+    );
   }
 
   void _showError(String message) {

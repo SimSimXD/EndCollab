@@ -7,7 +7,12 @@ import '../services/app_localizations.dart';
 import '../ReminderModule/safetyNet.dart';
 
 class NotificationsScreen extends StatefulWidget {
-  const NotificationsScreen({super.key});
+  final bool showActiveOnly; // true = show active SOS + unread, false = show inactive SOS + read
+  
+  const NotificationsScreen({
+    super.key,
+    this.showActiveOnly = true, // Default to showing active/unread notifications
+  });
 
   @override
   State<NotificationsScreen> createState() => _NotificationsScreenState();
@@ -15,7 +20,6 @@ class NotificationsScreen extends StatefulWidget {
 
 class _NotificationsScreenState extends State<NotificationsScreen> {
   final Color primaryColor = const Color(0xFF2E96B2);
-  bool _showHistory = false; // Toggle for showing all notifications vs filtered
   String _selectedRange = 'all'; // all, 7d, 30d
 
   Stream<QuerySnapshot<Map<String, dynamic>>> _notificationStream() {
@@ -37,8 +41,9 @@ class _NotificationsScreenState extends State<NotificationsScreen> {
       List<QueryDocumentSnapshot<Map<String, dynamic>>> notifications) {
     List<QueryDocumentSnapshot<Map<String, dynamic>>> filtered = notifications;
 
-    // If not showing history, filter to show only unread notifications and unsolved SOS
-    if (!_showHistory) {
+    // Filter based on showActiveOnly flag
+    if (widget.showActiveOnly) {
+      // Show: Active SOS alerts + Unread notifications from other modules
       filtered = notifications.where((doc) {
         final data = doc.data();
         final isRead = data['read'] ?? false;
@@ -47,11 +52,37 @@ class _NotificationsScreenState extends State<NotificationsScreen> {
         final sosStatus = sosData?['status'] as String?;
         final status = data['status'] ?? 'active';
         
-        // Show if unread OR if it's an unsolved SOS (status != 'inactive')
-        // OR if it's an active medication alert
+        // For SOS alerts: only show if status is 'active'
+        if (type == 'sos_alert') {
+          return sosStatus == 'active';
+        }
+        
+        // For other notifications: only show if unread
+        // OR if it's an active medication alert (even if read, show active ones)
         if (!isRead) return true;
-        if (type == 'sos_alert' && sosStatus != 'inactive') return true;
         if (type == 'medication_missed' && status == 'active') return true;
+        
+        return false;
+      }).toList();
+    } else {
+      // Show: Inactive SOS alerts + Read notifications from other modules
+      filtered = notifications.where((doc) {
+        final data = doc.data();
+        final isRead = data['read'] ?? false;
+        final type = data['type'] ?? 'general';
+        final sosData = data['sosData'] as Map<String, dynamic>?;
+        final sosStatus = sosData?['status'] as String?;
+        final status = data['status'] ?? 'active';
+        
+        // For SOS alerts: only show if status is 'inactive'
+        if (type == 'sos_alert') {
+          return sosStatus == 'inactive';
+        }
+        
+        // For other notifications: only show if read
+        // OR if it's a resolved medication alert
+        if (isRead) return true;
+        if (type == 'medication_missed' && status != 'active') return true;
         
         return false;
       }).toList();
@@ -126,30 +157,38 @@ class _NotificationsScreenState extends State<NotificationsScreen> {
         backgroundColor: primaryColor,
         foregroundColor: Colors.white,
         actions: [
-          IconButton(
-            icon: Icon(
-              _showHistory ? Icons.history : Icons.history_outlined,
-              color: Colors.white,
+          // Only show history toggle if viewing active notifications
+          // If viewing history, show a button to go back to active notifications
+          if (widget.showActiveOnly)
+            IconButton(
+              icon: Icon(Icons.history_outlined, color: Colors.white),
+              tooltip: AppLocalizations.of(context)!.translate('show_history') ?? 'Show history',
+              onPressed: () {
+                Navigator.of(context).pushReplacement(
+                  MaterialPageRoute(
+                    builder: (_) => NotificationsScreen(showActiveOnly: false),
+                  ),
+                );
+              },
+            )
+          else
+            IconButton(
+              icon: Icon(Icons.notifications_active, color: Colors.white),
+              tooltip: AppLocalizations.of(context)!.translate('show_active_notifications') ?? 'Show active notifications',
+              onPressed: () {
+                Navigator.of(context).pushReplacement(
+                  MaterialPageRoute(
+                    builder: (_) => NotificationsScreen(showActiveOnly: true),
+                  ),
+                );
+              },
             ),
-            tooltip: _showHistory 
-                ? AppLocalizations.of(context)!.translate('show_unread_only') ?? 'Show unread only'
-                : AppLocalizations.of(context)!.translate('show_history') ?? 'Show history',
-            onPressed: () {
-              setState(() {
-                _showHistory = !_showHistory;
-                // When switching to unread mode, reset range to all
-                if (!_showHistory) _selectedRange = 'all';
-              });
-            },
-          ),
           PopupMenuButton<String>(
             icon: const Icon(Icons.filter_alt, color: Colors.white),
             tooltip: 'Filter by date range',
             onSelected: (value) {
               setState(() {
                 _selectedRange = value;
-                // Ensure history view for range filters
-                if (value != 'all') _showHistory = true;
               });
             },
             itemBuilder: (context) => [
@@ -211,8 +250,8 @@ class _NotificationsScreenState extends State<NotificationsScreen> {
           final allNotifications = snapshot.data!.docs;
           final notifications = _processNotifications(allNotifications);
 
-          // History banner and range chips
-          final modeBanner = _showHistory
+          // History banner and range chips (only show when viewing history)
+          final modeBanner = !widget.showActiveOnly
               ? Container(
                   width: double.infinity,
                   padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
@@ -225,7 +264,7 @@ class _NotificationsScreenState extends State<NotificationsScreen> {
                           const Icon(Icons.history, color: Color(0xFF2E96B2)),
                           const SizedBox(width: 8),
                           Text(
-                            'Viewing notification history',
+                            AppLocalizations.of(context)!.translate('notification_history') ?? 'Notification History',
                             style: TextStyle(
                               color: Colors.grey[800],
                               fontWeight: FontWeight.w600,
@@ -253,15 +292,15 @@ class _NotificationsScreenState extends State<NotificationsScreen> {
                 mainAxisAlignment: MainAxisAlignment.center,
                 children: [
                   Icon(
-                    _showHistory ? Icons.notifications_off : Icons.inbox_outlined,
+                    widget.showActiveOnly ? Icons.inbox_outlined : Icons.notifications_off,
                     size: 80,
                     color: Colors.grey[400],
                   ),
                   const SizedBox(height: 16),
                   Text(
-                    _showHistory
-                        ? AppLocalizations.of(context)!.translate('no_notifications') ?? 'No notifications'
-                        : AppLocalizations.of(context)!.translate('no_unread_notifications') ?? 'No unread notifications',
+                    widget.showActiveOnly
+                        ? AppLocalizations.of(context)!.translate('no_unread_notifications') ?? 'No unread notifications'
+                        : AppLocalizations.of(context)!.translate('no_notifications') ?? 'No notifications',
                     style: TextStyle(
                       fontSize: 18,
                       fontWeight: FontWeight.bold,
@@ -270,9 +309,9 @@ class _NotificationsScreenState extends State<NotificationsScreen> {
                   ),
                   const SizedBox(height: 8),
                   Text(
-                    _showHistory
-                        ? AppLocalizations.of(context)!.translate('new_alerts_msg') ?? 'You\'ll see new alerts here'
-                        : AppLocalizations.of(context)!.translate('all_caught_up') ?? 'All caught up! No unread notifications or active SOS alerts.',
+                    widget.showActiveOnly
+                        ? AppLocalizations.of(context)!.translate('all_caught_up') ?? 'All caught up! No unread notifications or active SOS alerts.'
+                        : AppLocalizations.of(context)!.translate('no_history_notifications') ?? 'No notification history available.',
                     style: TextStyle(color: Colors.grey[500]),
                   ),
                 ],
@@ -282,7 +321,7 @@ class _NotificationsScreenState extends State<NotificationsScreen> {
 
           return Column(
             children: [
-              if (_showHistory) modeBanner,
+              if (!widget.showActiveOnly) modeBanner,
               Expanded(
                 child: ListView.builder(
             itemCount: notifications.length,
@@ -560,8 +599,6 @@ class _NotificationsScreenState extends State<NotificationsScreen> {
       onSelected: (_) {
         setState(() {
           _selectedRange = value;
-          // Range filter implies history view
-          if (value != 'all') _showHistory = true;
         });
       },
     );

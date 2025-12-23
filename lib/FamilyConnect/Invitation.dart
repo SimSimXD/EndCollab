@@ -509,13 +509,26 @@ class _InvitationScreenState extends State<InvitationScreen> {
       // Generate deep link
       final String deepLink = _generateDeepLink(invitationCode);
 
+      // Format message with clickable HTTPS link
+      // WhatsApp only makes HTTPS links clickable, not custom schemes
       String message = AppLocalizations.of(context)!.translate('whatsapp_invite_msg')
           .replaceAll('{role}', role)
           .replaceAll('{code}', invitationCode);
 
-      // Append quick-connect link (HTTPS link is clickable in WhatsApp)
-      // Format: Put link on its own line for better clickability
-      message += "\n\n${AppLocalizations.of(context)!.translate('quick_connect_link')}:\n$deepLink";
+      // Replace the last occurrence of "Invitation Code: {code}" with the clickable HTTPS link
+      // The template has: "...Invitation Code: {code}" at the end
+      final codePattern = RegExp(r'Invitation Code:\s*' + RegExp.escape(invitationCode) + r'$');
+      if (codePattern.hasMatch(message)) {
+        // Replace the code with the clickable HTTPS link
+        message = message.replaceFirst(codePattern, 'Invitation Code:\n$deepLink');
+      } else {
+        // Fallback: if pattern doesn't match, append the link
+        message += "\n\n${AppLocalizations.of(context)!.translate('invitation_code_label')}:";
+        message += "\n$deepLink";
+      }
+      
+      // Add instruction that clicking the code/link will auto-connect
+      message += "\n\n${AppLocalizations.of(context)!.translate('click_code_to_connect') ?? 'Click the link above to automatically connect!'}";
 
       // Remove + from phone number for wa.me
       final formattedPhone = phone.replaceAll('+', '');
@@ -544,12 +557,10 @@ class _InvitationScreenState extends State<InvitationScreen> {
 
   // Generate deep link
   String _generateDeepLink(String invitationCode) {
-    // Use HTTPS universal link (App Link/Universal Link)
-    // This is clickable in WhatsApp and opens directly in app when installed
-    // Format: https://carecompanion.app/invitation/<code>
-    // Note: Requires proper App Link/Universal Link configuration
-    // If app is not installed, it will open in browser (but user should have app)
-    return "https://carecompanion.app/invitation/$invitationCode";
+    // Use HTTPS link (clickable in WhatsApp)
+    // Format: https://carecompanion-6417b.web.app/invitation/<code>
+    // This will be clickable in WhatsApp and redirect to the app via invitation.html
+    return "https://carecompanion-6417b.web.app/invitation/$invitationCode";
   }
   
   void _showSuccessDialog(String invitationCode) {

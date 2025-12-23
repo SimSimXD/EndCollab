@@ -605,13 +605,13 @@ class _HomePageState extends State<HomePage> with SingleTickerProviderStateMixin
           ),
 
         // Bell icon with SOS alert badge on the RIGHT
-        _buildNotificationBell(),
+        _buildNotificationIcons(),
       ],
     );
   }
 
-  // ---------------- NOTIFICATION BELL WITH BADGE ----------------
-  Widget _buildNotificationBell() {
+  // ---------------- NOTIFICATION ICONS (BELL + HISTORY) ----------------
+  Widget _buildNotificationIcons() {
     // Disable/Hide bell icon if we are viewing another user's dashboard
     if (widget.targetUserId != null) {
       return const SizedBox(width: 35, height: 35); // Placeholder to maintain spacing if needed, or just SizedBox.shrink()
@@ -623,34 +623,50 @@ class _HomePageState extends State<HomePage> with SingleTickerProviderStateMixin
         icon: Icon(Icons.notifications_none_outlined, color: Color(0xFF2E96B2), size: 35),
         onPressed: () {
           Navigator.of(context).push(
-            MaterialPageRoute(builder: (_) => NotificationsScreen()),
+            MaterialPageRoute(builder: (_) => NotificationsScreen(showActiveOnly: true)),
           );
         },
       );
     }
 
-    // Query notifications with active SOS alerts
+    // Query all notifications to count active SOS alerts + unread notifications
     return StreamBuilder<QuerySnapshot>(
       stream: FirebaseFirestore.instance
           .collection('users')
           .doc(user.uid)
           .collection('notifications')
-          .where('type', isEqualTo: 'sos_alert')
+          .orderBy('timestamp', descending: true)
           .snapshots(),
       builder: (context, snapshot) {
         int activeSOSCount = 0;
+        int unreadCount = 0;
 
         if (snapshot.hasData && snapshot.data != null) {
-          // Count notifications where sosData.status is 'active'
-          activeSOSCount = snapshot.data!.docs.where((doc) {
+          snapshot.data!.docs.forEach((doc) {
             final data = doc.data() as Map<String, dynamic>;
+            final isRead = data['read'] ?? false;
+            final type = data['type'] ?? 'general';
             final sosData = data['sosData'] as Map<String, dynamic>?;
-            final status = sosData?['status'] as String?;
-            return status == 'active';
-          }).length;
+            final sosStatus = sosData?['status'] as String?;
+            final status = data['status'] ?? 'active';
+            
+            // Count active SOS alerts
+            if (type == 'sos_alert' && sosStatus == 'active') {
+              activeSOSCount++;
+            }
+            
+            // Count unread notifications from other modules (excluding inactive SOS)
+            if (type != 'sos_alert' && !isRead) {
+              unreadCount++;
+            }
+            // Also count active medication alerts even if read
+            if (type == 'medication_missed' && status == 'active' && !isRead) {
+              unreadCount++;
+            }
+          });
         }
 
-        return _buildBellIcon(activeSOSCount);
+        return _buildBellIcon(activeSOSCount + unreadCount);
       },
     );
   }
@@ -682,7 +698,7 @@ class _HomePageState extends State<HomePage> with SingleTickerProviderStateMixin
                   ),
                   onPressed: () {
                     Navigator.of(context).push(
-                      MaterialPageRoute(builder: (_) => NotificationsScreen()),
+                      MaterialPageRoute(builder: (_) => NotificationsScreen(showActiveOnly: true)),
                     );
                   },
                 ),

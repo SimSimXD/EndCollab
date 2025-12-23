@@ -36,8 +36,13 @@ class MainActivity : FlutterActivity() {
         val action = intent.action
         val data: Uri? = intent.data
 
+        android.util.Log.d("MainActivity", "🔗 [Deep Link] Intent received: action=$action, data=$data")
+
         if (Intent.ACTION_VIEW == action && data != null) {
+            android.util.Log.d("MainActivity", "🔗 [Deep Link] Invoking method channel with: ${data.toString()}")
             deepLinkChannel?.invokeMethod(METHOD_INVITATION, data.toString())
+        } else {
+            android.util.Log.d("MainActivity", "⚠️ [Deep Link] Intent ignored: action=$action, data=$data")
         }
     }
 }
