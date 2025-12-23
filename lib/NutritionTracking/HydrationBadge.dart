@@ -25,6 +25,7 @@ class _HydrationBadgePageState extends State<HydrationBadgePage> {
   int _currentIntake = 0;
   String _todayStr = '';
   int _hydrationStreak = 0;
+  int _maxStreak = 0;
 
   @override
   void initState() {
@@ -33,6 +34,8 @@ class _HydrationBadgePageState extends State<HydrationBadgePage> {
   }
 
   Future<void> _loadData() async {
+    if (!mounted) return;
+
     setState(() => _isLoading = true);
 
     try {
@@ -42,8 +45,61 @@ class _HydrationBadgePageState extends State<HydrationBadgePage> {
       final today = DateTime.now();
       _todayStr = DateFormat('yyyy-MM-dd').format(today);
 
-      // load permanent badges
-      // Existing permanent badges: custom_pour, first_drop, goal_setter
+      // 1. First load user data including streak
+      final userDoc = await _firestore.collection('users').doc(user.uid).get();
+      if (userDoc.exists) {
+        final data = userDoc.data()!;
+        _dailyGoal = data['dailyWaterGoal'] as int? ?? 2000;
+        _currentIntake = data['currentIntake'] as int? ?? 0;
+        _hydrationStreak = data['currentStreak'] as int? ?? 0;
+        _maxStreak = data['maxStreak'] as int? ?? 0;
+
+        // Check if we need to update streak (for new day)
+        await _checkAndUpdateStreak(user.uid, data);
+      }
+
+      // 2. Load today's earned badges
+      final todayBadgesSnapshot = await _firestore
+          .collection('users')
+          .doc(user.uid)
+          .collection('dailyBadges')
+          .doc(_todayStr)
+          .collection('earnedBadges')
+          .get();
+
+      _todaysEarnedBadges = todayBadgesSnapshot.docs.map((doc) {
+        final data = doc.data();
+        return {
+          'id': doc.id,
+          'name': data['badgeName'],
+          'icon': data['badgeIcon'],
+          'color': data['badgeColor'],
+          'description': data['description'],
+          'unlockedAt': data['unlockedAt'],
+          'type': 'daily',
+        };
+      }).toList();
+
+      // 3. Generate daily challenges with current data
+      await _generateDailyChallenges();
+
+      // 4. Check for new badge unlocks
+      await _checkForDailyBadgeUnlocks(user.uid);
+
+      // 5. Load permanent badges
+      await _loadPermanentBadges(user.uid);
+
+    } catch (e) {
+      print('Error loading badges: $e');
+    } finally {
+      if (mounted) {
+        setState(() => _isLoading = false);
+      }
+    }
+  }
+
+  Future<void> _loadPermanentBadges(String userId) async {
+    try {
       final permanentBadges = [
         {
           'id': 'first_drop',
@@ -70,7 +126,7 @@ class _HydrationBadgePageState extends State<HydrationBadgePage> {
 
       final userPermanentBadgesSnapshot = await _firestore
           .collection('users')
-          .doc(user.uid)
+          .doc(userId)
           .collection('permanentBadges')
           .get();
 
@@ -92,111 +148,80 @@ class _HydrationBadgePageState extends State<HydrationBadgePage> {
           'type': 'permanent',
         };
       }).toList();
-
-      // load hydration data
-      final hydrationDoc = await _firestore
-          .collection('users')
-          .doc(user.uid)
-          .collection('hydrationLogs')
-          .doc(_todayStr)
-          .get();
-
-      if (hydrationDoc.exists) {
-        final data = hydrationDoc.data()!;
-        _currentIntake = data['intake'] as int;
-        _dailyGoal = data['dailyGoal'] as int;
-      }
-
-      // Load user's goal
-      final userDoc = await _firestore.collection('users').doc(user.uid).get();
-      if (userDoc.exists && userDoc.data()!.containsKey('dailyWaterGoal')) {
-        _dailyGoal = userDoc.data()!['dailyWaterGoal'] as int;
-      }
-
-      // load today earned daily badges
-      final todayBadgesSnapshot = await _firestore
-          .collection('users')
-          .doc(user.uid)
-          .collection('dailyBadges')
-          .doc(_todayStr)
-          .collection('earnedBadges')
-          .get();
-
-      _todaysEarnedBadges = todayBadgesSnapshot.docs.map((doc) {
-        final data = doc.data();
-        return {
-          'id': doc.id,
-          'name': data['badgeName'],
-          'icon': data['badgeIcon'],
-          'color': data['badgeColor'],
-          'description': data['description'],
-          'unlockedAt': data['unlockedAt'],
-          'type': 'daily',
-        };
-      }).toList();
-
-      // calculate hydration streak
-      await _calculateStreak(user.uid);
-
-      // generate daily challenges
-      await _generateDailyChallenges();
-
-      // checks for new daily badge unlocks
-      await _checkForDailyBadgeUnlocks(user.uid);
-
     } catch (e) {
-      print('Error loading badges: $e');
-    } finally {
-      setState(() => _isLoading = false);
+      print('Error loading permanent badges: $e');
     }
   }
 
-  Future<void> _calculateStreak(String userId) async {
+  Future<void> _checkAndUpdateStreak(String userId, Map<String, dynamic> userData) async {
     try {
-      final logsSnapshot = await _firestore
-          .collection('users')
-          .doc(userId)
-          .collection('hydrationLogs')
-          .orderBy('date', descending: true)
-          .limit(30)
-          .get();
+      final now = DateTime.now();
+      final today = DateTime(now.year, now.month, now.day);
+      final todayStr = _dateToString(today);
 
-      int streak = 0;
-      DateTime currentDate = DateTime.now();
+      final lastGoalMet = userData['lastGoalMet'] as String?;
+      final currentStreak = userData['currentStreak'] as int? ?? 0;
+      final goalMetToday = userData['goalMetToday'] as bool? ?? false;
+      final currentIntake = userData['currentIntake'] as int? ?? 0;
+      final dailyGoal = userData['dailyWaterGoal'] as int? ?? 2000;
 
-      for (var log in logsSnapshot.docs) {
-        final data = log.data();
-        final dateStr = data['date'] as String?;
-        if (dateStr == null) continue;
+      // Check if we need to reset for new day
+      final lastReset = userData['lastDailyReset'] as Timestamp?;
+      bool shouldReset = false;
 
-        final logDate = DateFormat('yyyy-MM-dd').parse(dateStr);
-        final logDateTime = DateTime(logDate.year, logDate.month, logDate.day);
-        final expectedDate = DateTime(currentDate.year, currentDate.month, currentDate.day);
+      if (lastReset == null) {
+        shouldReset = true;
+      } else {
+        final lastResetDate = lastReset.toDate();
+        final lastResetDay = DateTime(lastResetDate.year, lastResetDate.month, lastResetDate.day);
+        shouldReset = !_isSameDay(today, lastResetDay);
+      }
 
-        if (logDateTime.isAtSameMomentAs(expectedDate)) {
-          final goalReached = data['goalReached'] as bool? ?? false;
-          if (goalReached) {
-            streak++;
-            currentDate = currentDate.subtract(Duration(days: 1));
-          } else {
-            break;
+      if (shouldReset) {
+        // New day - reset daily intake
+        await _firestore.collection('users').doc(userId).update({
+          'currentIntake': 0,
+          'goalMetToday': false,
+          'lastDailyReset': FieldValue.serverTimestamp(),
+        });
+
+        if (mounted) {
+          setState(() {
+            _currentIntake = 0;
+          });
+        }
+
+        print("🔄 Daily progress reset for new day");
+
+        // Check if streak should be reset (user missed yesterday's goal)
+        if (lastGoalMet != null) {
+          final lastGoalDate = _stringToDate(lastGoalMet);
+          final daysDifference = today.difference(lastGoalDate).inDays;
+
+          if (daysDifference > 1) {
+            // User missed a day - reset streak
+            await _firestore.collection('users').doc(userId).update({
+              'currentStreak': 0,
+            });
+
+            if (mounted) {
+              setState(() {
+                _hydrationStreak = 0;
+              });
+            }
+
+            print("🔄 Streak reset due to missed day");
           }
-        } else {
-          break;
         }
       }
 
-      setState(() {
-        _hydrationStreak = streak;
-      });
     } catch (e) {
-      print('Error calculating streak: $e');
+      print('Error checking streak: $e');
     }
   }
 
   Future<void> _generateDailyChallenges() async {
     try {
-      // Existing daily challenges: consistency_streak, daily_goal, glass_collector, half_goal, morning_starter
       final dailyChallenges = [
         {
           'id': 'daily_goal',
@@ -237,6 +262,8 @@ class _HydrationBadgePageState extends State<HydrationBadgePage> {
 
       _dailyChallenges = dailyChallenges.map((challenge) {
         final challengeId = challenge['id'] as String;
+
+        // Check if already unlocked today
         final isUnlocked = _todaysEarnedBadges.any((b) => b['id'] == challengeId);
 
         // Calculate progress for each challenge
@@ -247,6 +274,7 @@ class _HydrationBadgePageState extends State<HydrationBadgePage> {
         if (challengeId == 'daily_goal') {
           progress = _currentIntake.toDouble();
           target = _dailyGoal.toDouble();
+          print("DEBUG daily_goal: progress=$progress, target=$target, unlocked=$isUnlocked");
         }
         else if (challengeId == 'half_goal') {
           progress = _currentIntake.toDouble();
@@ -280,7 +308,6 @@ class _HydrationBadgePageState extends State<HydrationBadgePage> {
 
     } catch (e) {
       print('Error generating daily challenges: $e');
-      // Fallback to default challenges
       _dailyChallenges = _getDefaultDailyChallenges();
     }
   }
@@ -344,31 +371,54 @@ class _HydrationBadgePageState extends State<HydrationBadgePage> {
 
   Future<void> _checkForDailyBadgeUnlocks(String userId) async {
     try {
-      for (var challenge in _dailyChallenges) {
-        if (challenge['unlocked'] as bool) continue;
+      print("Checking daily badge unlocks...");
+      print("Current intake: $_currentIntake ml");
+      print("Daily goal: $_dailyGoal ml");
+      print("Progress: ${(_currentIntake / _dailyGoal * 100).toStringAsFixed(1)}%");
+
+      // Create a copy to avoid modification during iteration
+      final challengesToCheck = List<Map<String, dynamic>>.from(_dailyChallenges);
+
+      for (var challenge in challengesToCheck) {
+        final challengeId = challenge['id'] as String;
+        final isAlreadyUnlocked = challenge['unlocked'] as bool;
+
+        if (isAlreadyUnlocked) {
+          print("$challengeId: Already unlocked, skipping...");
+          continue;
+        }
 
         bool shouldUnlock = false;
-        final challengeId = challenge['id'] as String;
         final progress = challenge['progress'] as double;
         final target = challenge['target'] as double;
 
-        if (challengeId == 'daily_goal' && progress >= target) {
-          shouldUnlock = true;
+        print("$challengeId: progress=$progress, target=$target");
+
+        if (challengeId == 'daily_goal') {
+          if (progress >= target && target > 0) {
+            shouldUnlock = true;
+            print("✅ Daily goal badge should unlock! $progress >= $target");
+          } else {
+            print("❌ Daily goal not reached: $progress < $target");
+          }
         }
-        else if (challengeId == 'half_goal' && progress >= target) {
-          shouldUnlock = true;
+        else if (challengeId == 'half_goal') {
+          shouldUnlock = progress >= target && target > 0;
         }
-        else if (challengeId == 'glass_collector' && progress >= target) {
-          shouldUnlock = true;
+        else if (challengeId == 'glass_collector') {
+          shouldUnlock = progress >= target && target > 0;
         }
-        else if (challengeId == 'morning_starter' && progress >= target) {
-          shouldUnlock = true;
+        else if (challengeId == 'morning_starter') {
+          final now = DateTime.now();
+          shouldUnlock = (now.hour < 12 && _currentIntake > 0) && progress >= target;
         }
-        else if (challengeId == 'consistency_streak' && progress >= target) {
-          shouldUnlock = true;
+        else if (challengeId == 'consistency_streak') {
+          shouldUnlock = progress >= target && target > 0;
         }
 
         if (shouldUnlock) {
+          print("🎉 Unlocking badge: $challengeId");
+
           // Create challenge details
           final challengeDetails = {
             'badgeId': challengeId,
@@ -391,18 +441,21 @@ class _HydrationBadgePageState extends State<HydrationBadgePage> {
             'unlockedAt': FieldValue.serverTimestamp(),
           });
 
-          // Update local state
-          setState(() {
-            challenge['unlocked'] = true;
-            _todaysEarnedBadges.add({
-              'id': challengeId,
-              'name': challengeDetails['badgeName'],
-              'icon': challengeDetails['badgeIcon'],
-              'color': challengeDetails['badgeColor'],
-              'description': challengeDetails['description'],
-              'type': 'daily',
-            });
+          // Update today's earned badges list
+          _todaysEarnedBadges.add({
+            'id': challengeId,
+            'name': challengeDetails['badgeName'],
+            'icon': challengeDetails['badgeIcon'],
+            'color': challengeDetails['badgeColor'],
+            'description': challengeDetails['description'],
+            'type': 'daily',
           });
+
+          // Update the challenge in the list
+          final index = _dailyChallenges.indexWhere((c) => c['id'] == challengeId);
+          if (index != -1) {
+            _dailyChallenges[index]['unlocked'] = true;
+          }
 
           // Show notification
           _showBadgeUnlockedNotification(
@@ -412,6 +465,12 @@ class _HydrationBadgePageState extends State<HydrationBadgePage> {
           );
         }
       }
+
+      // Force UI update
+      if (mounted) {
+        setState(() {});
+      }
+
     } catch (e) {
       print('Error checking daily badge unlocks: $e');
     }
@@ -706,6 +765,24 @@ class _HydrationBadgePageState extends State<HydrationBadgePage> {
     );
   }
 
+  // Helper methods for date handling
+  String _dateToString(DateTime date) {
+    return "${date.year}-${date.month.toString().padLeft(2, '0')}-${date.day.toString().padLeft(2, '0')}";
+  }
+
+  DateTime _stringToDate(String dateStr) {
+    final parts = dateStr.split('-');
+    return DateTime(
+      int.parse(parts[0]),
+      int.parse(parts[1]),
+      int.parse(parts[2]),
+    );
+  }
+
+  bool _isSameDay(DateTime a, DateTime b) {
+    return a.year == b.year && a.month == b.month && a.day == b.day;
+  }
+
   @override
   Widget build(BuildContext context) {
     final today = DateFormat('EEEE, MMMM d').format(DateTime.now());
@@ -755,7 +832,20 @@ class _HydrationBadgePageState extends State<HydrationBadgePage> {
                             ),
                           ),
                         ),
-                        IconButton(
+                        // Refresh Button with loading state
+                        _isLoading
+                            ? Padding(
+                          padding: const EdgeInsets.all(8.0),
+                          child: SizedBox(
+                            width: 26,
+                            height: 26,
+                            child: CircularProgressIndicator(
+                              strokeWidth: 2,
+                              color: Colors.white,
+                            ),
+                          ),
+                        )
+                            : IconButton(
                           icon: Icon(
                             Icons.refresh_rounded,
                             color: Colors.white,
@@ -776,6 +866,18 @@ class _HydrationBadgePageState extends State<HydrationBadgePage> {
                       ),
                     ),
                     SizedBox(height: 8),
+
+                    // Debug Info (you can remove this after testing)
+                    Padding(
+                      padding: const EdgeInsets.only(bottom: 8),
+                      child: Text(
+                        "Current: $_currentIntake ml | Goal: $_dailyGoal ml",
+                        style: TextStyle(
+                          color: Colors.white.withOpacity(0.8),
+                          fontSize: 12,
+                        ),
+                      ),
+                    ),
 
                     // Stats
                     Container(
