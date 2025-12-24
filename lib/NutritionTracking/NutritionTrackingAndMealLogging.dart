@@ -1091,7 +1091,7 @@ class _NutritionMealPageState extends State<NutritionMealPage>
                       iconPath: "assets/icons/breakfast.png",
                       color: Color(0xFFFF6B6B),
                       gradient: LinearGradient(
-                        colors: [Color(0xFFC31313), Color(0xFFFF8E8E)],
+                        colors: [Color(0xFFC00404), Color(0xFFFF8E8E)],
                         begin: Alignment.topLeft,
                         end: Alignment.bottomRight,
                       ),
@@ -1101,7 +1101,7 @@ class _NutritionMealPageState extends State<NutritionMealPage>
                       iconPath: "assets/icons/lunch.png",
                       color: Color(0xFF4EAFA4),
                       gradient: LinearGradient(
-                        colors: [Color(0xFF02978C), Color(0xFF5AECE2)],
+                        colors: [Color(0xFF02978C), Color(0xFF55E0D5)],
                         begin: Alignment.topLeft,
                         end: Alignment.bottomRight,
                       ),
@@ -1111,7 +1111,7 @@ class _NutritionMealPageState extends State<NutritionMealPage>
                       iconPath: "assets/icons/dinner.png",
                       color: Color(0xFFFF6B9D),
                       gradient: LinearGradient(
-                        colors: [Color(0xFFC6225A), Color(0xFFFF8FB3)],
+                        colors: [Color(0xFFC91858), Color(0xFFFF8FB3)],
                         begin: Alignment.topLeft,
                         end: Alignment.bottomRight,
                       ),
@@ -1121,7 +1121,7 @@ class _NutritionMealPageState extends State<NutritionMealPage>
                       iconPath: "assets/icons/snacks.png",
                       color: Color(0xFF5AC8FF),
                       gradient: LinearGradient(
-                        colors: [Color(0xFF0274A7), Color(0xFF82D1F6)],
+                        colors: [Color(0xFF0175A8), Color(0xFF6ABAE3)],
                         begin: Alignment.topLeft,
                         end: Alignment.bottomRight,
                       ),
