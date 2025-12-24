@@ -1,7 +1,9 @@
 import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:firebase_auth/firebase_auth.dart';
 import 'package:flutter/material.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 import '../home.dart';
+import 'profile.dart';
 import 'login.dart';
 import '../services/app_localizations.dart';
 
@@ -14,11 +16,77 @@ class SignUpPage extends StatefulWidget {
 }
 
 class _SignUpPageState extends State<SignUpPage> {
+  String? _pendingInvitationCode;
+  Map<String, dynamic>? _pendingInvitationData;
+  bool _checkingInvitation = true;
+  
   // Create controllers to capture text input
   final TextEditingController _nameController = TextEditingController();
   final TextEditingController _emailController = TextEditingController();
   final TextEditingController _passwordController = TextEditingController();
   final TextEditingController _confirmPasswordController = TextEditingController();
+
+  @override
+  void initState() {
+    super.initState();
+    _checkPendingInvitation();
+  }
+
+  Future<void> _checkPendingInvitation() async {
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      final pendingCode = prefs.getString('pending_invitation_code');
+      
+      if (pendingCode != null && pendingCode.isNotEmpty) {
+        // Fetch invitation data
+        final invitationDoc = await FirebaseFirestore.instance
+            .collection('invitations')
+            .doc(pendingCode)
+            .get();
+        
+        if (invitationDoc.exists) {
+          setState(() {
+            _pendingInvitationCode = pendingCode;
+            _pendingInvitationData = invitationDoc.data();
+            _checkingInvitation = false;
+          });
+          
+          // Show error message
+          WidgetsBinding.instance.addPostFrameCallback((_) {
+            final inviterName = _pendingInvitationData!['fromUserName'] ?? 'the sender';
+            final role = _pendingInvitationData!['targetUserType'] == 'elderly'
+                ? AppLocalizations.of(context)!.translate('elderly_role')
+                : AppLocalizations.of(context)!.translate('caregiver_role');
+            
+            ScaffoldMessenger.of(context).showSnackBar(
+              SnackBar(
+                content: Text(
+                  AppLocalizations.of(context)!.translate('cannot_connect_without_account')
+                      .replaceAll('{sender}', inviterName)
+                      .replaceAll('{role}', role),
+                ),
+                backgroundColor: Colors.red,
+                duration: const Duration(seconds: 5),
+              ),
+            );
+          });
+        } else {
+          setState(() {
+            _checkingInvitation = false;
+          });
+        }
+      } else {
+        setState(() {
+          _checkingInvitation = false;
+        });
+      }
+    } catch (e) {
+      print('Error checking pending invitation: $e');
+      setState(() {
+        _checkingInvitation = false;
+      });
+    }
+  }
 
   @override
   void dispose() {
@@ -341,10 +409,11 @@ class _SignUpPageState extends State<SignUpPage> {
         SnackBar(content: Text(AppLocalizations.of(context)!.translate('account_created'))),
       );
 
-      // Navigate to home page with user session
-      Navigator.pushReplacement(
+      // Redirect new user to complete profile first
+      Navigator.pushAndRemoveUntil(
         context,
-        MaterialPageRoute(builder: (_) => HomePage()),
+        MaterialPageRoute(builder: (_) => const ProfilePage(isFromSignup: true)),
+        (route) => false,
       );
 
     } on FirebaseAuthException catch (e) {

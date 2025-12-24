@@ -14,13 +14,14 @@ class HydrationTrackerPage extends StatefulWidget {
   State<HydrationTrackerPage> createState() => _HydrationTrackerPageState();
 }
 
-class _HydrationTrackerPageState extends State<HydrationTrackerPage> {
+class _HydrationTrackerPageState extends State<HydrationTrackerPage> with WidgetsBindingObserver {
   int dailyGoal = 2000; // ml
   int currentIntake = 0;
   final int glassSize = 250; // standard glass size in ml
   bool _showCelebration = false;
   bool _hasUsedCustomAmount = false;
   int _hydrationStreak = 0;
+  bool _goalMetToday = false;
 
   final FirebaseAuth _auth = FirebaseAuth.instance;
   final FirebaseFirestore _firestore = FirebaseFirestore.instance;
@@ -29,55 +30,22 @@ class _HydrationTrackerPageState extends State<HydrationTrackerPage> {
   @override
   void initState() {
     super.initState();
+    WidgetsBinding.instance.addObserver(this);
     _loadHydrationData();
-
-    // Set up a listener for midnight reset
-    _scheduleMidnightCheck();
   }
 
   @override
   void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
     super.dispose();
   }
 
-  // Schedule check for midnight reset
-  void _scheduleMidnightCheck() {
-    // Check every minute if day has changed
-    Future.delayed(Duration(minutes: 1), () {
-      if (mounted) {
-        _checkForDayChange();
-        _scheduleMidnightCheck(); // Reschedule
-      }
-    });
-  }
-
-  // Check if day has changed
-  Future<void> _checkForDayChange() async {
-    try {
-      final User? user = _auth.currentUser;
-      if (user == null) return;
-
-      final today = DateTime.now();
-      final todayStr = DateFormat('yyyy-MM-dd').format(today);
-
-      final hydrationDoc = await _firestore
-          .collection('users')
-          .doc(user.uid)
-          .collection('hydrationLogs')
-          .doc(todayStr)
-          .get();
-
-      if (!hydrationDoc.exists) {
-        // Day has changed, reset locally
-        if (mounted) {
-          setState(() {
-            currentIntake = 0;
-            _showCelebration = false;
-          });
-        }
-      }
-    } catch (e) {
-      print('Error checking day change: $e');
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    if (state == AppLifecycleState.resumed) {
+      // App came back to foreground, check if day changed
+      print("App resumed - checking for day change");
+      _checkForDayChange();
     }
   }
 
@@ -90,15 +58,22 @@ class _HydrationTrackerPageState extends State<HydrationTrackerPage> {
         return;
       }
 
-      // Get user's daily goal
+      // Get user's daily goal and current intake from users collection
       final userDoc = await _firestore.collection('users').doc(user.uid).get();
-      if (userDoc.exists && userDoc.data()!.containsKey('dailyWaterGoal')) {
+      if (userDoc.exists) {
+        final data = userDoc.data()!;
         if (mounted) {
           setState(() {
-            dailyGoal = userDoc.data()!['dailyWaterGoal'] as int;
+            dailyGoal = data['dailyWaterGoal'] as int? ?? 2000;
+            currentIntake = data['currentIntake'] as int? ?? 0;
+            _hydrationStreak = data['currentStreak'] as int? ?? 0;
+            _goalMetToday = data['goalMetToday'] as bool? ?? false;
           });
         }
       }
+
+      // Check if we need to reset for new day
+      await _checkAndResetForNewDay(user.uid);
 
       // Check if user has used custom amount before
       final customUsageDoc = await _firestore
@@ -111,12 +86,13 @@ class _HydrationTrackerPageState extends State<HydrationTrackerPage> {
       if (customUsageDoc.exists) {
         if (mounted) {
           setState(() {
-            _hasUsedCustomAmount = customUsageDoc.data()!['usedCustom'] as bool? ?? false;
+            _hasUsedCustomAmount =
+                customUsageDoc.data()!['usedCustom'] as bool? ?? false;
           });
         }
       }
 
-      // Get today's hydration log
+      // Also load from hydrationLogs for backward compatibility
       final now = DateTime.now();
       final todayStr = DateFormat('yyyy-MM-dd').format(now);
 
@@ -129,58 +105,190 @@ class _HydrationTrackerPageState extends State<HydrationTrackerPage> {
 
       if (hydrationDoc.exists) {
         final data = hydrationDoc.data()!;
-        final lastUpdated = (data['lastUpdated'] as Timestamp).toDate();
-        final logDate = DateFormat('yyyy-MM-dd').parse(data['date'] as String);
+        final logDateStr = data['date'] as String? ?? todayStr;
+
+        // Parse the log date
+        DateTime logDate;
+        try {
+          logDate = DateFormat('yyyy-MM-dd').parse(logDateStr);
+        } catch (e) {
+          logDate = now;
+        }
 
         // Check if the log is for today
         final today = DateTime(now.year, now.month, now.day);
         final loggedDay = DateTime(logDate.year, logDate.month, logDate.day);
 
-        if (loggedDay.isBefore(today)) {
-          // Log is from a previous day, reset
-          print("Found old log from ${loggedDay}, resetting for today $today");
-          await _resetHydrationForNewDay();
-        } else {
-          // Log is for today
-          if (mounted) {
-            setState(() {
-              currentIntake = data['intake'] as int;
-              _showCelebration = data['goalReached'] as bool? ?? false;
-            });
+        if (loggedDay.isAtSameMomentAs(today)) {
+          // Log is for today - update if needed
+          final logIntake = data['intake'] as int? ?? 0;
+          if (logIntake != currentIntake) {
+            // Update current intake if different
+            if (mounted) {
+              setState(() {
+                currentIntake = logIntake;
+              });
+            }
+            // Save to users collection
+            await _saveToUsersCollection(user.uid);
           }
-          print("Loaded today's hydration data: $currentIntake ml");
-        }
-      } else {
-        // No log for today, create one
-        print("No hydration log for today, creating new...");
-        await _saveHydrationToFirebase();
-      }
-
-      // Calculate streak
-      if (user != null) {
-        final streak = await _calculateStreak(user.uid);
-        if (mounted) {
-          setState(() {
-            _hydrationStreak = streak;
-          });
         }
       }
 
       await _hydrationService.updateReminder(currentIntake, dailyGoal);
-
     } catch (e) {
       print('Error loading hydration data: $e');
     }
   }
 
-  // Improved helper method to check if two dates are different days
-  bool _isDifferentDay(DateTime date1, DateTime date2) {
-    return date1.year != date2.year ||
-        date1.month != date2.month ||
-        date1.day != date2.day;
+  // Check and reset for new day
+  Future<void> _checkAndResetForNewDay(String userId) async {
+    try {
+      final now = DateTime.now();
+      final today = DateTime(now.year, now.month, now.day);
+
+      final userDoc = await _firestore.collection('users').doc(userId).get();
+      if (!userDoc.exists) return;
+
+      final data = userDoc.data()!;
+      final lastReset = data['lastDailyReset'] as Timestamp?;
+
+      bool shouldReset = false;
+
+      if (lastReset == null) {
+        shouldReset = true;
+      } else {
+        final lastResetDate = lastReset.toDate();
+        final lastResetDay = DateTime(
+            lastResetDate.year, lastResetDate.month, lastResetDate.day);
+        shouldReset = !_isSameDay(today, lastResetDay);
+      }
+
+      if (shouldReset) {
+        // New day - reset daily intake in users collection
+        await _firestore.collection('users').doc(userId).update({
+          'currentIntake': 0,
+          'goalMetToday': false,
+          'lastDailyReset': FieldValue.serverTimestamp(),
+        });
+
+        // Also reset in hydrationLogs
+        final todayStr = DateFormat('yyyy-MM-dd').format(now);
+        await _firestore
+            .collection('users')
+            .doc(userId)
+            .collection('hydrationLogs')
+            .doc(todayStr)
+            .set({
+          'userId': userId,
+          'date': todayStr,
+          'intake': 0,
+          'dailyGoal': dailyGoal,
+          'goalReached': false,
+          'lastUpdated': Timestamp.now(),
+          'createdAt': FieldValue.serverTimestamp(),
+        }, SetOptions(merge: true));
+
+        if (mounted) {
+          setState(() {
+            currentIntake = 0;
+            _showCelebration = false;
+            _goalMetToday = false;
+          });
+        }
+
+        print("🔄 Daily progress reset for new day");
+      }
+    } catch (e) {
+      print('Error checking/resetting for new day: $e');
+    }
   }
 
-  // Save hydration data to Firebase
+  bool _isSameDay(DateTime a, DateTime b) {
+    return a.year == b.year && a.month == b.month && a.day == b.day;
+  }
+
+  // Check if day has changed
+  Future<void> _checkForDayChange() async {
+    try {
+      final User? user = _auth.currentUser;
+      if (user == null) return;
+
+      await _checkAndResetForNewDay(user.uid);
+    } catch (e) {
+      print('Error checking day change: $e');
+    }
+  }
+
+  // Save to users collection
+  Future<void> _saveToUsersCollection(String userId,
+      {bool goalReached = false}) async {
+    try {
+      final now = DateTime.now();
+      final goalMet = currentIntake >= dailyGoal;
+
+      // Prepare update data for users collection
+      Map<String, dynamic> updateData = {
+        'currentIntake': currentIntake,
+        'goalMetToday': goalMet,
+        'lastUpdated': FieldValue.serverTimestamp(),
+      };
+
+      // Update streak if goal was met
+      if (goalMet && !_goalMetToday) {
+        final userDoc = await _firestore.collection('users').doc(userId).get();
+        final data = userDoc.data() ?? {};
+        final lastGoalMet = data['lastGoalMet'] as String?;
+        final currentStreak = data['currentStreak'] as int? ?? 0;
+        final maxStreak = data['maxStreak'] as int? ?? 0;
+
+        final todayStr = DateFormat('yyyy-MM-dd').format(now);
+
+        if (lastGoalMet == null) {
+          // First time meeting goal
+          updateData['currentStreak'] = 1;
+          updateData['lastGoalMet'] = todayStr;
+          print("✨ First goal met - streak started");
+        } else {
+          final lastGoalDate = DateFormat('yyyy-MM-dd').parse(lastGoalMet);
+          final yesterday = now.subtract(Duration(days: 1));
+          final yesterdayStr = DateFormat('yyyy-MM-dd').format(yesterday);
+
+          if (lastGoalMet == yesterdayStr) {
+            // Consecutive day
+            final newStreak = currentStreak + 1;
+            final newMaxStreak = newStreak > maxStreak ? newStreak : maxStreak;
+
+            updateData['currentStreak'] = newStreak;
+            updateData['maxStreak'] = newMaxStreak;
+            updateData['lastGoalMet'] = todayStr;
+            print("✅ Streak increased to $newStreak days");
+          } else if (lastGoalMet != todayStr) {
+            // New streak (gap or broken)
+            updateData['currentStreak'] = 1;
+            updateData['lastGoalMet'] = todayStr;
+            print("✨ New streak started");
+          }
+        }
+
+        if (mounted) {
+          setState(() {
+            _goalMetToday = true;
+          });
+        }
+      }
+
+      // Save to users collection
+      await _firestore.collection('users').doc(userId).update(updateData);
+
+      print(
+          "✅ Saved to users collection: $currentIntake ml, goal met: $goalMet");
+    } catch (e) {
+      print('Error saving to users collection: $e');
+    }
+  }
+
+  // Save hydration data to Firebase (both collections)
   Future<void> _saveHydrationToFirebase({bool goalReached = false}) async {
     try {
       final User? user = _auth.currentUser;
@@ -191,30 +299,18 @@ class _HydrationTrackerPageState extends State<HydrationTrackerPage> {
       final now = DateTime.now();
       final todayStr = DateFormat('yyyy-MM-dd').format(now);
 
-      // Double-check we're saving for today
-      final existingDoc = await _firestore
-          .collection('users')
-          .doc(user.uid)
-          .collection('hydrationLogs')
-          .doc(todayStr)
-          .get();
+      final goalMet = currentIntake >= dailyGoal;
 
-      // If there's an existing doc from a different day, we should check
-      if (existingDoc.exists) {
-        final existingData = existingDoc.data()!;
-        final existingDateStr = existingData['date'] as String?;
-        if (existingDateStr != null && existingDateStr != todayStr) {
-          // This shouldn't happen with our current logic, but just in case
-          print("Warning: Found mismatch in dates. Expected $todayStr, found $existingDateStr");
-        }
-      }
+      // 1. Save to users collection (for badge page)
+      await _saveToUsersCollection(user.uid, goalReached: goalMet);
 
+      // 2. Save to hydrationLogs (for backward compatibility)
       final hydrationData = {
         'userId': user.uid,
         'date': todayStr,
         'intake': currentIntake,
         'dailyGoal': dailyGoal,
-        'goalReached': goalReached || currentIntake >= dailyGoal,
+        'goalReached': goalMet,
         'lastUpdated': Timestamp.now(),
         'createdAt': FieldValue.serverTimestamp(),
       };
@@ -226,13 +322,12 @@ class _HydrationTrackerPageState extends State<HydrationTrackerPage> {
           .doc(todayStr)
           .set(hydrationData, SetOptions(merge: true));
 
-      print("Hydration saved to Firebase for $todayStr: $currentIntake ml");
+      print("✅ Hydration saved to both collections: $currentIntake ml");
 
       await _hydrationService.updateReminder(currentIntake, dailyGoal);
 
       // Check for permanent badges
       await _checkForPermanentBadgeUnlocks(user.uid);
-
     } catch (e) {
       print('Error saving hydration to Firebase: $e');
       rethrow;
@@ -255,11 +350,10 @@ class _HydrationTrackerPageState extends State<HydrationTrackerPage> {
         'lastUpdated': FieldValue.serverTimestamp(),
       });
 
-      print("Daily goal saved to Firebase: $newGoal ml");
+      print("✅ Daily goal saved to Firebase: $newGoal ml");
 
-      // Check for permanent badges when goal is set
-      await _checkForPermanentBadgeUnlocks(user.uid);
-
+      // Also update today's hydration log
+      await _saveHydrationToFirebase();
     } catch (e) {
       print('Error saving daily goal to Firebase: $e');
       rethrow;
@@ -288,23 +382,19 @@ class _HydrationTrackerPageState extends State<HydrationTrackerPage> {
         });
       }
 
-      print("Custom amount marked as used");
+      print("✅ Custom amount marked as used");
 
       // Check for custom-related badges
-      if (user != null) {
-        await _checkForPermanentBadgeUnlocks(user.uid);
-      }
-
+      await _checkForPermanentBadgeUnlocks(user.uid);
     } catch (e) {
       print('Error marking custom amount: $e');
     }
   }
 
-  // PERMANENT BADGE METHODS - USING YOUR EXISTING BADGES
-
+  // permanent badge method
   Future<void> _checkForPermanentBadgeUnlocks(String userId) async {
     try {
-      // Your existing permanent badges
+      // existing permanent badges
       final permanentBadges = [
         {
           'id': 'first_drop',
@@ -386,51 +476,9 @@ class _HydrationTrackerPageState extends State<HydrationTrackerPage> {
     }
   }
 
-  // Helper method to calculate streak (for daily challenges)
-  Future<int> _calculateStreak(String userId) async {
-    try {
-      final logsSnapshot = await _firestore
-          .collection('users')
-          .doc(userId)
-          .collection('hydrationLogs')
-          .orderBy('date', descending: true)
-          .limit(30)
-          .get();
-
-      int streak = 0;
-      DateTime currentDate = DateTime.now();
-
-      for (var log in logsSnapshot.docs) {
-        final data = log.data();
-        final dateStr = data['date'] as String?;
-        if (dateStr == null) continue;
-
-        final logDate = DateFormat('yyyy-MM-dd').parse(dateStr);
-        final logDateTime = DateTime(logDate.year, logDate.month, logDate.day);
-        final expectedDate = DateTime(currentDate.year, currentDate.month, currentDate.day);
-
-        if (logDateTime.isAtSameMomentAs(expectedDate)) {
-          final goalReached = data['goalReached'] as bool? ?? false;
-          if (goalReached) {
-            streak++;
-            currentDate = currentDate.subtract(Duration(days: 1));
-          } else {
-            break;
-          }
-        } else {
-          break;
-        }
-      }
-
-      return streak;
-    } catch (e) {
-      print('Error calculating streak: $e');
-      return 0;
-    }
-  }
-
   // Special notification for permanent badges
-  void _showPermanentBadgeUnlockedNotification(String badgeName, String badgeIcon) {
+  void _showPermanentBadgeUnlockedNotification(String badgeName,
+      String badgeIcon) {
     ScaffoldMessenger.of(context).showSnackBar(
       SnackBar(
         content: Row(
@@ -450,7 +498,8 @@ class _HydrationTrackerPageState extends State<HydrationTrackerPage> {
                 mainAxisSize: MainAxisSize.min,
                 children: [
                   Text(
-                    "🌟 ${AppLocalizations.of(context)!.translate('badge_earned')} 🌟",
+                    "🌟 ${AppLocalizations.of(context)!.translate(
+                        'badge_earned')} 🌟",
                     style: TextStyle(
                       fontWeight: FontWeight.bold,
                       color: Colors.amber,
@@ -507,19 +556,6 @@ class _HydrationTrackerPageState extends State<HydrationTrackerPage> {
     );
   }
 
-  // Reset hydration for new day
-  Future<void> _resetHydrationForNewDay() async {
-    if (mounted) {
-      setState(() {
-        currentIntake = 0;
-        _showCelebration = false;
-      });
-    }
-
-    await _saveHydrationToFirebase();
-    print("Hydration reset for new day");
-  }
-
   void _addWater(int amount, {bool isCustom = false}) async {
     final User? user = _auth.currentUser;
     if (user == null) return;
@@ -560,7 +596,8 @@ class _HydrationTrackerPageState extends State<HydrationTrackerPage> {
     ScaffoldMessenger.of(context).showSnackBar(
       SnackBar(
         content: Text(
-          "✅ ${AppLocalizations.of(context)!.translate('added_water')} ${amount}ml",
+          "✅ ${AppLocalizations.of(context)!.translate(
+              'added_water')} ${amount}ml",
           style: TextStyle(fontSize: 16),
         ),
         backgroundColor: Colors.green,
@@ -624,7 +661,8 @@ class _HydrationTrackerPageState extends State<HydrationTrackerPage> {
                             ),
                             Spacer(),
                             Text(
-                              AppLocalizations.of(context)!.translate('hydration_tracker'),
+                              AppLocalizations.of(context)!.translate(
+                                  'hydration_tracker'),
                               style: TextStyle(
                                 color: Colors.white,
                                 fontSize: 19,
@@ -651,7 +689,8 @@ class _HydrationTrackerPageState extends State<HydrationTrackerPage> {
                                   Navigator.push(
                                     context,
                                     MaterialPageRoute(
-                                      builder: (context) => HydrationBadgePage(),
+                                      builder: (context) =>
+                                          HydrationBadgePage(),
                                     ),
                                   );
                                 },
@@ -676,19 +715,21 @@ class _HydrationTrackerPageState extends State<HydrationTrackerPage> {
                                   Navigator.push(
                                     context,
                                     MaterialPageRoute(
-                                      builder: (context) => SetDailyWaterGoal(
-                                        currentGoal: dailyGoal,
-                                        onGoalUpdated: (newGoal) async {
-                                          setState(() {
-                                            dailyGoal = newGoal;
-                                            _showCelebration = false;
-                                          });
-                                          // Save new goal to Firebase
-                                          await _saveDailyGoalToFirebase(newGoal);
-                                          // Update current hydration log with new goal
-                                          await _saveHydrationToFirebase();
-                                        },
-                                      ),
+                                      builder: (context) =>
+                                          SetDailyWaterGoal(
+                                            currentGoal: dailyGoal,
+                                            onGoalUpdated: (newGoal) async {
+                                              setState(() {
+                                                dailyGoal = newGoal;
+                                                _showCelebration = false;
+                                              });
+                                              // Save new goal to Firebase
+                                              await _saveDailyGoalToFirebase(
+                                                  newGoal);
+                                              // Update current hydration log with new goal
+                                              await _saveHydrationToFirebase();
+                                            },
+                                          ),
                                     ),
                                   );
                                 },
@@ -705,16 +746,23 @@ class _HydrationTrackerPageState extends State<HydrationTrackerPage> {
                               child: _buildStatCard(
                                 icon: Icons.water_drop_rounded,
                                 count: "${(currentIntake / glassSize).round()}",
-                                label: AppLocalizations.of(context)!.translate('glasses_today'),
+                                label: AppLocalizations.of(context)!.translate(
+                                    'glasses_today'),
                                 color: Colors.white,
                               ),
                             ),
                             SizedBox(width: 10),
                             Expanded(
                               child: _buildStatCard(
-                                icon: goalReached ? Icons.celebration_rounded : Icons.flag_rounded,
+                                icon: goalReached
+                                    ? Icons.celebration_rounded
+                                    : Icons.flag_rounded,
                                 count: goalReached ? "🎉" : "$glassesLeft",
-                                label: goalReached ? AppLocalizations.of(context)!.translate('goal_achieved') : AppLocalizations.of(context)!.translate('glasses_left'),
+                                label: goalReached
+                                    ? AppLocalizations.of(context)!.translate(
+                                    'goal_achieved')
+                                    : AppLocalizations.of(context)!.translate(
+                                    'glasses_left'),
                                 color: Colors.white,
                               ),
                             ),
@@ -734,7 +782,7 @@ class _HydrationTrackerPageState extends State<HydrationTrackerPage> {
                     children: [
                       // Progress Circle with Celebration Badge
                       Container(
-                        padding: EdgeInsets.all(16),
+                        padding: EdgeInsets.all(20),
                         decoration: BoxDecoration(
                           color: Colors.white,
                           borderRadius: BorderRadius.circular(20),
@@ -751,62 +799,82 @@ class _HydrationTrackerPageState extends State<HydrationTrackerPage> {
                             Stack(
                               alignment: Alignment.center,
                               children: [
-                                // progress circle
                                 SizedBox(
-                                  width: 200,
-                                  height: 200,
+                                  width: 285,
+                                  height: 285,
                                   child: CircularProgressIndicator(
                                     value: progress,
-                                    strokeWidth: 12,
+                                    strokeWidth: 14,
                                     backgroundColor: Colors.grey.shade200,
-                                    color: goalReached ? Colors.green : Color(0xFF2E96B2),
+                                    color: goalReached ? Colors.green : Color(
+                                        0xFF2E96B2),
                                   ),
                                 ),
                                 Column(
+                                  mainAxisSize: MainAxisSize.min,
                                   children: [
                                     if (goalReached) ...[
-                                      Icon(
-                                        Icons.celebration_rounded,
-                                        color: Colors.amber,
-                                        size: 36,
+                                      Container(
+                                        margin: EdgeInsets.only(bottom: 4),
+                                        child: Icon(
+                                          Icons.celebration_rounded,
+                                          color: Colors.amber,
+                                          size: 50,
+                                        ),
                                       ),
-                                      SizedBox(height: 6),
                                     ],
                                     Text(
                                       "$currentIntake ml",
                                       style: TextStyle(
-                                        fontSize: goalReached ? 20 : 22,
+                                        fontSize: goalReached ? 24 : 26,
+                                        // Larger font
                                         fontWeight: FontWeight.bold,
-                                        color: goalReached ? Colors.green : Color(0xFF2E96B2),
+                                        color: goalReached
+                                            ? Colors.green
+                                            : Color(0xFF2E96B2),
                                       ),
                                     ),
-                                    SizedBox(height: 4),
+                                    SizedBox(height: 6),
                                     Text(
                                       "of $dailyGoal ml",
                                       style: TextStyle(
-                                        fontSize: 13,
+                                        fontSize: 18,
                                         color: Colors.grey.shade600,
                                       ),
                                     ),
-                                    SizedBox(height: 12),
+                                    SizedBox(height: 14),
                                     Container(
-                                      padding: EdgeInsets.symmetric(horizontal: 14, vertical: 6),
+                                      padding: EdgeInsets.symmetric(
+                                          horizontal: 16, vertical: 8),
                                       decoration: BoxDecoration(
-                                        color: goalReached ? Colors.green.withOpacity(0.1) : Color(0xFF2E96B2).withOpacity(0.1),
-                                        borderRadius: BorderRadius.circular(16),
+                                        color: goalReached ? Colors.green
+                                            .withOpacity(0.1) : Color(
+                                            0xFF2E96B2).withOpacity(0.1),
+                                        borderRadius: BorderRadius.circular(18),
                                       ),
                                       child: Row(
                                         mainAxisSize: MainAxisSize.min,
                                         children: [
                                           if (goalReached)
-                                            Icon(Icons.check_circle_rounded, color: Colors.green, size: 16),
-                                          SizedBox(width: goalReached ? 5 : 0),
+                                            Icon(Icons.check_circle_rounded,
+                                                color: Colors.green, size: 18),
+                                          SizedBox(width: goalReached ? 6 : 0),
                                           Text(
-                                            goalReached ? "${AppLocalizations.of(context)!.translate('goal_completed')} 🎉" : "${(progress * 100).toStringAsFixed(1)}% ${AppLocalizations.of(context)!.translate('complete')}",
+                                            goalReached
+                                                ? "${AppLocalizations.of(
+                                                context)!.translate(
+                                                'goal_completed')} 🎉"
+                                                : "${(progress * 100)
+                                                .toStringAsFixed(
+                                                1)}% ${AppLocalizations.of(
+                                                context)!.translate(
+                                                'complete')}",
                                             style: TextStyle(
-                                              color: goalReached ? Colors.green : Color(0xFF2E96B2),
+                                              color: goalReached
+                                                  ? Colors.green
+                                                  : Color(0xFF2E96B2),
                                               fontWeight: FontWeight.w600,
-                                              fontSize: 12,
+                                              fontSize: 13,
                                             ),
                                           ),
                                         ],
@@ -816,46 +884,64 @@ class _HydrationTrackerPageState extends State<HydrationTrackerPage> {
                                 ),
                               ],
                             ),
-                            SizedBox(height: 16),
+                            SizedBox(height: 20),
 
                             // Glasses Left Info
                             Container(
-                              padding: EdgeInsets.all(12),
+                              padding: EdgeInsets.all(14),
                               decoration: BoxDecoration(
-                                color: goalReached ? Color(0xFFE8F5E8) : Color(0xFFFFF9E7),
+                                color: goalReached ? Color(0xFFE8F5E8) : Color(
+                                    0xFFFFF9E7),
                                 borderRadius: BorderRadius.circular(14),
                                 border: Border.all(
-                                  color: goalReached ? Colors.green.shade200 : Colors.amber.shade200,
+                                  color: goalReached
+                                      ? Colors.green.shade200
+                                      : Colors.amber.shade200,
                                 ),
                               ),
                               child: Row(
                                 children: [
                                   Icon(
-                                    goalReached ? Icons.celebration_rounded : Icons.info_rounded,
-                                    color: goalReached ? Colors.green : Colors.amber,
-                                    size: 18,
+                                    goalReached
+                                        ? Icons.celebration_rounded
+                                        : Icons.info_rounded,
+                                    color: goalReached ? Colors.green : Colors
+                                        .amber,
+                                    size: 20,
                                   ),
-                                  SizedBox(width: 8),
+                                  SizedBox(width: 10),
                                   Expanded(
                                     child: Column(
-                                      crossAxisAlignment: CrossAxisAlignment.start,
+                                      crossAxisAlignment: CrossAxisAlignment
+                                          .start,
                                       children: [
                                         Text(
-                                          goalReached ? AppLocalizations.of(context)!.translate('congratulations') : AppLocalizations.of(context)!.translate('goal_progress'),
+                                          goalReached
+                                              ? AppLocalizations.of(context)!
+                                              .translate('congratulations')
+                                              : AppLocalizations.of(context)!
+                                              .translate('goal_progress'),
                                           style: TextStyle(
                                             fontWeight: FontWeight.bold,
-                                            color: goalReached ? Colors.green.shade800 : Colors.amber.shade800,
-                                            fontSize: 14,
+                                            color: goalReached ? Colors.green
+                                                .shade800 : Colors.amber
+                                                .shade800,
+                                            fontSize: 16,
                                           ),
                                         ),
-                                        SizedBox(height: 2),
+                                        SizedBox(height: 4),
                                         Text(
                                           goalReached
-                                              ? "${AppLocalizations.of(context)!.translate('goal_crushed')} 💪"
-                                              : "$glassesLeft ${AppLocalizations.of(context)!.translate('glasses_left_msg')}",
+                                              ? "${AppLocalizations.of(context)!
+                                              .translate('goal_crushed')} 💪"
+                                              : "$glassesLeft ${AppLocalizations
+                                              .of(context)!.translate(
+                                              'glasses_left_msg')}",
                                           style: TextStyle(
-                                            color: goalReached ? Colors.green.shade800 : Colors.amber.shade800,
-                                            fontSize: 12,
+                                            color: goalReached ? Colors.green
+                                                .shade800 : Colors.amber
+                                                .shade800,
+                                            fontSize: 14,
                                           ),
                                         ),
                                       ],
@@ -873,10 +959,13 @@ class _HydrationTrackerPageState extends State<HydrationTrackerPage> {
                       // Achievement Badge Section
                       if (goalReached)
                         Container(
-                          padding: EdgeInsets.all(14),
+                          padding: EdgeInsets.all(16),
                           decoration: BoxDecoration(
                             gradient: LinearGradient(
-                              colors: [Colors.amber.shade100, Colors.orange.shade100],
+                              colors: [
+                                Colors.amber.shade100,
+                                Colors.orange.shade100
+                              ],
                               begin: Alignment.topLeft,
                               end: Alignment.bottomRight,
                             ),
@@ -886,8 +975,8 @@ class _HydrationTrackerPageState extends State<HydrationTrackerPage> {
                           child: Row(
                             children: [
                               Container(
-                                width: 50,
-                                height: 50,
+                                width: 55,
+                                height: 55,
                                 decoration: BoxDecoration(
                                   color: Colors.amber,
                                   shape: BoxShape.circle,
@@ -902,10 +991,10 @@ class _HydrationTrackerPageState extends State<HydrationTrackerPage> {
                                 child: Icon(
                                   Icons.emoji_events_rounded,
                                   color: Colors.white,
-                                  size: 26,
+                                  size: 28,
                                 ),
                               ),
-                              SizedBox(width: 12),
+                              SizedBox(width: 14),
                               Expanded(
                                 child: Column(
                                   crossAxisAlignment: CrossAxisAlignment.start,
@@ -913,16 +1002,16 @@ class _HydrationTrackerPageState extends State<HydrationTrackerPage> {
                                     Text(
                                       "Hydration Champion!",
                                       style: TextStyle(
-                                        fontSize: 14,
+                                        fontSize: 16,
                                         fontWeight: FontWeight.bold,
                                         color: Colors.orange.shade900,
                                       ),
                                     ),
-                                    SizedBox(height: 2),
+                                    SizedBox(height: 4),
                                     Text(
                                       "You've reached your daily water goal. Keep up the great work!",
                                       style: TextStyle(
-                                        fontSize: 12,
+                                        fontSize: 13,
                                         color: Colors.orange.shade800,
                                       ),
                                       maxLines: 2,
@@ -1327,192 +1416,336 @@ class _HydrationTrackerPageState extends State<HydrationTrackerPage> {
 
     showDialog(
       context: context,
-      builder: (context) => StatefulBuilder(
-        builder: (context, setStateDialog) {
-          return Dialog(
-            shape: RoundedRectangleBorder(
-              borderRadius: BorderRadius.circular(16),
-            ),
-            child: Padding(
-              padding: const EdgeInsets.all(16),
-              child: Column(
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  Row(
+      builder: (context) =>
+          StatefulBuilder(
+            builder: (context, setStateDialog) {
+              return Dialog(
+                shape: RoundedRectangleBorder(
+                  borderRadius: BorderRadius.circular(16),
+                ),
+                child: Padding(
+                  padding: const EdgeInsets.all(16),
+                  child: Column(
+                    mainAxisSize: MainAxisSize.min,
                     children: [
-                      Container(
-                        padding: EdgeInsets.all(6),
-                        decoration: BoxDecoration(
-                          color: Color(0xFF2E96B2).withOpacity(0.1),
-                          borderRadius: BorderRadius.circular(10),
-                        ),
-                        child: Icon(
-                          Icons.water_drop_rounded,
-                          color: Color(0xFF2E96B2),
-                          size: 22,
-                        ),
+                      Row(
+                        children: [
+                          Container(
+                            padding: EdgeInsets.all(6),
+                            decoration: BoxDecoration(
+                              color: Color(0xFF2E96B2).withOpacity(0.1),
+                              borderRadius: BorderRadius.circular(10),
+                            ),
+                            child: Icon(
+                              Icons.water_drop_rounded,
+                              color: Color(0xFF2E96B2),
+                              size: 22,
+                            ),
+                          ),
+                          SizedBox(width: 10),
+                          Text(
+                            "Add Custom Amount",
+                            style: TextStyle(
+                              fontSize: 16,
+                              fontWeight: FontWeight.bold,
+                              color: Colors.grey[800],
+                            ),
+                          ),
+                        ],
                       ),
-                      SizedBox(width: 10),
-                      Text(
-                        "Add Custom Amount",
-                        style: TextStyle(
-                          fontSize: 16,
-                          fontWeight: FontWeight.bold,
-                          color: Colors.grey[800],
-                        ),
-                      ),
-                    ],
-                  ),
-                  SizedBox(height: 16),
-                  TextField(
-                    controller: _customController,
-                    keyboardType: TextInputType.number,
-                    decoration: InputDecoration(
-                      labelText: "Water Amount (ml)",
-                      hintText: "Enter amount in ml...",
-                      border: OutlineInputBorder(
-                        borderRadius: BorderRadius.circular(10),
-                      ),
-                      focusedBorder: OutlineInputBorder(
-                        borderRadius: BorderRadius.circular(10),
-                        borderSide: BorderSide(color: Color(0xFF2E96B2)),
-                      ),
-                      errorText: _errorText,
-                      errorStyle: TextStyle(
-                        color: Colors.red,
-                        fontSize: 11,
-                      ),
-                      suffixText: "ml",
-                    ),
-                    onChanged: (value) {
-                      setStateDialog(() {
-                        _validateInput(value);
-                      });
-                    },
-                  ),
-                  SizedBox(height: 16),
-                  Row(
-                    mainAxisAlignment: MainAxisAlignment.end,
-                    children: [
-                      TextButton(
-                        onPressed: () => Navigator.pop(context),
-                        child: Text(
-                          "Cancel",
-                          style: TextStyle(fontSize: 13),
-                        ),
-                      ),
-                      SizedBox(width: 6),
-                      ElevatedButton(
-                        style: ElevatedButton.styleFrom(
-                          backgroundColor: Color(0xFF2E96B2),
-                          shape: RoundedRectangleBorder(
+                      SizedBox(height: 16),
+                      TextField(
+                        controller: _customController,
+                        keyboardType: TextInputType.number,
+                        decoration: InputDecoration(
+                          labelText: "Water Amount (ml)",
+                          hintText: "Enter amount in ml...",
+                          border: OutlineInputBorder(
                             borderRadius: BorderRadius.circular(10),
                           ),
-                          padding: EdgeInsets.symmetric(horizontal: 16, vertical: 8),
+                          focusedBorder: OutlineInputBorder(
+                            borderRadius: BorderRadius.circular(10),
+                            borderSide: BorderSide(color: Color(0xFF2E96B2)),
+                          ),
+                          errorText: _errorText,
+                          errorStyle: TextStyle(
+                            color: Colors.red,
+                            fontSize: 11,
+                          ),
+                          suffixText: "ml",
                         ),
-                        onPressed: _errorText == null && _customController.text.isNotEmpty
-                            ? () {
-                          final amount = int.tryParse(_customController.text) ?? 0;
-                          if (amount > 0 && amount <= 10000) {
-                            _addWater(amount, isCustom: true);
-                            Navigator.pop(context);
-                          } else {
-                            setStateDialog(() {
-                              _validateInput(_customController.text);
-                            });
-                          }
-                        }
-                            : null,
-                        child: Text(
-                          "Add Water",
-                          style: TextStyle(fontSize: 13),
-                        ),
+                        onChanged: (value) {
+                          setStateDialog(() {
+                            _validateInput(value);
+                          });
+                        },
+                      ),
+                      SizedBox(height: 16),
+                      Row(
+                        mainAxisAlignment: MainAxisAlignment.end,
+                        children: [
+                          TextButton(
+                            onPressed: () => Navigator.pop(context),
+                            child: Text(
+                              "Cancel",
+                              style: TextStyle(fontSize: 13),
+                            ),
+                          ),
+                          SizedBox(width: 6),
+                          ElevatedButton(
+                            style: ElevatedButton.styleFrom(
+                              backgroundColor: Color(0xFF2E96B2),
+                              shape: RoundedRectangleBorder(
+                                borderRadius: BorderRadius.circular(10),
+                              ),
+                              padding: EdgeInsets.symmetric(
+                                  horizontal: 16, vertical: 8),
+                            ),
+                            onPressed: _errorText == null &&
+                                _customController.text.isNotEmpty
+                                ? () {
+                              final amount = int.tryParse(
+                                  _customController.text) ?? 0;
+                              if (amount > 0 && amount <= 10000) {
+                                _addWater(amount, isCustom: true);
+                                Navigator.pop(context);
+                              } else {
+                                setStateDialog(() {
+                                  _validateInput(_customController.text);
+                                });
+                              }
+                            }
+                                : null,
+                            child: Text(
+                              "Add Water",
+                              style: TextStyle(fontSize: 13),
+                            ),
+                          ),
+                        ],
                       ),
                     ],
                   ),
-                ],
-              ),
-            ),
-          );
-        },
-      ),
+                ),
+              );
+            },
+          ),
     );
   }
 
   void _showResetConfirmation() {
     showDialog(
       context: context,
-      builder: (context) => AlertDialog(
-        shape: RoundedRectangleBorder(
-          borderRadius: BorderRadius.circular(16),
-        ),
-        title: Row(
-          children: [
-            Container(
-              padding: EdgeInsets.all(6),
-              decoration: BoxDecoration(
-                color: Colors.red.withOpacity(0.1),
-                borderRadius: BorderRadius.circular(10),
-              ),
-              child: Icon(Icons.refresh_rounded, color: Colors.red, size: 20),
+      builder: (context) =>
+          AlertDialog(
+            shape: RoundedRectangleBorder(
+              borderRadius: BorderRadius.circular(16),
             ),
-            SizedBox(width: 10),
-            Text(
-              "Reset Intake",
-              style: TextStyle(fontSize: 16),
-            ),
-          ],
-        ),
-        content: Text(
-          "Are you sure you want to reset today's water intake?",
-          style: TextStyle(color: Colors.grey[600], fontSize: 13),
-        ),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.pop(context),
-            child: Text(
-              "Cancel",
-              style: TextStyle(color: Colors.grey[600], fontSize: 13),
-            ),
-          ),
-          ElevatedButton(
-            style: ElevatedButton.styleFrom(
-              backgroundColor: Colors.red,
-              shape: RoundedRectangleBorder(
-                borderRadius: BorderRadius.circular(10),
-              ),
-              padding: EdgeInsets.symmetric(horizontal: 16, vertical: 8),
-            ),
-            onPressed: () async {
-              setState(() {
-                currentIntake = 0;
-                _showCelebration = false;
-              });
-              // Save reset to Firebase
-              await _saveHydrationToFirebase();
-              Navigator.pop(context);
-              ScaffoldMessenger.of(context).showSnackBar(
-                SnackBar(
-                  content: Text(
-                    "Reset today's water intake",
-                    style: TextStyle(fontSize: 13),
+            title: Row(
+              children: [
+                Container(
+                  padding: EdgeInsets.all(6),
+                  decoration: BoxDecoration(
+                    color: Colors.red.withOpacity(0.1),
+                    borderRadius: BorderRadius.circular(10),
                   ),
-                  backgroundColor: Colors.green,
-                  behavior: SnackBarBehavior.floating,
+                  child: Icon(
+                      Icons.refresh_rounded, color: Colors.red, size: 20),
+                ),
+                SizedBox(width: 10),
+                Text(
+                  "Reset Intake",
+                  style: TextStyle(fontSize: 16),
+                ),
+              ],
+            ),
+            content: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(
+                  "Are you sure you want to reset today's water intake?",
+                  style: TextStyle(color: Colors.grey[600], fontSize: 13),
+                ),
+                SizedBox(height: 8),
+                Container(
+                  padding: EdgeInsets.all(10),
+                  decoration: BoxDecoration(
+                    color: Colors.orange.shade50,
+                    borderRadius: BorderRadius.circular(8),
+                    border: Border.all(color: Colors.orange.shade200),
+                  ),
+                  child: Row(
+                    children: [
+                      Icon(Icons.info_outline_rounded, color: Colors.orange,
+                          size: 16),
+                      SizedBox(width: 8),
+                      Expanded(
+                        child: Text(
+                          "This will not affect your streak.",
+                          style: TextStyle(
+                            color: Colors.orange.shade800,
+                            fontSize: 11,
+                          ),
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+              ],
+            ),
+            actions: [
+              TextButton(
+                onPressed: () => Navigator.pop(context),
+                child: Text(
+                  "Cancel",
+                  style: TextStyle(color: Colors.grey[600], fontSize: 13),
+                ),
+              ),
+              ElevatedButton(
+                style: ElevatedButton.styleFrom(
+                  backgroundColor: Colors.red,
                   shape: RoundedRectangleBorder(
                     borderRadius: BorderRadius.circular(10),
                   ),
-                  duration: Duration(seconds: 2),
+                  padding: EdgeInsets.symmetric(horizontal: 16, vertical: 8),
                 ),
-              );
-            },
-            child: Text(
-              "Reset",
-              style: TextStyle(fontSize: 15),
-            ),
+                onPressed: () async {
+                  // First close the dialog
+                  Navigator.pop(context);
+
+                  try {
+                    final User? user = _auth.currentUser;
+                    if (user == null) return;
+
+                    // Store old state for comparison
+                    final oldIntake = currentIntake;
+                    final wasGoalMet = _goalMetToday;
+
+                    // Update local state immediately
+                    setState(() {
+                      currentIntake = 0;
+                      _showCelebration = false;
+                    });
+
+                    final userDoc = await _firestore.collection('users').doc(
+                        user.uid).get();
+                    final data = userDoc.data() ?? {};
+
+                    final now = DateTime.now();
+                    final todayStr = DateFormat('yyyy-MM-dd').format(now);
+
+                    if (wasGoalMet && oldIntake >= dailyGoal) {
+                      final lastGoalMet = data['lastGoalMet'] as String?;
+                      final currentStreak = data['currentStreak'] as int? ?? 0;
+
+                      if (lastGoalMet == todayStr) {
+                        final yesterday = now.subtract(Duration(days: 1));
+                        final yesterdayStr = DateFormat('yyyy-MM-dd').format(
+                            yesterday);
+
+                        if (currentStreak > 1) {
+                          final newStreak = currentStreak - 1;
+                          await _firestore
+                              .collection('users')
+                              .doc(user.uid)
+                              .update({
+                            'currentStreak': newStreak,
+                            'lastGoalMet': yesterdayStr,
+                          });
+
+                          if (mounted) {
+                            setState(() {
+                              _hydrationStreak = newStreak;
+                            });
+                          }
+
+                          print(
+                              "📉 Streak reduced from $currentStreak to $newStreak due to reset");
+                        } else if (currentStreak == 1) {
+                          await _firestore
+                              .collection('users')
+                              .doc(user.uid)
+                              .update({
+                            'currentStreak': 0,
+                            'lastGoalMet': null,
+                          });
+
+                          if (mounted) {
+                            setState(() {
+                              _hydrationStreak = 0;
+                            });
+                          }
+
+                          print("🔄 Streak reset to 0 due to reset");
+                        }
+                      }
+                    }
+
+                    // Update the goalMetToday flag
+                    await _firestore.collection('users').doc(user.uid).update({
+                      'goalMetToday': false,
+                    });
+
+                    setState(() {
+                      _goalMetToday = false;
+                    });
+
+                    // Save reset to Firebase
+                    await _saveHydrationToFirebase();
+
+                    // Show success message
+                    ScaffoldMessenger.of(context).showSnackBar(
+                      SnackBar(
+                        content: Row(
+                          children: [
+                            Icon(
+                                Icons.check_circle_rounded, color: Colors.white,
+                                size: 18),
+                            SizedBox(width: 8),
+                            Text(
+                              "Today's intake has been reset to 0ml",
+                              style: TextStyle(fontSize: 13),
+                            ),
+                          ],
+                        ),
+                        backgroundColor: Colors.green,
+                        behavior: SnackBarBehavior.floating,
+                        shape: RoundedRectangleBorder(
+                          borderRadius: BorderRadius.circular(10),
+                        ),
+                        duration: Duration(seconds: 3),
+                      ),
+                    );
+                  } catch (e) {
+                    print('Error resetting intake: $e');
+                    ScaffoldMessenger.of(context).showSnackBar(
+                      SnackBar(
+                        content: Text(
+                          "Error resetting intake. Please try again.",
+                          style: TextStyle(fontSize: 13),
+                        ),
+                        backgroundColor: Colors.red,
+                        behavior: SnackBarBehavior.floating,
+                        shape: RoundedRectangleBorder(
+                          borderRadius: BorderRadius.circular(10),
+                        ),
+                        duration: Duration(seconds: 2),
+                      ),
+                    );
+
+                    // Revert local state on error
+                    if (mounted) {
+                      await _loadHydrationData();
+                    }
+                  }
+                },
+                child: Text(
+                  "Reset",
+                  style: TextStyle(fontSize: 13),
+                ),
+              ),
+            ],
           ),
-        ],
-      ),
     );
   }
 }

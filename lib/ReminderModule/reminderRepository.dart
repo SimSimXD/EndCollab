@@ -20,7 +20,7 @@ class ReminderRepository {
     try {
       final docRef = await _firestore
           .collection('users')
-          .doc(_userId)
+          .doc(effectiveUserId)
           .collection('reminders')
           .add(reminder.toMap());
 
@@ -37,7 +37,7 @@ class ReminderRepository {
     try {
       Query<Map<String, dynamic>> query = _firestore
           .collection('users')
-          .doc(_userId)
+          .doc(effectiveUserId)
           .collection('reminders');
 
       if (medicationId != null) query = query.where('medicationId', isEqualTo: medicationId);
@@ -55,7 +55,7 @@ class ReminderRepository {
     try {
       await _firestore
           .collection('users')
-          .doc(_userId)
+          .doc(effectiveUserId)
           .collection('reminders')
           .doc(reminder.id)
           .update(reminder.toMap());
@@ -72,7 +72,7 @@ class ReminderRepository {
     try {
       await _firestore
           .collection('users')
-          .doc(_userId)
+          .doc(effectiveUserId)
           .collection('reminders')
           .doc(reminderId)
           .delete();

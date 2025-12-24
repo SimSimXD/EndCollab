@@ -41,14 +41,18 @@ exports.processPushNotificationsQueue = functions.firestore
         body,
       },
       data: extraData,
+      // Ensure instant delivery even when app is closed
       android: {
-        priority: 'high',
+        priority: 'high', // High priority for instant delivery
+        ttl: 0, // Time to live: 0 means immediate delivery (no delay)
         notification: {
           channelId: 'sos_alert_channel',
           sound: 'default',
-          priority: 'high',
+          priority: 'high', // High priority notification
           defaultSound: true,
           defaultVibrateTimings: true,
+          visibility: 'public', // Show even on lock screen
+          importance: 'high', // High importance for instant delivery
         },
       },
       apns: {
@@ -56,8 +60,24 @@ exports.processPushNotificationsQueue = functions.firestore
           aps: {
             sound: 'default',
             badge: 1,
-            contentAvailable: true,
+            contentAvailable: true, // Wake app if needed
+            alert: {
+              title: title,
+              body: body,
+            },
+            'mutable-content': 1, // Allow notification modification
           },
+        },
+        headers: {
+          'apns-priority': '10', // High priority (10 = immediate, 5 = power-efficient)
+        },
+      },
+      // Web push configuration
+      webpush: {
+        notification: {
+          title: title,
+          body: body,
+          requireInteraction: true, // Keep notification visible until user interacts
         },
       },
     };

@@ -1,12 +1,15 @@
+import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:firebase_auth/firebase_auth.dart';
 import 'package:cloud_firestore/cloud_firestore.dart';
 import '../services/app_localizations.dart';
+import '../home.dart';
 
 class AcceptInvitationScreen extends StatefulWidget {
   final String invitationId;
+  final bool autoAccept;
 
-  const AcceptInvitationScreen({super.key, required this.invitationId});
+  const AcceptInvitationScreen({super.key, required this.invitationId, this.autoAccept = false});
 
   @override
   State<AcceptInvitationScreen> createState() => _AcceptInvitationScreenState();
@@ -15,6 +18,7 @@ class AcceptInvitationScreen extends StatefulWidget {
 class _AcceptInvitationScreenState extends State<AcceptInvitationScreen> {
   Map<String, dynamic>? _invitationData;
   Map<String, dynamic>? _inviterData;
+  DocumentSnapshot? currentUserDoc; // Cache current user doc to avoid refetching
   bool _isLoading = true;
   bool _isProcessing = false;
   final Color primaryColor = const Color(0xFF2E96B2);
@@ -27,34 +31,116 @@ class _AcceptInvitationScreenState extends State<AcceptInvitationScreen> {
 
   Future<void> _fetchInvitationData() async {
     try {
+      // Fetch invitation document first with timeout
       DocumentSnapshot invitationDoc = await FirebaseFirestore.instance
           .collection('invitations')
           .doc(widget.invitationId)
-          .get();
+          .get()
+          .timeout(
+            const Duration(seconds: 10),
+            onTimeout: () {
+              throw TimeoutException('Invitation fetch timed out');
+            },
+          );
 
-      if (invitationDoc.exists) {
-        _invitationData = invitationDoc.data() as Map<String, dynamic>;
-
-        // Also fetch inviter's data
-        if (_invitationData!['fromUserId'] != null) {
-          DocumentSnapshot inviterDoc = await FirebaseFirestore.instance
-              .collection('users')
-              .doc(_invitationData!['fromUserId'])
-              .get();
-
-          if (inviterDoc.exists) {
-            _inviterData = inviterDoc.data() as Map<String, dynamic>;
-          }
-        }
-
-        setState(() {
-          _isLoading = false;
-        });
-      } else {
+      if (!invitationDoc.exists) {
         setState(() {
           _isLoading = false;
         });
         _showError(AppLocalizations.of(context)!.translate('invitation_not_found_or_expired'));
+        return;
+      }
+
+      _invitationData = invitationDoc.data() as Map<String, dynamic>;
+      
+      // Prepare parallel queries - only add real queries, skip null futures
+      final User? currentUser = FirebaseAuth.instance.currentUser;
+      final List<Future<DocumentSnapshot?>> futures = [];
+      bool hasInviterQuery = false;
+      bool hasCurrentUserQuery = false;
+      
+      // Fetch inviter's data if available
+      if (_invitationData!['fromUserId'] != null) {
+        futures.add(
+          FirebaseFirestore.instance
+              .collection('users')
+              .doc(_invitationData!['fromUserId'])
+              .get()
+        );
+        hasInviterQuery = true;
+      }
+      
+      // Fetch current user's data if logged in
+      if (currentUser != null) {
+        futures.add(
+          FirebaseFirestore.instance
+              .collection('users')
+              .doc(currentUser.uid)
+              .get()
+        );
+        hasCurrentUserQuery = true;
+      }
+      
+      // Execute all queries in parallel
+      DocumentSnapshot? inviterDoc;
+      
+      if (futures.isNotEmpty) {
+        final results = await Future.wait(futures);
+        int index = 0;
+        if (hasInviterQuery) {
+          inviterDoc = results[index++];
+        }
+        if (hasCurrentUserQuery) {
+          currentUserDoc = results[index];
+        }
+      }
+      
+      // Process inviter data
+      if (inviterDoc != null && inviterDoc.exists) {
+        _inviterData = inviterDoc.data() as Map<String, dynamic>;
+      }
+      
+      // Validate current user matches invitation target (if logged in)
+      // Always validate, even during auto-accept, to prevent wrong users from accepting
+      if (currentUser != null && currentUserDoc != null && currentUserDoc!.exists) {
+        final currentData = currentUserDoc!.data() as Map<String, dynamic>? ?? {};
+        final currentEmail = (currentData['UserEmail']?.toString() ?? currentUser.email ?? '').toLowerCase();
+        final currentPhone = currentData['UserContact']?.toString() ?? currentData['phone']?.toString() ?? '';
+
+        final invitationEmail = (_invitationData!['toEmail']?.toString() ?? '').toLowerCase();
+        final invitationPhone = _invitationData!['targetPhone']?.toString() ?? '';
+
+        bool emailMatches = invitationEmail.isEmpty || invitationEmail == currentEmail;
+        bool phoneMatches = invitationPhone.isEmpty || _phoneNumbersMatch(invitationPhone, currentPhone);
+
+        if (!emailMatches || !phoneMatches) {
+          setState(() {
+            _isLoading = false;
+          });
+          
+          // Show dialog instead of error message
+          _showWrongUserDialog();
+          return;
+        }
+      }
+
+      setState(() {
+        _isLoading = false;
+      });
+      
+      // Auto-accept if flag is set and data is loaded (no delay needed)
+      if (widget.autoAccept && _invitationData != null && _inviterData != null) {
+        // Set loading state to show progress during auto-accept
+        setState(() {
+          _isLoading = true; // Keep loading indicator visible during auto-accept
+        });
+        
+        // Use microtask to ensure state is updated first, but don't add artificial delay
+        Future.microtask(() {
+          if (mounted && !_isProcessing) {
+            _acceptInvitation();
+          }
+        });
       }
     } catch (e) {
       setState(() {
@@ -81,52 +167,53 @@ class _AcceptInvitationScreenState extends State<AcceptInvitationScreen> {
   }
 
   // Check if users are already connected (as elderly or caregiver)
+  // Optimized with parallel queries for faster execution
   Future<String?> _checkExistingConnection(String currentUserId, String otherUserId) async {
     try {
-      // Check if current user already has the inviter as elderly or caregiver
-      final currentUserElderlyConnections = await FirebaseFirestore.instance
-          .collection('users')
-          .doc(currentUserId)
-          .collection('elderlyConnections')
-          .doc(otherUserId)
-          .get();
+      // Execute all connection checks in parallel for faster response
+      final futures = [
+        // Check if current user already has the inviter as elderly
+        FirebaseFirestore.instance
+            .collection('users')
+            .doc(currentUserId)
+            .collection('elderlyConnections')
+            .doc(otherUserId)
+            .get(),
+        // Check if current user already has the inviter as caregiver
+        FirebaseFirestore.instance
+            .collection('users')
+            .doc(currentUserId)
+            .collection('caregiverConnections')
+            .doc(otherUserId)
+            .get(),
+        // Check if inviter already has current user as elderly
+        FirebaseFirestore.instance
+            .collection('users')
+            .doc(otherUserId)
+            .collection('elderlyConnections')
+            .doc(currentUserId)
+            .get(),
+        // Check if inviter already has current user as caregiver
+        FirebaseFirestore.instance
+            .collection('users')
+            .doc(otherUserId)
+            .collection('caregiverConnections')
+            .doc(currentUserId)
+            .get(),
+      ];
 
-      if (currentUserElderlyConnections.exists) {
-        return 'elderly'; // Current user already has inviter as elderly
-      }
+      final results = await Future.wait(futures);
 
-      final currentUserCaregiverConnections = await FirebaseFirestore.instance
-          .collection('users')
-          .doc(currentUserId)
-          .collection('caregiverConnections')
-          .doc(otherUserId)
-          .get();
+      // Check results in order
+      if (results[0].exists) return 'elderly';
+      if (results[1].exists) return 'caregiver';
+      if (results[2].exists) return 'elderly';
+      if (results[3].exists) return 'caregiver';
 
-      if (currentUserCaregiverConnections.exists) {
-        return 'caregiver'; // Current user already has inviter as caregiver
-      }
-
-      // Check if inviter already has current user as elderly or caregiver
-      final inviterElderlyConnections = await FirebaseFirestore.instance
-          .collection('users')
-          .doc(otherUserId)
-          .collection('elderlyConnections')
-          .doc(currentUserId)
-          .get();
-
-      if (inviterElderlyConnections.exists) {
-        return 'elderly'; // Inviter already has current user as elderly
-      }
-
-      final inviterCaregiverConnections = await FirebaseFirestore.instance
-          .collection('users')
-          .doc(otherUserId)
-          .collection('caregiverConnections')
-          .doc(currentUserId)
-          .get();
-
-      if (inviterCaregiverConnections.exists) {
-        return 'caregiver'; // Inviter already has current user as caregiver
+      // Skip phone number check for auto-accept to speed up (fail open)
+      // Phone check is expensive and can cause delays
+      if (widget.autoAccept) {
+        return null; // Allow connection during auto-accept
       }
 
       // Also check by phone number in case phone numbers match but user IDs differ
@@ -145,7 +232,7 @@ class _AcceptInvitationScreenState extends State<AcceptInvitationScreen> {
           return 'caregiver'; // Same phone number
         }
 
-        // Check connections by phone number
+        // Check connections by phone number (only if not auto-accept)
         String? phoneConnection = await _checkExistingConnectionByPhone(
           currentUserId, 
           otherUserId, 
@@ -216,21 +303,17 @@ class _AcceptInvitationScreenState extends State<AcceptInvitationScreen> {
     try {
       User? currentUser = FirebaseAuth.instance.currentUser;
       if (currentUser == null) {
-        _showError(AppLocalizations.of(context)!.translate('login_to_accept'));
-        return;
-      }
-
-      // Verify current user matches invitation email
-      if (currentUser.email?.toLowerCase() != _invitationData!['toEmail']?.toLowerCase()) {
-        _showError(AppLocalizations.of(context)!.translate('invitation_wrong_email')
-            .replaceAll('{email}', _invitationData!['toEmail']));
-        return;
-      }
-
-      // Check if invitation is still pending
-      if (_invitationData!['status'] != 'pending') {
-        _showError(AppLocalizations.of(context)!.translate('invitation_status_error')
-            .replaceAll('{status}', _invitationData!['status']));
+        setState(() {
+          _isLoading = false;
+          _isProcessing = false;
+        });
+        // Navigate to home page instead of login page
+        // Home page will handle authentication check
+        Navigator.pushAndRemoveUntil(
+          context,
+          MaterialPageRoute(builder: (_) => HomePage()),
+          (route) => false,
+        );
         return;
       }
 
@@ -238,18 +321,75 @@ class _AcceptInvitationScreenState extends State<AcceptInvitationScreen> {
       final String fromUserId = _invitationData!['fromUserId'];
       final String currentUserId = currentUser.uid;
 
-      // Get current user data from users collection
-      DocumentSnapshot currentUserDoc = await FirebaseFirestore.instance
-          .collection('users')
-          .doc(currentUserId)
-          .get();
+      // Get current user data from users collection (reuse if already fetched)
+      Map<String, dynamic> currentUserData;
+      if (currentUserDoc != null && currentUserDoc!.exists) {
+        // Reuse the document we already fetched
+        currentUserData = currentUserDoc!.data() as Map<String, dynamic>;
+      } else {
+        // Fetch if not already available
+        DocumentSnapshot currentUserDocSnapshot = await FirebaseFirestore.instance
+            .collection('users')
+            .doc(currentUserId)
+            .get();
 
-      if (!currentUserDoc.exists) {
-        _showError(AppLocalizations.of(context)!.translate('profile_not_found'));
+        if (!currentUserDocSnapshot.exists) {
+          setState(() {
+            _isLoading = false;
+            _isProcessing = false;
+          });
+          _showError(AppLocalizations.of(context)!.translate('profile_not_found'));
+          return;
+        }
+
+        currentUserData = currentUserDocSnapshot.data() as Map<String, dynamic>;
+      }
+
+      // Verify current user matches invitation email (more lenient check)
+      final invitationEmail = (_invitationData!['toEmail']?.toString() ?? '').toLowerCase();
+      final currentEmail = (currentUser.email ?? '').toLowerCase();
+      final currentUserEmail = (currentUserData['UserEmail']?.toString() ?? currentEmail).toLowerCase();
+      
+      // Allow if either email matches (Firebase email or Firestore UserEmail)
+      bool emailMatches = invitationEmail.isEmpty || 
+                          invitationEmail == currentEmail || 
+                          invitationEmail == currentUserEmail;
+      
+      if (!emailMatches && invitationEmail.isNotEmpty) {
+        setState(() {
+          _isLoading = false;
+          _isProcessing = false;
+        });
+        // Show dialog instead of error message
+        _showWrongUserDialog();
+        return;
+      }
+      
+      // Also check phone number match
+      final invitationPhone = _invitationData!['targetPhone']?.toString() ?? '';
+      final currentPhone = currentUserData['UserContact']?.toString() ?? currentUserData['phone']?.toString() ?? '';
+      bool phoneMatches = invitationPhone.isEmpty || _phoneNumbersMatch(invitationPhone, currentPhone);
+      
+      if (!phoneMatches && invitationPhone.isNotEmpty) {
+        setState(() {
+          _isLoading = false;
+          _isProcessing = false;
+        });
+        // Show dialog instead of error message
+        _showWrongUserDialog();
         return;
       }
 
-      Map<String, dynamic> currentUserData = currentUserDoc.data() as Map<String, dynamic>;
+      // Check if invitation is still pending
+      if (_invitationData!['status'] != 'pending') {
+        setState(() {
+          _isLoading = false;
+          _isProcessing = false;
+        });
+        _showError(AppLocalizations.of(context)!.translate('invitation_status_error')
+            .replaceAll('{status}', _invitationData!['status']));
+        return;
+      }
 
       // Check if users are already connected
       String? existingConnectionType = await _checkExistingConnection(currentUserId, fromUserId);
@@ -260,7 +400,10 @@ class _AcceptInvitationScreenState extends State<AcceptInvitationScreen> {
         _showError(AppLocalizations.of(context)!.translate('already_connected_error')
             .replaceAll('{name}', _inviterData!['UserName'] ?? 'this user')
             .replaceAll('{type}', connectionType));
-        setState(() => _isProcessing = false);
+        setState(() {
+          _isLoading = false;
+          _isProcessing = false;
+        });
         return;
       }
 
@@ -284,22 +427,62 @@ class _AcceptInvitationScreenState extends State<AcceptInvitationScreen> {
         await _createCaregiverConnection(currentUserId, fromUserId, currentUserData);
       }
 
-      // Show success message
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(
-          content: Text(AppLocalizations.of(context)!.translate('invitation_accepted_success')),
-          backgroundColor: Colors.green,
+      // Get sender name and role for success message
+      final senderName = _inviterData!['UserName'] ?? 'User';
+      final role = targetUserType == 'elderly'
+          ? AppLocalizations.of(context)!.translate('elderly_role')
+          : AppLocalizations.of(context)!.translate('caregiver_role');
+
+      // Show success dialog
+      if (!mounted) return;
+      showDialog(
+        context: context,
+        barrierDismissible: false,
+        builder: (context) => AlertDialog(
+          title: Row(
+            children: [
+              Icon(Icons.check_circle, color: Colors.green, size: 28),
+              const SizedBox(width: 8),
+              Expanded(
+                child: Text(
+                  AppLocalizations.of(context)!.translate('connection_success') ?? 'Connection Successful',
+                  style: TextStyle(fontSize: 20, fontWeight: FontWeight.bold),
+                ),
+              ),
+            ],
+          ),
+          content: Text(
+            AppLocalizations.of(context)!.translate('successfully_connected_to')
+                .replaceAll('{sender}', senderName)
+                .replaceAll('{role}', role),
+          ),
+          actions: [
+            TextButton(
+              onPressed: () {
+                Navigator.of(context).pop(); // Close dialog
+                // Navigate to home page and clear navigation stack
+                Navigator.pushAndRemoveUntil(
+                  context,
+                  MaterialPageRoute(builder: (_) => HomePage()),
+                  (route) => false, // Remove all previous routes
+                );
+              },
+              child: Text(
+                AppLocalizations.of(context)!.translate('ok') ?? 'OK',
+                style: TextStyle(color: primaryColor, fontWeight: FontWeight.bold),
+              ),
+            ),
+          ],
         ),
       );
 
-      // Navigate to home screen
-      Navigator.popUntil(context, (route) => route.isFirst);
-
     } catch (e) {
       print("Error accepting invitation: $e");
+      setState(() {
+        _isLoading = false;
+        _isProcessing = false;
+      });
       _showError(AppLocalizations.of(context)!.translate('invitation_accept_failed'));
-    } finally {
-      setState(() => _isProcessing = false);
     }
   }
 
@@ -411,18 +594,22 @@ class _AcceptInvitationScreenState extends State<AcceptInvitationScreen> {
           .collection('elderlyConnections')
           .get();
 
+      // Batch write operations for better performance
+      final batch = FirebaseFirestore.instance.batch();
+      
       // For each elderly that the inviter cares for, add the new caregiver
       for (var doc in elderlyConnectionsSnapshot.docs) {
         final elderlyData = doc.data();
         final elderlyUserId = doc.id;
 
         // Add new caregiver to elderly's caregiverConnections (with view access by default)
-        await FirebaseFirestore.instance
+        final caregiverRef = FirebaseFirestore.instance
             .collection('users')
             .doc(elderlyUserId)
             .collection('caregiverConnections')
-            .doc(newCaregiverUserId)
-            .set({
+            .doc(newCaregiverUserId);
+        
+        batch.set(caregiverRef, {
           'caregiverUserId': newCaregiverUserId,
           'caregiverName': _invitationData!['targetName'] ?? 'Caregiver',
           'caregiverEmail': _invitationData!['toEmail'] ?? '',
@@ -435,12 +622,13 @@ class _AcceptInvitationScreenState extends State<AcceptInvitationScreen> {
         });
 
         // Add elderly to new caregiver's elderlyConnections
-        await FirebaseFirestore.instance
+        final elderlyRef = FirebaseFirestore.instance
             .collection('users')
             .doc(newCaregiverUserId)
             .collection('elderlyConnections')
-            .doc(elderlyUserId)
-            .set({
+            .doc(elderlyUserId);
+        
+        batch.set(elderlyRef, {
           'elderlyUserId': elderlyUserId,
           'elderlyName': elderlyData['elderlyName'] ?? 'Elderly',
           'elderlyEmail': elderlyData['elderlyEmail'] ?? '',
@@ -451,16 +639,79 @@ class _AcceptInvitationScreenState extends State<AcceptInvitationScreen> {
           'invitationId': widget.invitationId,
         });
       }
+      
+      // Commit all writes in a single batch operation (much faster)
+      if (elderlyConnectionsSnapshot.docs.isNotEmpty) {
+        await batch.commit();
+      }
     } catch (e) {
       print("Error sharing elderly connections: $e");
       // Don't fail the whole process if sharing fails
     }
   }
 
+  void _showWrongUserDialog() {
+    showDialog(
+      context: context,
+      barrierDismissible: false,
+      builder: (context) => AlertDialog(
+        shape: RoundedRectangleBorder(
+          borderRadius: BorderRadius.circular(20),
+        ),
+        title: Row(
+          children: [
+            Icon(Icons.warning_amber_rounded, color: Colors.orange, size: 28),
+            const SizedBox(width: 12),
+            Expanded(
+              child: Text(
+                AppLocalizations.of(context)!.translate('invitation_not_for_you_title') ?? 
+                'Invitation Not For You',
+                style: const TextStyle(
+                  fontSize: 20,
+                  fontWeight: FontWeight.bold,
+                ),
+              ),
+            ),
+          ],
+        ),
+        content: Text(
+          AppLocalizations.of(context)!.translate('invitation_not_for_you_message') ?? 
+          'This invitation was not sent to your account. Please ask the sender to send you a new invitation.',
+          style: const TextStyle(fontSize: 16),
+        ),
+        actions: [
+          TextButton(
+            onPressed: () {
+              Navigator.of(context).pop(); // Close dialog
+              // Navigate back to home page
+              Navigator.pushAndRemoveUntil(
+                context,
+                MaterialPageRoute(builder: (_) => HomePage()),
+                (route) => false,
+              );
+            },
+            child: Text(
+              AppLocalizations.of(context)!.translate('ok') ?? 'OK',
+              style: TextStyle(
+                color: primaryColor,
+                fontWeight: FontWeight.bold,
+              ),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+
   void _showError(String message) {
     ScaffoldMessenger.of(context).showSnackBar(
-      SnackBar(content: Text(message), backgroundColor: Colors.red),
+      SnackBar(
+        content: Text(message),
+        backgroundColor: Colors.red,
+        duration: const Duration(seconds: 3),
+      ),
     );
+    // Don't auto-pop - let user press back button manually
   }
 
   Widget _buildInvitationDetails() {
@@ -593,14 +844,26 @@ class _AcceptInvitationScreenState extends State<AcceptInvitationScreen> {
 
   @override
   Widget build(BuildContext context) {
-    return Scaffold(
-      backgroundColor: Colors.white,
-      appBar: AppBar(
-        title: Text(AppLocalizations.of(context)!.translate('accept_invitation')),
-        backgroundColor: primaryColor,
-        foregroundColor: Colors.white,
-        elevation: 0,
-      ),
+    return PopScope(
+      canPop: !_isLoading && !_isProcessing, // Allow pop if not loading/processing
+      child: Scaffold(
+        backgroundColor: Colors.white,
+        appBar: AppBar(
+          title: Text(AppLocalizations.of(context)!.translate('accept_invitation')),
+          backgroundColor: primaryColor,
+          foregroundColor: Colors.white,
+          elevation: 0,
+          leading: IconButton(
+            icon: Icon(Icons.arrow_back),
+            onPressed: _isLoading || _isProcessing
+                ? null
+                : () {
+                    if (Navigator.canPop(context)) {
+                      Navigator.pop(context, false); // Return false to indicate error/cancellation
+                    }
+                  },
+          ),
+        ),
       body: _isLoading
           ? const Center(child: CircularProgressIndicator())
           : _invitationData == null
@@ -664,7 +927,11 @@ class _AcceptInvitationScreenState extends State<AcceptInvitationScreen> {
                           SizedBox(
                             width: double.infinity,
                             child: TextButton(
-                              onPressed: _isProcessing ? null : () => Navigator.pop(context),
+                              onPressed: _isProcessing ? null : () {
+                                if (Navigator.canPop(context)) {
+                                  Navigator.pop(context, false);
+                                }
+                              },
                               child: Text(
                                 AppLocalizations.of(context)!.translate('cancel'),
                                 style: TextStyle(fontSize: 16),
@@ -678,6 +945,7 @@ class _AcceptInvitationScreenState extends State<AcceptInvitationScreen> {
                 );
               },
             ),
+      ),
     );
   }
 }

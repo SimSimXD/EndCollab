@@ -1,22 +1,35 @@
+import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:firebase_auth/firebase_auth.dart';
 import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:intl/intl.dart';
+import 'package:provider/provider.dart';
 import '../../../services/firebase_service.dart';
 import '../database/food_database.dart';
 import '../ReminderModule/notificationEntry.dart';
+import '../FamilyConnect/NotificationsScreen.dart';
 import '../../services/app_localizations.dart';
 import '../NutritionTracking/NutritionAnalytics.dart';
+import '../../services/text_size_provider.dart';
+import '../../AccountManagement/profile.dart';
+import '../../AccountManagement/settings.dart';
+import '../../AccountManagement/StartPage.dart';
+import '../../FamilyConnect/ElderlyMedicationDashboard.dart';
+import '../../FamilyConnect/ManageConnections.dart';
+import '../../FamilyConnect/InvitationCodeEntry.dart';
+import '../../FamilyConnect/SOSService.dart';
 
 // Export this class to be used by HomePage
 class NutritionMealPage extends StatefulWidget {
-  const NutritionMealPage({super.key});
+  final String? userName;
+  const NutritionMealPage({super.key, this.userName,});
 
   @override
   State<NutritionMealPage> createState() => _NutritionMealPageState();
 }
 
-class _NutritionMealPageState extends State<NutritionMealPage> {
+class _NutritionMealPageState extends State<NutritionMealPage>
+    with SingleTickerProviderStateMixin {
   Map<String, List<MealLog>> mealLogs = {
     "Breakfast": [],
     "Lunch": [],
@@ -28,12 +41,64 @@ class _NutritionMealPageState extends State<NutritionMealPage> {
   final FirebaseFirestore _firestore = FirebaseFirestore.instance;
   String userName = "";
 
+  // Animation controllers for notification bell
+  late AnimationController _shakeController;
+  late Animation<double> _shakeAnimation;
+  late Animation<double> _scaleAnimation;
+
+  // Data from Firestore for drawer
+  List<Map<String, dynamic>> _elderlyConnections = [];
+  List<Map<String, dynamic>> _caregiverConnections = [];
+  bool _isLoadingConnections = true;
+  StreamSubscription<QuerySnapshot<Map<String, dynamic>>>? _elderlySub;
+  StreamSubscription<QuerySnapshot<Map<String, dynamic>>>? _caregiverSub;
+
+  // SOS service
+  final SOSService _sosService = SOSService();
+  bool _isSOSActive = false;
+  String? _activeSOSId;
+
   @override
   void initState() {
     super.initState();
+
+    // Initialize animations
+    _shakeController = AnimationController(
+      duration: const Duration(milliseconds: 300),
+      vsync: this,
+    )..repeat(reverse: true);
+    _shakeAnimation = Tween<double>(begin: -0.15, end: 0.15).animate(
+      CurvedAnimation(parent: _shakeController, curve: Curves.easeInOut),
+    );
+    _scaleAnimation = Tween<double>(begin: 1.0, end: 1.15).animate(
+      CurvedAnimation(parent: _shakeController, curve: Curves.easeInOut),
+    );
+
     _loadMealLogsFromFirebase();
     _loadCustomFoodsFromFirebase();
-    _fetchUserName();
+
+    // Use the passed userName from HomePage
+    if (widget.userName != null && widget.userName!.isNotEmpty) {
+      setState(() {
+        userName = widget.userName!;
+      });
+    } else {
+      // Fallback: fetch from Firebase if not passed
+      _fetchUserName();
+    }
+
+    // Check active SOS and listen for connections
+    _checkActiveSOS();
+    _initializeSOSService();
+    _listenToConnections();
+  }
+
+  @override
+  void dispose() {
+    _shakeController.dispose();
+    _elderlySub?.cancel();
+    _caregiverSub?.cancel();
+    super.dispose();
   }
 
   // Fetch user name from Firebase
@@ -48,58 +113,1064 @@ class _NutritionMealPageState extends State<NutritionMealPage> {
 
     if (mounted) {
       setState(() {
-        userName = doc.data()?["userName"] ?? "User";
+        userName = doc.data()?["userName"] ??
+            doc.data()?["UserName"] ??
+            "User";
       });
     }
   }
 
-  // ---------------- MODERN HEADER ----------------
+  // Listen to connections for drawer
+  void _listenToConnections() {
+    final user = FirebaseAuth.instance.currentUser;
+    if (user == null) {
+      setState(() => _isLoadingConnections = false);
+      return;
+    }
+
+    _elderlySub?.cancel();
+    _caregiverSub?.cancel();
+
+    _elderlySub = FirebaseFirestore.instance
+        .collection('users')
+        .doc(user.uid)
+        .collection('elderlyConnections')
+        .snapshots()
+        .listen((snapshot) {
+      if (!mounted) return;
+      setState(() {
+        _elderlyConnections = snapshot.docs.map((doc) => doc.data()).toList();
+        _isLoadingConnections = false;
+      });
+    }, onError: (e) {
+      print("Error listening to elderlyConnections: $e");
+      if (mounted) {
+        setState(() => _isLoadingConnections = false);
+      }
+    });
+
+    _caregiverSub = FirebaseFirestore.instance
+        .collection('users')
+        .doc(user.uid)
+        .collection('caregiverConnections')
+        .snapshots()
+        .listen((snapshot) {
+      if (!mounted) return;
+      setState(() {
+        _caregiverConnections = snapshot.docs.map((doc) => doc.data()).toList();
+        _isLoadingConnections = false;
+      });
+    }, onError: (e) {
+      print("Error listening to caregiverConnections: $e");
+      if (mounted) {
+        setState(() => _isLoadingConnections = false);
+      }
+    });
+  }
+
+  // Check if user has active SOS
+  void _checkActiveSOS() async {
+    bool hasActiveSOS = await _sosService.hasActiveSOS();
+    if (mounted) {
+      setState(() {
+        _isSOSActive = hasActiveSOS;
+      });
+    }
+
+    // Listen for SOS status changes
+    _sosService.getActiveSOSAlerts().listen((snapshot) {
+      if (mounted) {
+        setState(() {
+          _isSOSActive = snapshot.docs.isNotEmpty;
+          if (snapshot.docs.isNotEmpty) {
+            _activeSOSId = snapshot.docs.first.id;
+          }
+        });
+      }
+    });
+  }
+
+  void _initializeSOSService() async {
+    try {
+      await _sosService.initializeFCM();
+      print("SOS Service initialized with FCM");
+    } catch (e) {
+      print("Error initializing SOS Service: $e");
+    }
+  }
+
+  // modern header
   Widget _modernHeader() {
-    return Row(
-      mainAxisAlignment: MainAxisAlignment.spaceBetween,
-      children: [
-        Container(
-          decoration: BoxDecoration(
-            shape: BoxShape.circle,
-            gradient: LinearGradient(
-              colors: [Color(0xFF2E96B2), Color(0xFF3AA8C6)],
-              begin: Alignment.topLeft,
-              end: Alignment.bottomRight,
-            ),
-            boxShadow: [
-              BoxShadow(
-                color: Color(0xFF2E96B2).withOpacity(0.3),
-                blurRadius: 8,
-                offset: Offset(0, 4),
-              ),
-            ],
-          ),
-          child: CircleAvatar(
-            radius: 22, // Slightly smaller
-            backgroundColor: Colors.transparent,
-            child: Icon(Icons.person, color: Colors.white, size: 24), // Smaller icon
-          ),
-        ),
-        const SizedBox(width: 12),
-        Expanded(
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Text(
-                userName,
-                style: TextStyle(
-                  fontSize: 20, // Smaller font
-                  fontWeight: FontWeight.bold,
-                  color: Color(0xFF1A1A1A),
+    return Container(
+      padding: EdgeInsets.only(top: 5),
+      child: Row(
+        mainAxisAlignment: MainAxisAlignment.spaceBetween,
+        children: [
+          SizedBox(width: 4),
+
+          // User Icon
+          Flexible(
+            flex: 0,
+            child: GestureDetector(
+              onTap: () {
+                Scaffold.of(context).openDrawer();
+              },
+              child: Container(
+                decoration: BoxDecoration(
+                  shape: BoxShape.circle,
+                  gradient: LinearGradient(
+                    colors: [Color(0xFF2E96B2), Color(0xFF3AA8C6)],
+                    begin: Alignment.topLeft,
+                    end: Alignment.bottomRight,
+                  ),
+                  boxShadow: [
+                    BoxShadow(
+                      color: Color(0xFF2E96B2).withOpacity(0.3),
+                      blurRadius: 8,
+                      offset: Offset(0, 4),
+                    ),
+                  ],
+                ),
+                child: CircleAvatar(
+                  radius: 24,
+                  backgroundColor: Colors.transparent,
+                  child: Icon(
+                    Icons.person,
+                    color: Colors.white,
+                    size: 28,
+                  ),
                 ),
               ),
-            ],
+            ),
+          ),
+
+          const SizedBox(width: 12),
+
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Row(
+                  children: [
+                    Flexible(
+                      child: Text(
+                        userName,
+                        overflow: TextOverflow.ellipsis,
+                        maxLines: 1,
+                        style: TextStyle(
+                          fontSize: 24,
+                          fontWeight: FontWeight.bold,
+                          color: Color(0xFF1A1A1A),
+                        ),
+                      ),
+                    ),
+                  ],
+                ),
+              ],
+            ),
+          ),
+
+          _buildNotificationBell(),
+
+          SizedBox(width: 4),
+        ],
+      ),
+    );
+  }
+
+  Widget _buildNotificationBell() {
+    final user = FirebaseAuth.instance.currentUser;
+    if (user == null) {
+      return IconButton(
+        icon: Icon(Icons.notifications_none_outlined, color: Color(0xFF2E96B2), size: 35),
+        onPressed: () {
+          Navigator.of(context).push(
+            MaterialPageRoute(builder: (_) => NotificationsScreen()),
+          );
+        },
+      );
+    }
+
+    // Query notifications with active SOS alerts
+    return StreamBuilder<QuerySnapshot>(
+      stream: FirebaseFirestore.instance
+          .collection('users')
+          .doc(user.uid)
+          .collection('notifications')
+          .where('type', isEqualTo: 'sos_alert')
+          .snapshots(),
+      builder: (context, snapshot) {
+        int activeSOSCount = 0;
+
+        if (snapshot.hasData && snapshot.data != null) {
+          // Count notifications where sosData.status is 'active'
+          activeSOSCount = snapshot.data!.docs.where((doc) {
+            final data = doc.data() as Map<String, dynamic>;
+            final sosData = data['sosData'] as Map<String, dynamic>?;
+            final status = sosData?['status'] as String?;
+            return status == 'active';
+          }).length;
+        }
+
+        return _buildBellIcon(activeSOSCount);
+      },
+    );
+  }
+
+  // Helper method for the animated bell icon
+  Widget _buildBellIcon(int count) {
+    // Control animation based on notification count
+    if (count > 0 && !_shakeController.isAnimating) {
+      _shakeController.repeat(reverse: true);
+    } else if (count == 0 && _shakeController.isAnimating) {
+      _shakeController.stop();
+      _shakeController.reset();
+    }
+
+    return AnimatedBuilder(
+      animation: _shakeController,
+      builder: (context, child) {
+        return Transform.scale(
+          scale: count > 0 ? _scaleAnimation.value : 1.0,
+          child: Transform.rotate(
+            angle: count > 0 ? _shakeAnimation.value : 0.0,
+            child: Stack(
+              clipBehavior: Clip.none,
+              children: [
+                IconButton(
+                  icon: Icon(
+                    Icons.notifications_none_outlined,
+                    color: Color(0xFF2E96B2),
+                    size: 42,
+                  ),
+                  onPressed: () {
+                    Navigator.of(context).push(
+                      MaterialPageRoute(builder: (_) => NotificationsScreen()),
+                    );
+                  },
+                ),
+                if (count > 0)
+                  Positioned(
+                    right: 4,
+                    top: 4,
+                    child: Container(
+                      padding: EdgeInsets.symmetric(horizontal: 6, vertical: 4),
+                      decoration: BoxDecoration(
+                        color: Colors.red,
+                        shape: BoxShape.circle,
+                        border: Border.all(color: Colors.white, width: 2.5),
+                        boxShadow: [
+                          BoxShadow(
+                            color: Colors.red.withOpacity(0.5),
+                            blurRadius: 8,
+                            spreadRadius: 1,
+                          ),
+                        ],
+                      ),
+                      constraints: BoxConstraints(
+                        minWidth: 24,
+                        minHeight: 24,
+                      ),
+                      child: Center(
+                        child: Text(
+                          count > 99 ? '99+' : '$count',
+                          style: TextStyle(
+                            color: Colors.white,
+                            fontSize: 14,
+                            fontWeight: FontWeight.bold,
+                          ),
+                          textAlign: TextAlign.center,
+                        ),
+                      ),
+                    ),
+                  ),
+              ],
+            ),
+          ),
+        );
+      },
+    );
+  }
+
+  // drawer
+  Widget _buildDrawer() {
+    final textScale = Provider.of<TextSizeProvider>(context).textScaleFactor;
+
+    return Drawer(
+      backgroundColor: Colors.white,
+      elevation: 16.0,
+      child: Column(
+        children: [
+          // User Info Section - Fixed height
+          Container(
+            width: double.infinity,
+            padding: EdgeInsets.only(
+              top: MediaQuery.of(context).padding.top + 20,
+              bottom: 20,
+              left: 20,
+              right: 20,
+            ),
+            decoration: BoxDecoration(
+              color: const Color(0xFF2E96B2),
+              borderRadius: const BorderRadius.only(
+                bottomLeft: Radius.circular(20),
+                bottomRight: Radius.circular(20),
+              ),
+            ),
+            child: Column(
+              children: [
+                // User Icon
+                GestureDetector(
+                  onTap: () {
+                    Navigator.pop(context);
+                    Navigator.push(context, MaterialPageRoute(builder: (_) => ProfilePage()));
+                  },
+                  child: Container(
+                    width: 70 * textScale,
+                    height: 70 * textScale,
+                    decoration: BoxDecoration(
+                      color: Colors.white,
+                      shape: BoxShape.circle,
+                      boxShadow: [
+                        BoxShadow(
+                          color: Colors.black.withOpacity(0.2),
+                          blurRadius: 8,
+                          offset: const Offset(0, 4),
+                        ),
+                      ],
+                    ),
+                    child: Center(
+                      child: Icon(
+                        Icons.person,
+                        size: 35 * textScale,
+                        color: const Color(0xFF2E96B2),
+                      ),
+                    ),
+                  ),
+                ),
+                const SizedBox(height: 20),
+
+                // User Name
+                Text(
+                  userName,
+                  style: TextStyle(
+                    fontSize: 20 * textScale,
+                    fontWeight: FontWeight.bold,
+                    color: Colors.white,
+                  ),
+                  textAlign: TextAlign.center,
+                  maxLines: 2,
+                  overflow: TextOverflow.ellipsis,
+                ),
+                const SizedBox(height: 8),
+
+                // User Type Badge
+                FutureBuilder<DocumentSnapshot>(
+                  future: FirebaseFirestore.instance
+                      .collection('users')
+                      .doc(FirebaseAuth.instance.currentUser?.uid)
+                      .get(),
+                  builder: (context, snapshot) {
+                    if (snapshot.connectionState == ConnectionState.waiting) {
+                      return Container(
+                        padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 6),
+                        decoration: BoxDecoration(
+                          color: Colors.white.withOpacity(0.2),
+                          borderRadius: BorderRadius.circular(12),
+                        ),
+                        child: Text(
+                          AppLocalizations.of(context)!.translate('loading'),
+                          style: TextStyle(
+                            fontSize: 12 * textScale,
+                            color: Colors.white.withOpacity(0.9),
+                            fontWeight: FontWeight.w500,
+                          ),
+                        ),
+                      );
+                    }
+
+                    if (snapshot.hasError || !snapshot.hasData || !snapshot.data!.exists) {
+                      return Container(
+                        padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 6),
+                        decoration: BoxDecoration(
+                          color: Colors.white.withOpacity(0.2),
+                          borderRadius: BorderRadius.circular(12),
+                        ),
+                        child: Text(
+                          "User",
+                          style: TextStyle(
+                            fontSize: 14 * textScale,
+                            color: Colors.white.withOpacity(0.9),
+                            fontWeight: FontWeight.w500,
+                          ),
+                        ),
+                      );
+                    }
+
+                    final data = snapshot.data!.data() as Map<String, dynamic>?;
+                    String userType = "User";
+
+                    if (data != null && data.containsKey('UserType')) {
+                      userType = data['UserType'] ?? "User";
+                    }
+
+                    return Container(
+                      padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 6),
+                      decoration: BoxDecoration(
+                        color: Colors.white.withOpacity(0.2),
+                        borderRadius: BorderRadius.circular(12),
+                      ),
+                      child: Text(
+                        userType.replaceFirst(userType[0], userType[0].toUpperCase()),
+                        style: TextStyle(
+                          fontSize: 14 * textScale,
+                          color: Colors.white.withOpacity(0.9),
+                          fontWeight: FontWeight.w500,
+                        ),
+                      ),
+                    );
+                  },
+                ),
+              ],
+            ),
+          ),
+
+          // Scrollable connections section
+          Expanded(
+            child: _isLoadingConnections
+                ? Center(child: CircularProgressIndicator(color: Color(0xFF2E96B2)))
+                : (_elderlyConnections.isEmpty && _caregiverConnections.isEmpty)
+                ? _buildEmptyDrawerState(textScale)
+                : SingleChildScrollView(
+              physics: BouncingScrollPhysics(),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  const SizedBox(height: 20),
+                  // Elderly Connections Section
+                  if (_elderlyConnections.isNotEmpty)
+                    _buildDrawerSection(
+                      title: AppLocalizations.of(context)!.translate('elderly_connections'),
+                      icon: Icons.elderly,
+                      items: _elderlyConnections
+                          .map((elderly) => elderly['elderlyName']?.toString() ?? 'Unknown')
+                          .toList(),
+                      textScale: textScale,
+                      onTapItem: (item) async {
+                        Navigator.pop(context); // Close drawer
+
+                        // Show clear loading indicator
+                        showDialog(
+                          context: context,
+                          barrierDismissible: false,
+                          builder: (context) => Center(
+                            child: Material(
+                              type: MaterialType.transparency,
+                              child: Container(
+                                padding: const EdgeInsets.all(24),
+                                decoration: BoxDecoration(
+                                  color: Colors.white,
+                                  borderRadius: BorderRadius.circular(16),
+                                  boxShadow: [BoxShadow(color: Colors.black26, blurRadius: 10)],
+                                ),
+                                child: Column(
+                                  mainAxisSize: MainAxisSize.min,
+                                  children: [
+                                    const CircularProgressIndicator(color: Color(0xFF2E96B2)),
+                                    const SizedBox(height: 16),
+                                    Text(
+                                      AppLocalizations.of(context)!.translate('opening_item').replaceAll('{item}', item),
+                                      style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 16, color: Colors.black),
+                                    ),
+                                  ],
+                                ),
+                              ),
+                            ),
+                          ),
+                        );
+
+                        await Future.delayed(const Duration(milliseconds: 800));
+
+                        try {
+                          final elderlyConnection = _elderlyConnections.firstWhere(
+                                (elderly) {
+                              final name = elderly['elderlyName'] ?? elderly['ElderlyName'] ?? elderly['name'] ?? elderly['Name'] ?? 'Unknown';
+                              return name.toString().trim() == item.trim();
+                            },
+                            orElse: () => {},
+                          );
+
+                          if (elderlyConnection.isNotEmpty) {
+                            final id = elderlyConnection['elderlyId'] ??
+                                elderlyConnection['elderlyUserId'] ??
+                                elderlyConnection['uid'] ??
+                                elderlyConnection['id'] ??
+                                '';
+
+                            String fetchedAccessLevel = 'view';
+                            final currentUser = FirebaseAuth.instance.currentUser;
+
+                            if (currentUser != null && id.toString().isNotEmpty) {
+                              try {
+                                final accessDoc = await FirebaseFirestore.instance
+                                    .collection('users')
+                                    .doc(id.toString())
+                                    .collection('caregiverConnections')
+                                    .doc(currentUser.uid)
+                                    .get();
+
+                                if (accessDoc.exists) {
+                                  final data = accessDoc.data();
+                                  if (data != null && data.containsKey('accessLevel')) {
+                                    fetchedAccessLevel = data['accessLevel'] ?? 'view';
+                                  }
+                                }
+                              } catch (e) {
+                                print("Error fetching access level: $e");
+                              }
+                            }
+
+                            if (context.mounted) Navigator.of(context, rootNavigator: true).pop();
+
+                            if (id.toString().isNotEmpty) {
+                              Navigator.push(
+                                context,
+                                MaterialPageRoute(
+                                  settings: const RouteSettings(name: 'ElderlyDashboard'),
+                                  builder: (context) => ElderlyMedicationDashboard(
+                                    elderlyId: id.toString(),
+                                    elderlyName: item,
+                                    accessLevel: fetchedAccessLevel,
+                                  ),
+                                ),
+                              );
+                            } else {
+                              ScaffoldMessenger.of(context).showSnackBar(
+                                SnackBar(content: Text("Error: connection ID is missing for $item"), backgroundColor: Colors.red),
+                              );
+                            }
+                          } else {
+                            if (context.mounted) Navigator.of(context, rootNavigator: true).pop();
+                            ScaffoldMessenger.of(context).showSnackBar(
+                              SnackBar(content: Text("Error: Could not find data for $item"), backgroundColor: Colors.red),
+                            );
+                          }
+                        } catch (e) {
+                          try {
+                            Navigator.of(context, rootNavigator: true).pop();
+                          } catch (_) {}
+                          ScaffoldMessenger.of(context).showSnackBar(
+                            SnackBar(content: Text("Navigation Error: $e"), backgroundColor: Colors.red),
+                          );
+                        }
+                      },
+                    ),
+
+                  // Caregiver Connections Section
+                  if (_caregiverConnections.isNotEmpty)
+                    _buildDrawerSection(
+                      title: AppLocalizations.of(context)!.translate('care_team'),
+                      icon: Icons.medical_services,
+                      items: _caregiverConnections
+                          .map((caregiver) => caregiver['caregiverName']?.toString() ?? 'Unknown')
+                          .toList(),
+                      textScale: textScale,
+                      onTapItem: (item) {
+                        print("Tapped caregiver: $item");
+                      },
+                    ),
+
+                  // Manage Connections Option
+                  Padding(
+                    padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
+                    child: Container(
+                      decoration: BoxDecoration(
+                        color: Colors.white,
+                        borderRadius: BorderRadius.circular(8),
+                        boxShadow: [
+                          BoxShadow(
+                            color: Colors.black.withOpacity(0.1),
+                            blurRadius: 6,
+                            offset: const Offset(0, 2),
+                          ),
+                        ],
+                      ),
+                      child: ListTile(
+                        leading: Icon(Icons.people_rounded, color: Color(0xFF2E96B2), size: 24 * textScale),
+                        title: Text(
+                          AppLocalizations.of(context)!.translate('manage_connections_title'),
+                          style: TextStyle(fontSize: 14 * textScale, fontWeight: FontWeight.w600),
+                        ),
+                        trailing: Icon(Icons.chevron_right, color: Colors.grey, size: 24 * textScale),
+                        onTap: () {
+                          Navigator.pop(context);
+                          Navigator.push(
+                            context,
+                            MaterialPageRoute(builder: (context) => ManageConnections()),
+                          );
+                        },
+                      ),
+                    ),
+                  ),
+
+                  Padding(
+                    padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
+                    child: Container(
+                      decoration: BoxDecoration(
+                        color: Colors.white,
+                        borderRadius: BorderRadius.circular(8),
+                        boxShadow: [
+                          BoxShadow(
+                            color: Colors.black.withOpacity(0.1),
+                            blurRadius: 6,
+                            offset: const Offset(0, 2),
+                          ),
+                        ],
+                      ),
+                      child: ListTile(
+                        leading: Icon(Icons.qr_code, color: Color(0xFF2E96B2), size: 24 * textScale),
+                        title: Text(
+                          AppLocalizations.of(context)!.translate('i_have_code_btn'),
+                          style: TextStyle(fontSize: 14 * textScale, fontWeight: FontWeight.w600),
+                        ),
+                        trailing: Icon(Icons.chevron_right, color: Colors.grey, size: 24 * textScale),
+                        onTap: () {
+                          Navigator.pop(context);
+                          Navigator.push(
+                            context,
+                            MaterialPageRoute(builder: (context) => InvitationCodeEntry()),
+                          );
+                        },
+                      ),
+                    ),
+                  ),
+
+                  // Settings Option
+                  Padding(
+                    padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
+                    child: Container(
+                      decoration: BoxDecoration(
+                        color: Colors.white,
+                        borderRadius: BorderRadius.circular(8),
+                        boxShadow: [
+                          BoxShadow(
+                            color: Colors.black.withOpacity(0.1),
+                            blurRadius: 6,
+                            offset: const Offset(0, 2),
+                          ),
+                        ],
+                      ),
+                      child: ListTile(
+                        leading: Icon(Icons.settings, color: Color(0xFF2E96B2), size: 24 * textScale),
+                        title: Text(
+                          AppLocalizations.of(context)!.translate('settings'),
+                          style: TextStyle(fontSize: 14 * textScale, fontWeight: FontWeight.w600),
+                        ),
+                        trailing: Icon(Icons.chevron_right, color: Colors.grey, size: 24 * textScale),
+                        onTap: () {
+                          Navigator.pop(context);
+                          Navigator.push(
+                            context,
+                            MaterialPageRoute(builder: (context) => const SettingsPage()),
+                          );
+                        },
+                      ),
+                    ),
+                  ),
+
+                  const SizedBox(height: 20),
+                ],
+              ),
+            ),
+          ),
+
+          // Fixed height logout button
+          Container(
+            width: double.infinity,
+            padding: const EdgeInsets.all(20),
+            child: ElevatedButton(
+              onPressed: () => _logout(context),
+              style: ElevatedButton.styleFrom(
+                backgroundColor: Colors.red,
+                foregroundColor: Colors.white,
+                padding: const EdgeInsets.symmetric(vertical: 16, horizontal: 24),
+                shape: RoundedRectangleBorder(
+                  borderRadius: BorderRadius.circular(12),
+                ),
+                elevation: 2,
+                shadowColor: Colors.red.withOpacity(0.3),
+              ),
+              child: Row(
+                mainAxisAlignment: MainAxisAlignment.center,
+                children: [
+                  Icon(Icons.logout, size: 20 * textScale),
+                  const SizedBox(width: 8),
+                  Text(
+                    AppLocalizations.of(context)!.translate('logout'),
+                    style: TextStyle(
+                      fontSize: 14 * textScale,
+                      fontWeight: FontWeight.w600,
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget _buildEmptyDrawerState(double textScale) {
+    return Center(
+      child: Padding(
+        padding: const EdgeInsets.all(20),
+        child: Column(
+          mainAxisAlignment: MainAxisAlignment.center,
+          children: [
+            Icon(Icons.people_outline, size: 60 * textScale, color: Colors.grey[400]),
+            SizedBox(height: 16),
+            Text(
+              AppLocalizations.of(context)!.translate('no_connections'),
+              style: TextStyle(
+                fontSize: 16 * textScale,
+                color: Colors.grey[600],
+                fontWeight: FontWeight.w500,
+              ),
+              textAlign: TextAlign.center,
+            ),
+            SizedBox(height: 8),
+            Text(
+              AppLocalizations.of(context)!.translate('add_connections_prompt'),
+              textAlign: TextAlign.center,
+              style: TextStyle(
+                fontSize: 14 * textScale,
+                color: Colors.grey[500],
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+
+  Widget _buildDrawerSection({
+    required String title,
+    required IconData icon,
+    required List<String> items,
+    required double textScale,
+    Function(String)? onTapItem,
+  }) {
+    return Padding(
+      padding: const EdgeInsets.symmetric(vertical: 8, horizontal: 16),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          // Section Header
+          Padding(
+            padding: const EdgeInsets.symmetric(vertical: 12, horizontal: 8),
+            child: Row(
+              children: [
+                Icon(
+                  icon,
+                  color: const Color(0xFF2E96B2),
+                  size: 22 * textScale,
+                ),
+                const SizedBox(width: 12),
+                Expanded(
+                  child: Text(
+                    title,
+                    style: TextStyle(
+                      fontSize: 18 * textScale,
+                      fontWeight: FontWeight.w600,
+                      color: Colors.black,
+                    ),
+                    overflow: TextOverflow.ellipsis,
+                  ),
+                ),
+              ],
+            ),
+          ),
+
+          // Section Items
+          ...items.take(5).map((item) => Container(
+            margin: const EdgeInsets.symmetric(vertical: 4, horizontal: 8),
+            decoration: BoxDecoration(
+              color: Colors.white,
+              borderRadius: BorderRadius.circular(8),
+              boxShadow: [
+                BoxShadow(
+                  color: Colors.black.withOpacity(0.1),
+                  blurRadius: 6,
+                  offset: const Offset(0, 2),
+                ),
+              ],
+            ),
+            child: ListTile(
+              dense: true,
+              contentPadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
+              leading: Container(
+                width: 8 * textScale,
+                height: 8 * textScale,
+                decoration: const BoxDecoration(
+                  color: Color(0xFF2E96B2),
+                  shape: BoxShape.circle,
+                ),
+              ),
+              title: Text(
+                item,
+                style: TextStyle(
+                  fontSize: 16 * textScale,
+                  fontWeight: FontWeight.w500,
+                ),
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+              ),
+              trailing: Icon(
+                Icons.chevron_right,
+                color: Colors.grey,
+                size: 20 * textScale,
+              ),
+              onTap: () {
+                if (onTapItem != null) {
+                  onTapItem(item);
+                } else {
+                  Navigator.pop(context);
+                }
+              },
+            ),
+          )).toList(),
+
+          // Show "more" indicator if there are more items
+          if (items.length > 5)
+            Padding(
+              padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
+              child: Text(
+                AppLocalizations.of(context)!.translate('more_items').replaceAll('{count}', (items.length - 5).toString()),
+                style: TextStyle(
+                  fontSize: 14 * textScale,
+                  color: Colors.grey[600],
+                  fontStyle: FontStyle.italic,
+                ),
+              ),
+            ),
+
+          const SizedBox(height: 8),
+        ],
+      ),
+    );
+  }
+
+  void _logout(BuildContext context) {
+    showDialog(
+      context: context,
+      builder: (BuildContext context) {
+        return AlertDialog(
+          shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
+          title: Text(AppLocalizations.of(context)!.translate('logout')),
+          content: Text(AppLocalizations.of(context)!.translate('logout_confirmation')),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.pop(context),
+              child: Text(AppLocalizations.of(context)!.translate('cancel')),
+            ),
+            TextButton(
+              onPressed: () {
+                Navigator.pop(context);
+                FirebaseAuth.instance.signOut();
+                Navigator.pushReplacement(
+                  context,
+                  MaterialPageRoute(builder: (context) => StartPage()),
+                );
+              },
+              child: Text(
+                AppLocalizations.of(context)!.translate('logout'),
+                style: TextStyle(color: Colors.red, fontWeight: FontWeight.bold),
+              ),
+            ),
+          ],
+        );
+      },
+    );
+  }
+
+
+  @override
+  Widget build(BuildContext context) {
+    // Calculate statistics
+    final totalMeals = mealLogs.values.fold(0, (sum, meals) => sum + meals.length);
+    final today = DateTime.now();
+    final todayMeals = mealLogs.values.expand((meals) => meals).where((meal) {
+      return meal.date.year == today.year &&
+          meal.date.month == today.month &&
+          meal.date.day == today.day;
+    }).length;
+
+    return Scaffold(
+      backgroundColor: Color(0xFFF8FAFB),
+      drawer: _buildDrawer(), // Add drawer here
+      body: SafeArea(
+        child: Column(
+          children: [
+            // Modern Header
+            Padding(
+              padding: const EdgeInsets.all(16),
+              child: _modernHeader(),
+            ),
+
+            // Statistics Cards
+            Padding(
+              padding: const EdgeInsets.symmetric(horizontal: 16),
+              child: Row(
+                children: [
+                  Expanded(
+                    child: _buildStatCard(
+                      icon: Icons.today_rounded,
+                      count: todayMeals.toString(),
+                      label: AppLocalizations.of(context)!.translate('todays_meals'),
+                      color: Colors.white,
+                    ),
+                  ),
+                  SizedBox(width: 12),
+                  Expanded(
+                    child: _buildStatCard(
+                      icon: Icons.history_rounded,
+                      count: totalMeals.toString(),
+                      label: AppLocalizations.of(context)!.translate('total_logged'),
+                      color: Colors.white,
+                    ),
+                  ),
+                ],
+              ),
+            ),
+
+            // Title
+            Padding(
+              padding: const EdgeInsets.fromLTRB(16, 20, 16, 12),
+              child: Row(
+                mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                children: [
+                  Text(
+                    AppLocalizations.of(context)!.translate('track_meals'),
+                    style: TextStyle(
+                      fontSize: 20,
+                      fontWeight: FontWeight.bold,
+                      color: Color(0xFF1A1A1A),
+                    ),
+                  ),
+                  Container(
+                    padding: EdgeInsets.symmetric(horizontal: 12, vertical: 6),
+                    decoration: BoxDecoration(
+                      color: Color(0xFF2E96B2).withOpacity(0.1),
+                      borderRadius: BorderRadius.circular(12),
+                    ),
+                    child: Text(
+                      AppLocalizations.of(context)!.translate('categories').replaceFirst('4 ', '4 '),
+                      style: TextStyle(
+                        color: Color(0xFF2E96B2),
+                        fontSize: 14,
+                        fontWeight: FontWeight.w600,
+                      ),
+                    ),
+                  ),
+                ],
+              ),
+            ),
+
+            // meal button grid
+            Expanded(
+              child: Padding(
+                padding: const EdgeInsets.symmetric(horizontal: 16),
+                child: GridView.count(
+                  crossAxisCount: 2,
+                  crossAxisSpacing: 12,
+                  mainAxisSpacing: 12,
+                  children: [
+                    _buildMealCard(
+                      mealType: AppLocalizations.of(context)!.translate('breakfast'),
+                      iconPath: "assets/icons/breakfast.png",
+                      color: Color(0xFFFF6B6B),
+                      gradient: LinearGradient(
+                        colors: [Color(0xFFC31313), Color(0xFFFF8E8E)],
+                        begin: Alignment.topLeft,
+                        end: Alignment.bottomRight,
+                      ),
+                    ),
+                    _buildMealCard(
+                      mealType: AppLocalizations.of(context)!.translate('lunch'),
+                      iconPath: "assets/icons/lunch.png",
+                      color: Color(0xFF4EAFA4),
+                      gradient: LinearGradient(
+                        colors: [Color(0xFF02978C), Color(0xFF5AECE2)],
+                        begin: Alignment.topLeft,
+                        end: Alignment.bottomRight,
+                      ),
+                    ),
+                    _buildMealCard(
+                      mealType: AppLocalizations.of(context)!.translate('dinner'),
+                      iconPath: "assets/icons/dinner.png",
+                      color: Color(0xFFFF6B9D),
+                      gradient: LinearGradient(
+                        colors: [Color(0xFFC6225A), Color(0xFFFF8FB3)],
+                        begin: Alignment.topLeft,
+                        end: Alignment.bottomRight,
+                      ),
+                    ),
+                    _buildMealCard(
+                      mealType: AppLocalizations.of(context)!.translate('snacks'),
+                      iconPath: "assets/icons/snacks.png",
+                      color: Color(0xFF5AC8FF),
+                      gradient: LinearGradient(
+                        colors: [Color(0xFF0274A7), Color(0xFF82D1F6)],
+                        begin: Alignment.topLeft,
+                        end: Alignment.bottomRight,
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+            ),
+          ],
+        ),
+      ),
+
+      // floating action button for Summary
+      floatingActionButton: Container(
+        width: 75,
+        height: 75,
+        decoration: BoxDecoration(
+          gradient: LinearGradient(
+            colors: [Color(0xFF2E96B2), Color(0xFF3AA8C6)],
+            begin: Alignment.topLeft,
+            end: Alignment.bottomRight,
+          ),
+          borderRadius: BorderRadius.circular(23),
+          boxShadow: [
+            BoxShadow(
+              color: Color(0xFF2E96B2).withOpacity(0.3),
+              blurRadius: 12,
+              offset: Offset(0, 4),
+            ),
+          ],
+        ),
+        child: Material(
+          color: Colors.transparent,
+          child: InkWell(
+            borderRadius: BorderRadius.circular(30),
+            onTap: () {
+              _navigateToSummaryPage();
+            },
+            child: Center(
+              child: Image.asset(
+                "assets/icons/summary.png",
+                width: 60,
+                height: 60,
+              ),
+            ),
           ),
         ),
-
-        // clock reminder icon
-        const NotificationEntryButton(),
-      ],
+      ),
+      floatingActionButtonLocation: FloatingActionButtonLocation.miniEndFloat,
     );
   }
 
@@ -333,184 +1404,6 @@ class _NutritionMealPageState extends State<NutritionMealPage> {
     await _deleteMealFromFirebase(meal); // Delete from Firebase
   }
 
-  @override
-  Widget build(BuildContext context) {
-    // Calculate statistics
-    final totalMeals = mealLogs.values.fold(0, (sum, meals) => sum + meals.length);
-    final today = DateTime.now();
-    final todayMeals = mealLogs.values.expand((meals) => meals).where((meal) {
-      return meal.date.year == today.year &&
-          meal.date.month == today.month &&
-          meal.date.day == today.day;
-    }).length;
-
-    return Scaffold(
-      backgroundColor: Color(0xFFF8FAFB),
-      body: SafeArea(
-        child: Column(
-          children: [
-            // Modern Header
-            Padding(
-              padding: const EdgeInsets.all(16), // Reduced padding
-              child: _modernHeader(),
-            ),
-
-            // Statistics Cards
-            Padding(
-              padding: const EdgeInsets.symmetric(horizontal: 16), // Reduced padding
-              child: Row(
-                children: [
-                  Expanded(
-                    child: _buildStatCard(
-                      icon: Icons.today_rounded,
-                      count: todayMeals.toString(),
-                      label: AppLocalizations.of(context)!.translate('todays_meals'),
-                      color: Colors.white,
-                    ),
-                  ),
-                  SizedBox(width: 12),
-                  Expanded(
-                    child: _buildStatCard(
-                      icon: Icons.history_rounded,
-                      count: totalMeals.toString(),
-                      label: AppLocalizations.of(context)!.translate('total_logged'),
-                      color: Colors.white,
-                    ),
-                  ),
-                ],
-              ),
-            ),
-
-            // Title
-            Padding(
-              padding: const EdgeInsets.fromLTRB(16, 20, 16, 12), // Reduced padding
-              child: Row(
-                mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                children: [
-                  Text(
-                    AppLocalizations.of(context)!.translate('track_meals'),
-                    style: TextStyle(
-                      fontSize: 20, // Smaller font
-                      fontWeight: FontWeight.bold,
-                      color: Color(0xFF1A1A1A),
-                    ),
-                  ),
-                  Container(
-                    padding: EdgeInsets.symmetric(horizontal: 12, vertical: 6),
-                    decoration: BoxDecoration(
-                      color: Color(0xFF2E96B2).withOpacity(0.1),
-                      borderRadius: BorderRadius.circular(12),
-                    ),
-                    child: Text(
-                      AppLocalizations.of(context)!.translate('categories').replaceFirst('4 ', '4 '), // Maintaining '4 ' for design match or assuming translation includes number place
-                      style: TextStyle(
-                        color: Color(0xFF2E96B2),
-                        fontSize: 14, // Smaller font
-                        fontWeight: FontWeight.w600,
-                      ),
-                    ),
-                  ),
-                ],
-              ),
-            ),
-
-            // MEAL BUTTONS GRID
-            Expanded(
-              child: Padding(
-                padding: const EdgeInsets.symmetric(horizontal: 16), // Reduced padding
-                child: GridView.count(
-                  crossAxisCount: 2,
-                  crossAxisSpacing: 12, // Reduced spacing
-                  mainAxisSpacing: 12, // Reduced spacing
-                  children: [
-                    _buildMealCard(
-                      mealType: AppLocalizations.of(context)!.translate('breakfast'),
-                      iconPath: "assets/icons/breakfast.png",
-                      color: Color(0xFFFF6B6B),
-                      gradient: LinearGradient(
-                        colors: [Color(0xFFC02222), Color(0xFFFF8E8E)],
-                        begin: Alignment.topLeft,
-                        end: Alignment.bottomRight,
-                      ),
-                    ),
-                    _buildMealCard(
-                      mealType: AppLocalizations.of(context)!.translate('lunch'),
-                      iconPath: "assets/icons/lunch.png",
-                      color: Color(0xFF4EAFA4),
-                      gradient: LinearGradient(
-                        colors: [Color(0xFF05897D), Color(0xFF5AECE2)],
-                        begin: Alignment.topLeft,
-                        end: Alignment.bottomRight,
-                      ),
-                    ),
-                    _buildMealCard(
-                      mealType: AppLocalizations.of(context)!.translate('dinner'),
-                      iconPath: "assets/icons/dinner.png",
-                      color: Color(0xFFFF6B9D),
-                      gradient: LinearGradient(
-                        colors: [Color(0xFFAC1C4F), Color(0xFFFF8FB3)],
-                        begin: Alignment.topLeft,
-                        end: Alignment.bottomRight,
-                      ),
-                    ),
-                    _buildMealCard(
-                      mealType: AppLocalizations.of(context)!.translate('snacks'),
-                      iconPath: "assets/icons/snacks.png",
-                      color: Color(0xFF5AC8FF),
-                      gradient: LinearGradient(
-                        colors: [Color(0xFF0873A8), Color(0xFF82D1F6)],
-                        begin: Alignment.topLeft,
-                        end: Alignment.bottomRight,
-                      ),
-                    ),
-                  ],
-                ),
-              ),
-            ),
-          ],
-        ),
-      ),
-
-      // FLOATING ACTION BUTTON for Summary with summary.png icon
-      floatingActionButton: Container(
-        width: 58,
-        height: 58,
-        decoration: BoxDecoration(
-          gradient: LinearGradient(
-            colors: [Color(0xFF2E96B2), Color(0xFF3AA8C6)],
-            begin: Alignment.topLeft,
-            end: Alignment.bottomRight,
-          ),
-          borderRadius: BorderRadius.circular(23),
-          boxShadow: [
-            BoxShadow(
-              color: Color(0xFF2E96B2).withOpacity(0.3),
-              blurRadius: 12,
-              offset: Offset(0, 4),
-            ),
-          ],
-        ),
-        child: Material(
-          color: Colors.transparent,
-          child: InkWell(
-            borderRadius: BorderRadius.circular(30),
-            onTap: () {
-              _navigateToSummaryPage();
-            },
-            child: Center(
-              child: Image.asset(
-                "assets/icons/summary.png",
-                width: 40,
-                height: 40,
-              ),
-            ),
-          ),
-        ),
-      ),
-      floatingActionButtonLocation: FloatingActionButtonLocation.miniEndFloat,
-    );
-  }
-
   // Method to navigate to summary page
   void _navigateToSummaryPage() {
     Navigator.push(
@@ -550,30 +1443,30 @@ class _NutritionMealPageState extends State<NutritionMealPage> {
       child: Row(
         children: [
           Container(
-            padding: EdgeInsets.all(6), // Reduced padding
+            padding: EdgeInsets.all(6),
             decoration: BoxDecoration(
               color: Color(0xFF2E96B2).withOpacity(0.1),
-              borderRadius: BorderRadius.circular(10), // Smaller radius
+              borderRadius: BorderRadius.circular(10),
             ),
-            child: Icon(icon, color: Color(0xFF2E96B2), size: 20), // Smaller icon
+            child: Icon(icon, color: Color(0xFF2E96B2), size: 20),
           ),
-          SizedBox(width: 10), // Reduced spacing
+          SizedBox(width: 10),
           Column(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
               Text(
                 count,
                 style: TextStyle(
-                  fontSize: 20, // Smaller font
+                  fontSize: 20,
                   fontWeight: FontWeight.bold,
                   color: Colors.grey[800],
                 ),
               ),
-              SizedBox(height: 2), // Reduced spacing
+              SizedBox(height: 2),
               Text(
                 label,
                 style: TextStyle(
-                  fontSize: 11, // Smaller font
+                  fontSize: 11,
                   color: Colors.grey[600],
                   fontWeight: FontWeight.w500,
                 ),
@@ -602,7 +1495,7 @@ class _NutritionMealPageState extends State<NutritionMealPage> {
     return Container(
       decoration: BoxDecoration(
         gradient: gradient,
-        borderRadius: BorderRadius.circular(20), // Smaller radius
+        borderRadius: BorderRadius.circular(20),
         boxShadow: [
           BoxShadow(
             color: color.withOpacity(0.3),
@@ -619,13 +1512,13 @@ class _NutritionMealPageState extends State<NutritionMealPage> {
             _showAddMealDialog(mealType, redirectToSummary: true);
           },
           child: Padding(
-            padding: const EdgeInsets.all(16), // Reduced padding
+            padding: const EdgeInsets.all(16),
             child: Column(
               mainAxisAlignment: MainAxisAlignment.center,
               children: [
                 Container(
-                  width: 50, // Smaller container
-                  height: 50, // Smaller container
+                  width: 50,
+                  height: 50,
                   decoration: BoxDecoration(
                     color: Colors.white.withOpacity(0.2),
                     borderRadius: BorderRadius.circular(16), // Smaller radius
@@ -633,21 +1526,21 @@ class _NutritionMealPageState extends State<NutritionMealPage> {
                   child: Center(
                     child: Image.asset(
                       iconPath,
-                      width: 28, // Smaller icon
-                      height: 28, // Smaller icon
+                      width: 28,
+                      height: 28,
                     ),
                   ),
                 ),
-                SizedBox(height: 10), // Reduced spacing
+                SizedBox(height: 10),
                 Text(
                   mealType,
                   style: TextStyle(
                     color: Colors.white,
-                    fontSize: 16, // Smaller font
+                    fontSize: 16,
                     fontWeight: FontWeight.bold,
                   ),
                 ),
-                SizedBox(height: 6), // Reduced spacing
+                SizedBox(height: 6),
                 Container(
                   padding: EdgeInsets.symmetric(horizontal: 10, vertical: 4),
                   decoration: BoxDecoration(
@@ -658,7 +1551,7 @@ class _NutritionMealPageState extends State<NutritionMealPage> {
                     "$todayMealCount today • $mealCount total",
                     style: TextStyle(
                       color: Colors.white,
-                      fontSize: 11, // Smaller font
+                      fontSize: 11,
                       fontWeight: FontWeight.w500,
                     ),
                   ),
@@ -743,13 +1636,13 @@ class _NutritionMealPageState extends State<NutritionMealPage> {
                                 size: 20, // Smaller icon
                               ),
                             ),
-                            SizedBox(width: 10), // Reduced spacing
+                            SizedBox(width: 10),
                             Text(
                               existingMeal == null
                                   ? "${AppLocalizations.of(context)!.translate('add')} $mealType"
                                   : "${AppLocalizations.of(context)!.translate('edit')} $mealType",
                               style: const TextStyle(
-                                fontSize: 18, // Smaller font
+                                fontSize: 18,
                                 fontWeight: FontWeight.bold,
                                 color: Colors.grey,
                               ),
@@ -823,7 +1716,7 @@ class _NutritionMealPageState extends State<NutritionMealPage> {
                                       itemBuilder: (context, index) {
                                         final item = suggestions[index];
                                         return ListTile(
-                                          dense: true, // More compact
+                                          dense: true,
                                           leading: Icon(Icons.fastfood_rounded, color: Color(0xFF2E96B2), size: 18),
                                           title: Text(
                                             item,
@@ -844,7 +1737,7 @@ class _NutritionMealPageState extends State<NutritionMealPage> {
 
                                 const SizedBox(height: 12),
 
-                                // Portion Size Dropdown with validation - FIXED TEXT COLOR
+                                // Portion Size Dropdown with validation
                                 DropdownButtonFormField<String>(
                                   value: portionSize,
                                   decoration: InputDecoration(
@@ -866,7 +1759,7 @@ class _NutritionMealPageState extends State<NutritionMealPage> {
                                   dropdownColor: Colors.white,
                                   style: TextStyle(
                                     fontSize: 14,
-                                    color: Colors.grey[800], // FIX: Added explicit text color
+                                    color: Colors.grey[800],
                                   ),
                                   items: ["Small", "Medium", "Large"]
                                       .map((portion) => DropdownMenuItem(
@@ -875,7 +1768,7 @@ class _NutritionMealPageState extends State<NutritionMealPage> {
                                       portion,
                                       style: TextStyle(
                                         fontSize: 14,
-                                        color: Colors.grey[800], // FIX: Added explicit text color
+                                        color: Colors.grey[800],
                                       ),
                                     ),
                                   ))
@@ -918,7 +1811,7 @@ class _NutritionMealPageState extends State<NutritionMealPage> {
                                           Icon(
                                             calories > 0 ? Icons.check_circle_rounded : Icons.error_outline_rounded,
                                             color: calories > 0 ? Colors.green : Colors.red,
-                                            size: 18, // Smaller icon
+                                            size: 18,
                                           ),
                                           SizedBox(width: 6),
                                           Text(
@@ -937,7 +1830,7 @@ class _NutritionMealPageState extends State<NutritionMealPage> {
                                             ? "🔥 $calories kcal • 🥩 ${protein.toStringAsFixed(1)}g • 🍚 ${carbs.toStringAsFixed(1)}g • 🥑 ${fat.toStringAsFixed(1)}g"
                                             : "Please select a food from suggestions or add as custom food",
                                         style: TextStyle(
-                                          fontSize: 12, // Smaller font
+                                          fontSize: 12,
                                           color: calories > 0 ? Colors.green.shade800 : Colors.red.shade800,
                                         ),
                                       ),
@@ -970,7 +1863,7 @@ class _NutritionMealPageState extends State<NutritionMealPage> {
                                                     "Add Custom Food",
                                                     style: TextStyle(
                                                         fontWeight: FontWeight.bold,
-                                                        fontSize: 14 // Smaller font
+                                                        fontSize: 14
                                                     ),
                                                   ),
                                                   SizedBox(height: 2),
@@ -1037,7 +1930,7 @@ class _NutritionMealPageState extends State<NutritionMealPage> {
                                               },
                                               child: const Text(
                                                 "Add",
-                                                style: TextStyle(fontSize: 12), // Smaller font
+                                                style: TextStyle(fontSize: 12),
                                               ),
                                             ),
                                           ],
@@ -1185,6 +2078,7 @@ class _NutritionMealPageState extends State<NutritionMealPage> {
   }
 }
 
+
 //Meal log
 class MealLog {
   DateTime date;
@@ -1209,7 +2103,7 @@ class MealLog {
     this.id,
   });
 
-  // Optional: Add a toMap method for Firebase
+  // Add a toMap method for Firebase
   Map<String, dynamic> toMap() {
     return {
       'date': Timestamp.fromDate(date),
@@ -1310,7 +2204,7 @@ class _DailySummaryPageState extends State<DailySummaryPage> {
   double _calculateAgeBasedCalorieGoal(int? age) {
     if (age == null) return 2000.0; // Default if age not set
 
-    // Age-based calorie recommendations (approximate daily needs for sedentary adults)
+    // Age-based calorie recommendations
     if (age <= 2) return 1000.0; // Toddlers
     if (age <= 8) return 1400.0; // Children
     if (age <= 13) return 2000.0; // Pre-teens
@@ -1377,7 +2271,7 @@ class _DailySummaryPageState extends State<DailySummaryPage> {
       mealsByDate[dateStr]!.add(meal);
     }
 
-    // Sort dates in descending order (newest first)
+    // Sort dates in descending order
     final sortedDates = mealsByDate.keys.toList()
       ..sort((a, b) => b.compareTo(a));
 
@@ -1419,14 +2313,14 @@ class _DailySummaryPageState extends State<DailySummaryPage> {
       body: SingleChildScrollView(
         child: Column(
           children: [
-            // Personalized Header - Always show when user data is loaded
+            // Personalized Header
             if (_userName != null || _userAge != null)
               _buildPersonalizedHeader(),
 
-            // Filter Section - Always show
+            // Filter Section
             _buildFilterSection(),
 
-            // Summary Content - Show empty state or summary list
+            // Summary Content
             sortedDates.isEmpty
                 ? _buildEmptyState()
                 : _buildSummaryList(sortedDates, mealsByDate),
@@ -1508,7 +2402,7 @@ class _DailySummaryPageState extends State<DailySummaryPage> {
               Text(
                 "Filter by Date",
                 style: TextStyle(
-                  fontSize: 14, // Smaller font
+                  fontSize: 14,
                   fontWeight: FontWeight.bold,
                   color: Colors.grey[800],
                 ),
@@ -1531,7 +2425,7 @@ class _DailySummaryPageState extends State<DailySummaryPage> {
                       Text(
                         _formatCustomDate(_selectedDate!),
                         style: TextStyle(
-                          fontSize: 11, // Smaller font
+                          fontSize: 11,
                           color: Color(0xFF2E96B2),
                           fontWeight: FontWeight.w500,
                         ),
@@ -1543,7 +2437,7 @@ class _DailySummaryPageState extends State<DailySummaryPage> {
           ),
           const SizedBox(height: 10),
 
-          // Filter Chips - FIXED with SingleChildScrollView
+          // Filter Chips
           SizedBox(
             height: 70, // Smaller height
             child: SingleChildScrollView(
@@ -1552,11 +2446,11 @@ class _DailySummaryPageState extends State<DailySummaryPage> {
                 children: _filterOptions.map((filter) {
                   bool isSelected = _selectedFilter == filter;
                   return Container(
-                    margin: const EdgeInsets.only(right: 6), // Reduced margin
+                    margin: const EdgeInsets.only(right: 6),
                     child: FilterChip(
                       label: Text(
                         filter,
-                        style: TextStyle(fontSize: 12), // Smaller font
+                        style: TextStyle(fontSize: 12),
                       ),
                       selected: isSelected,
                       onSelected: (selected) {
@@ -1572,12 +2466,12 @@ class _DailySummaryPageState extends State<DailySummaryPage> {
                       backgroundColor: Colors.grey[100],
                       selectedColor: Color(0xFF2E96B2),
                       labelStyle: TextStyle(
-                        fontSize: 12, // Smaller font
+                        fontSize: 12,
                         color: isSelected ? Colors.white : Colors.grey[700],
                       ),
                       checkmarkColor: Colors.white,
                       shape: RoundedRectangleBorder(
-                        borderRadius: BorderRadius.circular(10), // Smaller radius
+                        borderRadius: BorderRadius.circular(10),
                         side: BorderSide(
                           color: isSelected ? Color(0xFF2E96B2) : Colors.grey[300]!,
                         ),
@@ -1682,45 +2576,49 @@ class _DailySummaryPageState extends State<DailySummaryPage> {
   Widget _buildEmptyState() {
     String message = _getEmptyStateMessage();
 
-    return Center(
-      child: Column(
-        mainAxisAlignment: MainAxisAlignment.center,
-        children: [
-          Container(
-            width: 100, // Smaller
-            height: 100, // Smaller
-            decoration: BoxDecoration(
-              color: Color(0xFF2E96B2).withOpacity(0.1),
-              shape: BoxShape.circle,
-            ),
-            child: Icon(
-              Icons.restaurant_menu_outlined,
-              size: 50, // Smaller
-              color: Color(0xFF2E96B2).withOpacity(0.5),
-            ),
-          ),
-          const SizedBox(height: 20), // Reduced spacing
-          Text(
-            "No meals found",
-            style: TextStyle(
-              fontSize: 18, // Smaller font
-              color: Colors.grey[700],
-              fontWeight: FontWeight.w600,
-            ),
-          ),
-          const SizedBox(height: 6),
-          Padding(
-            padding: const EdgeInsets.symmetric(horizontal: 24.0),
-            child: Text(
-              message,
-              style: TextStyle(
-                color: Colors.grey[500],
-                fontSize: 12, // Smaller font
+    return Padding(
+      padding: const EdgeInsets.only(top: 60.0),
+      child: Center(
+        child: Column(
+          mainAxisAlignment: MainAxisAlignment.center,
+          children: [
+            Container(
+              width: 100,
+              height: 100,
+              decoration: BoxDecoration(
+                color: Color(0xFF2E96B2).withOpacity(0.1),
+                shape: BoxShape.circle,
               ),
-              textAlign: TextAlign.center,
+              child: Icon(
+                Icons.restaurant_menu_outlined,
+                size: 50,
+                color: Color(0xFF2E96B2).withOpacity(0.5),
+              ),
             ),
-          ),
-        ],
+            const SizedBox(height: 24),
+            Text(
+              "No meals found",
+              style: TextStyle(
+                fontSize: 20, // Slightly larger
+                color: Colors.grey[700],
+                fontWeight: FontWeight.w600,
+              ),
+            ),
+            const SizedBox(height: 12),
+            Padding(
+              padding: const EdgeInsets.symmetric(horizontal: 32.0), // More horizontal padding
+              child: Text(
+                message,
+                style: TextStyle(
+                  color: Colors.grey[600],
+                  fontSize: 14,
+                  height: 1.4,
+                ),
+                textAlign: TextAlign.center,
+              ),
+            ),
+          ],
+        ),
       ),
     );
   }
@@ -1784,7 +2682,7 @@ class _DailySummaryPageState extends State<DailySummaryPage> {
         _buildSummaryStatsCard(mealsByDate, dailyCalorieGoal),
         const SizedBox(height: 12),
 
-        // SIMPLE ANALYTICS SECTION - For elderly users
+        // simple analytics section
         if (totalMeals > 0) ...[
           _buildSimpleAnalyticsCard(
             totalCalories: totalCalories,
@@ -1840,7 +2738,7 @@ class _DailySummaryPageState extends State<DailySummaryPage> {
                   Text(
                     _formatDate(dateStr),
                     style: const TextStyle(
-                      fontSize: 16, // Smaller font
+                      fontSize: 16,
                       fontWeight: FontWeight.bold,
                       color: Color(0xFF2E96B2),
                     ),
@@ -1879,7 +2777,7 @@ class _DailySummaryPageState extends State<DailySummaryPage> {
     );
   }
 
-  // SIMPLE ANALYTICS CARD - Designed for elderly users
+  // simple analytics card  - Designed for elderly users
   Widget _buildSimpleAnalyticsCard({
     required double totalCalories,
     required double totalProtein,
@@ -1915,48 +2813,45 @@ class _DailySummaryPageState extends State<DailySummaryPage> {
     final carbsGoalPercentage = (displayCarbs / dailyCarbsGoal) * 100;
     final fatGoalPercentage = (displayFat / dailyFatGoal) * 100;
 
-    // Get age-specific suggestion based on calories
-    String getCalorieSuggestion() {
-      if (_userAge != null && _userAge! >= 65) {
-        // Elderly-specific suggestions
-        if (calorieGoalPercentage < 50) return "You need more calories for healthy aging";
-        if (calorieGoalPercentage > 150) return "Consider balanced nutrition for healthy aging";
-        if (calorieGoalPercentage >= 80 && calorieGoalPercentage <= 120) return "Perfect for healthy aging!";
-        return "Good calorie balance for your age";
-      } else if (_userAge != null && _userAge! < 18) {
-        // Child/teen-specific suggestions
-        if (calorieGoalPercentage < 50) return "Growing bodies need more calories";
-        if (calorieGoalPercentage > 150) return "Monitor energy intake for healthy growth";
-        if (calorieGoalPercentage >= 80 && calorieGoalPercentage <= 120) return "Great for growth and development!";
-        return "Good calorie balance for growth";
-      } else {
-        // Adult suggestions
-        if (calorieGoalPercentage < 50) return "You need more calories today";
-        if (calorieGoalPercentage > 150) return "You've had plenty of calories";
-        if (calorieGoalPercentage >= 80 && calorieGoalPercentage <= 120) return "Good calorie balance!";
-        return "Your calories are on track";
-      }
+    // Get age group for personalized messages
+    final ageGroup = _getAgeGroupDescription(_userAge);
+
+    // Get calorie status
+    Color calorieStatusColor;
+    String calorieStatusText = "";
+
+    if (calorieGoalPercentage < 50) {
+      calorieStatusColor = Colors.red;
+      calorieStatusText = "Very Low Calories";
+    } else if (calorieGoalPercentage > 150) {
+      calorieStatusColor = Colors.red;
+      calorieStatusText = "Very High Calories";
+    } else if (calorieGoalPercentage > 120) {
+      calorieStatusColor = Colors.orange;
+      calorieStatusText = "Slightly High Calories";
+    } else if (calorieGoalPercentage < 80) {
+      calorieStatusColor = Colors.green;
+      calorieStatusText = "Slightly Low Calories";
+    } else {
+      calorieStatusColor = Colors.green;
+      calorieStatusText = "Good Calorie Balance";
     }
 
-    // Get age-specific protein suggestion
-    String getProteinSuggestion() {
-      if (_userAge != null && _userAge! >= 65) {
-        // Elderly need more protein
-        if (proteinPercentage < 20) return "Add protein to maintain muscle mass";
-        if (proteinPercentage > 35) return "Good protein for healthy aging";
-        return "Adequate protein for your age";
-      } else {
-        if (proteinPercentage < 15) return "Add more protein foods";
-        if (proteinPercentage > 30) return "Good protein intake";
-        return "Protein intake is good";
-      }
-    }
+    // Get age-specific calorie advice
+    final (title, message, recommendations) = _getAgeSpecificCalorieAdvice(
+      calorieGoalPercentage,
+      displayCalories,
+      ageGroup,
+      _userAge,
+      useAverage,
+      [], // Empty risks since we're removing the alert section
+    );
 
     return Container(
-      padding: const EdgeInsets.all(16), // Reduced padding
+      padding: const EdgeInsets.all(16),
       decoration: BoxDecoration(
         color: Colors.white,
-        borderRadius: BorderRadius.circular(16), // Smaller radius
+        borderRadius: BorderRadius.circular(16),
         boxShadow: [
           BoxShadow(
             color: Colors.black.withOpacity(0.05),
@@ -1972,10 +2867,10 @@ class _DailySummaryPageState extends State<DailySummaryPage> {
           Row(
             children: [
               Container(
-                padding: const EdgeInsets.all(6), // Reduced padding
+                padding: const EdgeInsets.all(6),
                 decoration: BoxDecoration(
                   color: Color(0xFF2E96B2).withOpacity(0.1),
-                  borderRadius: BorderRadius.circular(10), // Smaller radius
+                  borderRadius: BorderRadius.circular(10),
                 ),
                 child: Icon(Icons.insights_rounded, color: Color(0xFF2E96B2), size: 20), // Smaller icon
               ),
@@ -2034,7 +2929,7 @@ class _DailySummaryPageState extends State<DailySummaryPage> {
                     Text(
                       "${displayCalories.toInt()} / ${dailyCalorieGoal.toInt()} kcal",
                       style: TextStyle(
-                        fontSize: 13, // Smaller font
+                        fontSize: 13,
                         fontWeight: FontWeight.bold,
                         color: Colors.white,
                       ),
@@ -2050,11 +2945,20 @@ class _DailySummaryPageState extends State<DailySummaryPage> {
                 ),
                 const SizedBox(height: 8),
                 Text(
-                  getCalorieSuggestion(),
+                  title,
                   style: TextStyle(
-                    fontSize: 14, // Smaller font
+                    fontSize: 14,
                     color: Colors.white,
                     fontWeight: FontWeight.w600,
+                  ),
+                  textAlign: TextAlign.center,
+                ),
+                const SizedBox(height: 4),
+                Text(
+                  message,
+                  style: TextStyle(
+                    fontSize: 12,
+                    color: Colors.white.withOpacity(0.9),
                   ),
                   textAlign: TextAlign.center,
                 ),
@@ -2063,11 +2967,11 @@ class _DailySummaryPageState extends State<DailySummaryPage> {
           ),
           const SizedBox(height: 12),
 
-          // Macronutrient Summary - SIMPLE VISUAL
+          // Macronutrient Summary
           Text(
             useAverage ? "Your Daily Average Food Balance:" : "Your Food Balance Today:",
             style: TextStyle(
-              fontSize: 14, // Smaller font
+              fontSize: 14,
               fontWeight: FontWeight.w600,
               color: Colors.grey[700],
             ),
@@ -2083,7 +2987,7 @@ class _DailySummaryPageState extends State<DailySummaryPage> {
                 goal: dailyProteinGoal,
                 percentage: proteinGoalPercentage,
                 color: Colors.blue,
-                suggestion: getProteinSuggestion(),
+                suggestion: _getProteinSuggestion(proteinPercentage),
                 useAverage: useAverage,
               ),
               const SizedBox(height: 8),
@@ -2111,7 +3015,7 @@ class _DailySummaryPageState extends State<DailySummaryPage> {
 
           const SizedBox(height: 12),
 
-          // Simple Suggestion
+          // Simple Tip
           Container(
             padding: const EdgeInsets.all(12),
             decoration: BoxDecoration(
@@ -2124,7 +3028,7 @@ class _DailySummaryPageState extends State<DailySummaryPage> {
                 Icon(
                   Icons.lightbulb_rounded,
                   color: Color(0xFF2E96B2),
-                  size: 20, // Smaller icon
+                  size: 20,
                 ),
                 const SizedBox(width: 10),
                 Expanded(
@@ -2158,6 +3062,138 @@ class _DailySummaryPageState extends State<DailySummaryPage> {
         ],
       ),
     );
+  }
+
+  // Helper method to get age-specific calorie advice
+  (String, String, List<String>) _getAgeSpecificCalorieAdvice(
+      double caloriePercentage,
+      double displayCalories,
+      String ageGroup,
+      int? age,
+      bool isAverage,
+      List<String> risks,
+      ) {
+    String title = "";
+    String message = "";
+    List<String> recommendations = [];
+
+    final calorieText = isAverage
+        ? "daily average of ${displayCalories.toInt()} kcal"
+        : "${displayCalories.toInt()} kcal";
+    final percentageText = "(${caloriePercentage.toInt()}% of recommended)";
+
+    if (age == null || age < 18) {
+      // For children and teenagers
+      if (caloriePercentage < 50) {
+        title = "Growing Bodies Need Energy";
+        message = "As a $ageGroup, your $calorieText is $percentageText. Adequate calories are crucial for growth and development.";
+        recommendations = [
+          "Include energy-dense snacks like nut butter on whole grain toast",
+          "Add healthy fats like avocado to meals",
+          "Drink milk or fortified plant-based alternatives",
+          "Include protein-rich foods for muscle development"
+        ];
+      } else if (caloriePercentage > 150) {
+        title = "Monitor Energy Intake";
+        message = "Your $calorieText is $percentageText. While active growth requires energy, balance is important.";
+        recommendations = [
+          "Focus on nutrient-dense rather than empty-calorie foods",
+          "Include plenty of fruits and vegetables",
+          "Stay active with age-appropriate exercise",
+          "Limit sugary drinks and snacks"
+        ];
+      } else if (caloriePercentage >= 80 && caloriePercentage <= 120) {
+        title = "Excellent Nutrition for Growth";
+        message = "Perfect! Your $calorieText supports healthy growth and development for a $ageGroup.";
+        recommendations = [
+          "Maintain this balanced approach",
+          "Continue with regular physical activity",
+          "Include calcium-rich foods for bone health",
+          "Eat a variety of colorful fruits and vegetables"
+        ];
+      }
+    } else if (age >= 65) {
+      // For elderly users
+      if (caloriePercentage < 50) {
+        title = "Important: Maintain Adequate Nutrition";
+        message = "Your $calorieText is $percentageText. As an older adult, maintaining nutrition is crucial for health and vitality.";
+        recommendations = [
+          "Add nutrient-dense but easy-to-digest foods like eggs and yogurt",
+          "Consider smaller, more frequent meals",
+          "Include protein at every meal to maintain muscle mass",
+          "Stay hydrated - drink water throughout the day"
+        ];
+      } else if (caloriePercentage > 150) {
+        title = "High Calorie Intake";
+        message = "Your $calorieText is $percentageText. Balance your meals for better health.";
+        recommendations = [
+          "Focus on nutrient density over quantity",
+          "Include fiber-rich foods for digestive health and fullness",
+          "Choose lean proteins and healthy fats",
+          "Stay active with gentle, regular exercise",
+          "Consider smaller portion sizes"
+        ];
+      } else if (caloriePercentage >= 80 && caloriePercentage <= 120) {
+        title = "Perfect for Healthy Aging";
+        message = "Excellent! Your $calorieText is ideal for maintaining health as an older adult.";
+        recommendations = [
+          "Continue with this balanced approach",
+          "Include antioxidant-rich foods like berries",
+          "Prioritize calcium and vitamin D for bone health",
+          "Stay socially active during meals"
+        ];
+      }
+    } else {
+      // For adults (18-64)
+      if (caloriePercentage < 50) {
+        title = "Low Calorie Intake";
+        message = "Your $calorieText is $percentageText. Consider increasing your intake with nutrient-rich foods.";
+        recommendations = [
+          "Add healthy snacks between meals",
+          "Include more protein and healthy fats",
+          "Choose whole, unprocessed foods",
+          "Stay consistent with meal timing"
+        ];
+      } else if (caloriePercentage > 150) {
+        title = "High Calorie Intake";
+        message = "Your $calorieText is $percentageText. Balance is key for maintaining a healthy weight.";
+        recommendations = [
+          "Choose nutrient-dense foods over empty calories",
+          "Increase physical activity",
+          "Monitor portion sizes",
+          "Stay hydrated with water"
+        ];
+      } else if (caloriePercentage > 120) {
+        title = "Slightly High Calorie Intake";
+        message = "Your $calorieText is $percentageText. Consider lighter options for your next meal.";
+        recommendations = [
+          "Balance with healthy carbs like whole grains",
+          "Include more fruits and vegetables",
+          "Ensure adequate fiber intake",
+          "Stay well-hydrated"
+        ];
+      } else if (caloriePercentage < 80) {
+        title = "Slightly Low Calorie Intake";
+        message = "You have room for a healthy snack or meal to meet your daily nutrition goals.";
+        recommendations = [
+          "Add a nutritious snack like nuts or yogurt",
+          "Include more healthy fats",
+          "Don't skip meals",
+          "Listen to your hunger cues"
+        ];
+      } else if (caloriePercentage >= 80 && caloriePercentage <= 120) {
+        title = "Excellent Calorie Balance";
+        message = "Great job! Your $calorieText is well-balanced for your daily needs.";
+        recommendations = [
+          "Maintain this balanced approach",
+          "Continue with regular physical activity",
+          "Include a variety of colorful fruits and vegetables",
+          "Stay consistent with your healthy habits"
+        ];
+      }
+    }
+
+    return (title, message, recommendations);
   }
 
   // calculate number of days in the selected filter
@@ -2220,11 +3256,13 @@ class _DailySummaryPageState extends State<DailySummaryPage> {
     return fatPercentage < 20 ? "Add healthy fats" : "Good fat balance";
   }
 
+
   Color _getCalorieColor(double percentage) {
-    if (percentage < 50) return Colors.orange;
+    if (percentage < 50) return Colors.red;
     if (percentage > 150) return Colors.red;
-    if (percentage >= 80 && percentage <= 120) return Colors.green;
-    return Color(0xFF2E96B2);
+    if (percentage > 120) return Colors.orange;
+    if (percentage < 80) return Colors.green;
+    return Colors.green;
   }
 
   Widget _buildSimpleMacroBar({
@@ -2290,6 +3328,24 @@ class _DailySummaryPageState extends State<DailySummaryPage> {
     );
   }
 
+  // Helper methods for macronutrient suggestions
+  String _getProteinSuggestion(double proteinPercentage) {
+    double minProteinPct = 15.0;
+    double maxProteinPct = 25.0;
+
+    if (_userAge != null && _userAge! >= 65) {
+      minProteinPct = 20.0;
+      maxProteinPct = 30.0;
+    }
+
+    if (proteinPercentage < minProteinPct) {
+      return "Add more protein for ${_userAge != null && _userAge! >= 65 ? 'muscle maintenance' : 'health'}";
+    } else if (proteinPercentage > maxProteinPct) {
+      return "Consider balancing with other macros";
+    }
+    return "Good protein balance";
+  }
+
   String _getSimpleTip(double proteinPct, double carbsPct, double fatPct) {
     if (_userAge != null && _userAge! >= 65) {
       // Elderly-specific tips
@@ -2332,10 +3388,10 @@ class _DailySummaryPageState extends State<DailySummaryPage> {
     });
 
     return Container(
-      padding: const EdgeInsets.all(16), // Reduced padding
+      padding: const EdgeInsets.all(16),
       decoration: BoxDecoration(
         color: Colors.white,
-        borderRadius: BorderRadius.circular(16), // Smaller radius
+        borderRadius: BorderRadius.circular(16),
         boxShadow: [
           BoxShadow(
             color: Colors.black.withOpacity(0.05),
@@ -2364,7 +3420,7 @@ class _DailySummaryPageState extends State<DailySummaryPage> {
                   Text(
                     _selectedFilter,
                     style: TextStyle(
-                      fontSize: 18, // Smaller font
+                      fontSize: 18,
                       fontWeight: FontWeight.bold,
                       color: Color(0xFF2E96B2),
                     ),
@@ -2380,7 +3436,7 @@ class _DailySummaryPageState extends State<DailySummaryPage> {
                 child: Text(
                   "$totalDays ${totalDays == 1 ? 'day' : 'days'}",
                   style: TextStyle(
-                    fontSize: 14, // Smaller font
+                    fontSize: 14,
                     color: Color(0xFF2E96B2),
                     fontWeight: FontWeight.w600,
                   ),
@@ -2390,7 +3446,7 @@ class _DailySummaryPageState extends State<DailySummaryPage> {
           ),
           const SizedBox(height: 20),
 
-          // MEALS SECTION - Only Total Meals
+          // meals section
           Column(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
@@ -2417,7 +3473,7 @@ class _DailySummaryPageState extends State<DailySummaryPage> {
 
           const SizedBox(height: 16),
 
-          // CALORIES SECTION - Only Total Calories
+          // calories section
           Column(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
@@ -2426,7 +3482,7 @@ class _DailySummaryPageState extends State<DailySummaryPage> {
                 child: Text(
                   "CALORIES",
                   style: TextStyle(
-                    fontSize: 13, // Smaller font
+                    fontSize: 13,
                     color: Colors.grey[500],
                     fontWeight: FontWeight.w600,
                   ),
@@ -2459,10 +3515,10 @@ class _DailySummaryPageState extends State<DailySummaryPage> {
     required Color color,
   }) {
     return Container(
-      padding: const EdgeInsets.all(12), // Reduced padding
+      padding: const EdgeInsets.all(12),
       decoration: BoxDecoration(
         color: Colors.grey[50],
-        borderRadius: BorderRadius.circular(12), // Smaller radius
+        borderRadius: BorderRadius.circular(12),
         border: Border.all(color: Colors.grey.shade200),
       ),
       child: Column(
@@ -2472,14 +3528,14 @@ class _DailySummaryPageState extends State<DailySummaryPage> {
             children: [
               Icon(
                 icon,
-                size: 24, // Smaller icon
+                size: 24,
                 color: color,
               ),
               const SizedBox(width: 6),
               Text(
                 value,
                 style: TextStyle(
-                  fontSize: 24, // Smaller font
+                  fontSize: 24,
                   fontWeight: FontWeight.bold,
                   color: color,
                 ),
@@ -2490,7 +3546,7 @@ class _DailySummaryPageState extends State<DailySummaryPage> {
           Text(
             label,
             style: TextStyle(
-              fontSize: 14, // Smaller font
+              fontSize: 14,
               color: Colors.grey[600],
               fontWeight: FontWeight.w500,
             ),
@@ -2503,10 +3559,10 @@ class _DailySummaryPageState extends State<DailySummaryPage> {
 
   Widget _buildNutritionLegend() {
     return Container(
-      padding: const EdgeInsets.all(12), // Reduced padding
+      padding: const EdgeInsets.all(12),
       decoration: BoxDecoration(
         color: Colors.white60,
-        borderRadius: BorderRadius.circular(16), // Smaller radius
+        borderRadius: BorderRadius.circular(16),
         boxShadow: [
           BoxShadow(
             color: Colors.black.withOpacity(0.05),
@@ -2523,13 +3579,13 @@ class _DailySummaryPageState extends State<DailySummaryPage> {
               Icon(
                 Icons.info_outline_rounded,
                 color: Color(0xFF2E96B2),
-                size: 18, // Smaller icon
+                size: 18,
               ),
               const SizedBox(width: 6),
               Text(
                 "Nutrition Legend",
                 style: TextStyle(
-                  fontSize: 14, // Smaller font
+                  fontSize: 14,
                   fontWeight: FontWeight.bold,
                   color: Color(0xFF2E96B2),
                 ),
@@ -2567,13 +3623,13 @@ class _DailySummaryPageState extends State<DailySummaryPage> {
             children: [
               Text(
                 emoji,
-                style: const TextStyle(fontSize: 16), // Smaller emoji
+                style: const TextStyle(fontSize: 16),
               ),
               const SizedBox(width: 4),
               Text(
                 title,
                 style: TextStyle(
-                  fontSize: 14, // Smaller font
+                  fontSize: 14,
                   fontWeight: FontWeight.w600,
                 ),
               ),
@@ -2583,7 +3639,7 @@ class _DailySummaryPageState extends State<DailySummaryPage> {
           Text(
             description,
             style: TextStyle(
-              fontSize: 12, // Smaller font
+              fontSize: 12,
               color: Colors.grey[600],
             ),
           ),
@@ -2624,14 +3680,14 @@ class _DailySummaryPageState extends State<DailySummaryPage> {
                 child: Icon(
                   _getMealTypeIcon(mealType),
                   color: Colors.white,
-                  size: 14, // Smaller icon
+                  size: 14,
                 ),
               ),
               const SizedBox(width: 6),
               Text(
                 mealType.toUpperCase(),
                 style: TextStyle(
-                  fontSize: 14, // Smaller font
+                  fontSize: 14,
                   fontWeight: FontWeight.bold,
                   color: getMealColor(mealType),
                 ),
@@ -2656,7 +3712,7 @@ class _DailySummaryPageState extends State<DailySummaryPage> {
       margin: const EdgeInsets.symmetric(vertical: 4),
       decoration: BoxDecoration(
         color: Colors.grey[50],
-        borderRadius: BorderRadius.circular(12), // Smaller radius
+        borderRadius: BorderRadius.circular(12),
       ),
       child: ListTile(
         dense: true, // More compact
@@ -2664,7 +3720,7 @@ class _DailySummaryPageState extends State<DailySummaryPage> {
         title: Text(
           meal.foodName,
           style: const TextStyle(
-            fontSize: 14, // Smaller font
+            fontSize: 14,
             fontWeight: FontWeight.w600,
           ),
         ),
@@ -2674,7 +3730,7 @@ class _DailySummaryPageState extends State<DailySummaryPage> {
             Text(
               "Portion: $portionText",
               style: TextStyle(
-                fontSize: 12, // Smaller font
+                fontSize: 12,
                 color: Colors.grey[600],
                 fontWeight: FontWeight.w500,
               ),
@@ -2737,7 +3793,7 @@ class _DailySummaryPageState extends State<DailySummaryPage> {
               children: [
                 Text(
                   "🔥",
-                  style: TextStyle(fontSize: 12), // Smaller emoji
+                  style: TextStyle(fontSize: 12),
                 ),
                 const SizedBox(width: 2),
                 Text(
@@ -2764,13 +3820,13 @@ class _DailySummaryPageState extends State<DailySummaryPage> {
               children: [
                 Text(
                   "🥩",
-                  style: TextStyle(fontSize: 12), // Smaller emoji
+                  style: TextStyle(fontSize: 12),
                 ),
                 const SizedBox(width: 2),
                 Text(
                   "${protein.toStringAsFixed(1)}g",
                   style: TextStyle(
-                    fontSize: 10, // Smaller font
+                    fontSize: 10,
                     fontWeight: FontWeight.w600,
                     color: Colors.blue.shade700,
                   ),
@@ -2791,13 +3847,13 @@ class _DailySummaryPageState extends State<DailySummaryPage> {
               children: [
                 Text(
                   "🍚",
-                  style: TextStyle(fontSize: 12), // Smaller emoji
+                  style: TextStyle(fontSize: 12),
                 ),
                 const SizedBox(width: 2),
                 Text(
                   "${carbs.toStringAsFixed(1)}g",
                   style: TextStyle(
-                    fontSize: 10, // Smaller font
+                    fontSize: 10,
                     fontWeight: FontWeight.w600,
                     color: Colors.green.shade700,
                   ),
@@ -2818,13 +3874,13 @@ class _DailySummaryPageState extends State<DailySummaryPage> {
               children: [
                 Text(
                   "🥑",
-                  style: TextStyle(fontSize: 12), // Smaller emoji
+                  style: TextStyle(fontSize: 12),
                 ),
                 const SizedBox(width: 2),
                 Text(
                   "${fat.toStringAsFixed(1)}g",
                   style: TextStyle(
-                    fontSize: 10, // Smaller font
+                    fontSize: 10,
                     fontWeight: FontWeight.w600,
                     color: Colors.amber.shade700,
                   ),
@@ -2844,14 +3900,14 @@ class _DailySummaryPageState extends State<DailySummaryPage> {
             children: [
               Text(
                 "🔥",
-                style: TextStyle(fontSize: 18), // Smaller emoji
+                style: TextStyle(fontSize: 18),
               ),
               const SizedBox(width: 6),
               Flexible(
                 child: Text(
                   "$calories KCAL",
                   style: TextStyle(
-                    fontSize: 16, // Smaller font
+                    fontSize: 16,
                     fontWeight: FontWeight.bold,
                     color: Colors.red.shade700,
                     letterSpacing: 0.3,
@@ -2864,7 +3920,7 @@ class _DailySummaryPageState extends State<DailySummaryPage> {
           const SizedBox(height: 8),
 
           SizedBox(
-            height: 90, // Smaller height
+            height: 90,
             child: GridView.count(
               shrinkWrap: true,
               physics: const NeverScrollableScrollPhysics(),
@@ -2888,13 +3944,13 @@ class _DailySummaryPageState extends State<DailySummaryPage> {
                     children: [
                       Text(
                         "🥩",
-                        style: TextStyle(fontSize: 12), // Smaller emoji
+                        style: TextStyle(fontSize: 12),
                       ),
                       const SizedBox(height: 2),
                       Text(
                         "PROTEIN",
                         style: TextStyle(
-                          fontSize: 8, // Smaller font
+                          fontSize: 8,
                           fontWeight: FontWeight.bold,
                           color: Colors.blue.shade600,
                         ),
@@ -2903,7 +3959,7 @@ class _DailySummaryPageState extends State<DailySummaryPage> {
                       Text(
                         "${protein.toStringAsFixed(1)}g",
                         style: TextStyle(
-                          fontSize: 10, // Smaller font
+                          fontSize: 10,
                           fontWeight: FontWeight.bold,
                           color: Colors.blue.shade800,
                         ),
@@ -2926,13 +3982,13 @@ class _DailySummaryPageState extends State<DailySummaryPage> {
                     children: [
                       Text(
                         "🍚",
-                        style: TextStyle(fontSize: 12), // Smaller emoji
+                        style: TextStyle(fontSize: 12),
                       ),
                       const SizedBox(height: 2),
                       Text(
                         "CARBS",
                         style: TextStyle(
-                          fontSize: 8, // Smaller font
+                          fontSize: 8,
                           fontWeight: FontWeight.bold,
                           color: Colors.green.shade600,
                         ),
@@ -2941,7 +3997,7 @@ class _DailySummaryPageState extends State<DailySummaryPage> {
                       Text(
                         "${carbs.toStringAsFixed(1)}g",
                         style: TextStyle(
-                          fontSize: 10, // Smaller font
+                          fontSize: 10,
                           fontWeight: FontWeight.bold,
                           color: Colors.green.shade800,
                         ),
@@ -2970,7 +4026,7 @@ class _DailySummaryPageState extends State<DailySummaryPage> {
                       Text(
                         "FAT",
                         style: TextStyle(
-                          fontSize: 8, // Smaller font
+                          fontSize: 8,
                           fontWeight: FontWeight.bold,
                           color: Colors.amber.shade600,
                         ),
@@ -2979,7 +4035,7 @@ class _DailySummaryPageState extends State<DailySummaryPage> {
                       Text(
                         "${fat.toStringAsFixed(1)}g",
                         style: TextStyle(
-                          fontSize: 10, // Smaller font
+                          fontSize: 10,
                           fontWeight: FontWeight.bold,
                           color: Colors.amber.shade800,
                         ),
@@ -3052,12 +4108,12 @@ class _DailySummaryPageState extends State<DailySummaryPage> {
       context: context,
       builder: (context) => AlertDialog(
         shape: RoundedRectangleBorder(
-          borderRadius: BorderRadius.circular(16), // Smaller radius
+          borderRadius: BorderRadius.circular(16),
         ),
         title: Row(
           children: [
             Container(
-              padding: const EdgeInsets.all(6), // Reduced padding
+              padding: const EdgeInsets.all(6),
               decoration: BoxDecoration(
                 color: Colors.red.withOpacity(0.1),
                 borderRadius: BorderRadius.circular(10),
@@ -3067,20 +4123,20 @@ class _DailySummaryPageState extends State<DailySummaryPage> {
             const SizedBox(width: 10),
             const Text(
               "Delete Meal",
-              style: TextStyle(fontSize: 16), // Smaller font
+              style: TextStyle(fontSize: 16),
             ),
           ],
         ),
         content: Text(
           "Are you sure you want to delete ${meal.foodName} from ${meal.mealType}?",
-          style: TextStyle(color: Colors.grey[600], fontSize: 14), // Smaller font
+          style: TextStyle(color: Colors.grey[600], fontSize: 14),
         ),
         actions: [
           TextButton(
             onPressed: () => Navigator.pop(context),
             child: Text(
               "Cancel",
-              style: TextStyle(color: Colors.grey[600], fontSize: 14), // Smaller font
+              style: TextStyle(color: Colors.grey[600], fontSize: 14),
             ),
           ),
           ElevatedButton(
@@ -3107,7 +4163,7 @@ class _DailySummaryPageState extends State<DailySummaryPage> {
             },
             child: const Text(
               "Delete",
-              style: TextStyle(fontSize: 14), // Smaller font
+              style: TextStyle(fontSize: 14),
             ),
           ),
         ],
@@ -3168,7 +4224,7 @@ class _AddCustomFoodPageState extends State<AddCustomFoodPage> {
       appBar: AppBar(
         title: Text(
           "Add Custom Food",
-          style: TextStyle(color: Colors.white, fontSize: 16), // Smaller font
+          style: TextStyle(color: Colors.white, fontSize: 16),
         ),
         backgroundColor: Color(0xFF2E96B2),
         foregroundColor: Colors.white,
@@ -3177,14 +4233,14 @@ class _AddCustomFoodPageState extends State<AddCustomFoodPage> {
       body: Form(
         key: _formKey,
         child: Padding(
-          padding: const EdgeInsets.all(16), // Reduced padding
+          padding: const EdgeInsets.all(16),
           child: ListView(
             children: [
               Container(
-                padding: EdgeInsets.all(16), // Reduced padding
+                padding: EdgeInsets.all(16),
                 decoration: BoxDecoration(
                   color: Colors.white,
-                  borderRadius: BorderRadius.circular(16), // Smaller radius
+                  borderRadius: BorderRadius.circular(16),
                   boxShadow: [
                     BoxShadow(
                       color: Colors.black.withOpacity(0.05),
@@ -3201,7 +4257,7 @@ class _AddCustomFoodPageState extends State<AddCustomFoodPage> {
                       decoration: InputDecoration(
                         labelText: "Food Name *",
                         border: OutlineInputBorder(
-                          borderRadius: BorderRadius.circular(10), // Smaller radius
+                          borderRadius: BorderRadius.circular(10),
                         ),
                         focusedBorder: OutlineInputBorder(
                           borderRadius: BorderRadius.circular(10),
@@ -3212,7 +4268,7 @@ class _AddCustomFoodPageState extends State<AddCustomFoodPage> {
                           borderSide: BorderSide(color: Colors.red),
                         ),
                       ),
-                      style: TextStyle(fontSize: 14), // Smaller font
+                      style: TextStyle(fontSize: 14),
                       validator: (value) {
                         if (value == null || value.trim().isEmpty) {
                           return 'Please enter a food name';
@@ -3374,7 +4430,7 @@ class _AddCustomFoodPageState extends State<AddCustomFoodPage> {
                     ),
                     const SizedBox(height: 16),
 
-                    // Portion Size Dropdown - FIXED TEXT COLOR
+                    // Portion Size Dropdown
                     DropdownButtonFormField(
                       value: portionSize,
                       items: ["Small", "Medium", "Large"]
@@ -3384,7 +4440,7 @@ class _AddCustomFoodPageState extends State<AddCustomFoodPage> {
                           p,
                           style: TextStyle(
                             fontSize: 14,
-                            color: Colors.grey[800], // FIX: Added explicit text color
+                            color: Colors.grey[800],
                           ),
                         ),
                       ))
@@ -3405,7 +4461,7 @@ class _AddCustomFoodPageState extends State<AddCustomFoodPage> {
                       dropdownColor: Colors.white,
                       style: TextStyle(
                         fontSize: 14,
-                        color: Colors.grey[800], // FIX: Added explicit text color
+                        color: Colors.grey[800],
                       ),
                       validator: (value) {
                         if (value == null || value.toString().isEmpty) {
@@ -3433,7 +4489,7 @@ class _AddCustomFoodPageState extends State<AddCustomFoodPage> {
                               "Fields marked with * are required",
                               style: TextStyle(
                                 color: Colors.blue.shade800,
-                                fontSize: 12, // Smaller font
+                                fontSize: 12,
                               ),
                             ),
                           ),
@@ -3442,7 +4498,7 @@ class _AddCustomFoodPageState extends State<AddCustomFoodPage> {
                     ),
                     const SizedBox(height: 16),
 
-                    // Save Button - FIXED: Made larger with bigger touch target
+                    // Save Button
                     Container(
                       width: double.infinity, // Make button full width
                       height: 50, // Increased height for better touch target
@@ -3476,7 +4532,7 @@ class _AddCustomFoodPageState extends State<AddCustomFoodPage> {
                         child: const Text(
                           "Save Food",
                           style: TextStyle(
-                            fontSize: 16, // Larger font
+                            fontSize: 16,
                             fontWeight: FontWeight.bold,
                           ),
                         ),

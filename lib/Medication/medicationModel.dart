@@ -12,8 +12,8 @@ class Medication {
   String frequency;
   String mealTiming;
   Map<String, dynamic> duration;
-  int stock;
-  int refillThreshold;
+  double stock;
+  double refillThreshold;
   List<String> categories;
   List<DateTime> intakeHistory;
   String? description;
@@ -30,7 +30,12 @@ class Medication {
   Map<String, dynamic>? databaseEntry;
   String? dataSource;
   bool? requiresMeal;
+  double? packageSize; // ADDED: Quantity per package
   List<Map<String, dynamic>> inventoryHistory; // ADDED: History of stock changes
+  // ADDED: Getter for convenient access
+  String get form => dosageForm;
+  String get unit => dosageUnit;
+
   Medication({
     required this.id,
     required this.name,
@@ -59,7 +64,9 @@ class Medication {
     this.availableForms,
     this.databaseEntry,
     this.dataSource,
+
     this.requiresMeal,
+    this.packageSize, // ADDED
     this.inventoryHistory = const [], // ADDED: Default empty list
   });
 
@@ -84,8 +91,8 @@ class Medication {
           : 'Once daily',
       mealTiming: entry.requiresMeal ? 'After meal' : 'Any time',
       duration: {'value': 0, 'type': 'Ongoing'},
-      stock: 0,
-      refillThreshold: 10,
+      stock: 0.0,
+      refillThreshold: 10.0,
       categories: [entry.category],
       intakeHistory: [],
       description: entry.commonDosage,
@@ -104,7 +111,9 @@ class Medication {
           .toList(),
       databaseEntry: entry.toMap(),
       dataSource: entry.source,
+
       requiresMeal: entry.requiresMeal,
+      packageSize: null, // ADDED
       inventoryHistory: [], // ADDED: Empty history
     );
   }
@@ -149,7 +158,9 @@ class Medication {
       'availableForms': availableForms,
       'databaseEntry': databaseEntry,
       'dataSource': dataSource,
+
       'requiresMeal': requiresMeal,
+      'packageSize': packageSize, // ADDED
       'inventoryHistory': inventoryHistory.map((item) {
         return {
           'action': item['action'],
@@ -335,8 +346,8 @@ class Medication {
       frequency: map['frequency']?.toString() ?? 'Once daily',
       mealTiming: map['mealTiming']?.toString() ?? 'After meal',
       duration: duration,
-      stock: safeToInt(map['stock'], 0),
-      refillThreshold: safeToInt(
+      stock: safeToDouble(map['stock'], 0),
+      refillThreshold: safeToDouble(
         map['refillThreshold'],
         10,
       ),
@@ -358,6 +369,7 @@ class Medication {
           : null,
       dataSource: map['dataSource']?.toString(),
       requiresMeal: safeToBool(map['requiresMeal']),
+      packageSize: map['packageSize'] != null ? safeToDouble(map['packageSize']) : null, // ADDED
       inventoryHistory: inventoryHistory, // ADDED: Include in constructor
     );
   }
@@ -374,8 +386,9 @@ class Medication {
     String? frequency,
     String? mealTiming,
     Map<String, dynamic>? duration,
-    int? stock,
-    int? refillThreshold,
+    int? durationValue,
+    double? stock,
+    double? refillThreshold,
     List<String>? categories,
     List<DateTime>? intakeHistory,
     String? description,
@@ -391,7 +404,9 @@ class Medication {
     List<String>? availableForms,
     Map<String, dynamic>? databaseEntry,
     String? dataSource,
+
     bool? requiresMeal,
+    double? packageSize, // ADDED
     List<Map<String, dynamic>>? inventoryHistory, // ADDED: inventoryHistory parameter
   }) {
     return Medication(
@@ -422,7 +437,9 @@ class Medication {
       availableForms: availableForms ?? this.availableForms,
       databaseEntry: databaseEntry ?? this.databaseEntry,
       dataSource: dataSource ?? this.dataSource,
+
       requiresMeal: requiresMeal ?? this.requiresMeal,
+      packageSize: packageSize ?? this.packageSize, // ADDED
       inventoryHistory: inventoryHistory ?? this.inventoryHistory, // ADDED: Include inventoryHistory
     );
   }

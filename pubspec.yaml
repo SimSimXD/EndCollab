@@ -69,6 +69,7 @@ dependencies:
   flutter_map: ^7.0.2
   google_generative_ai: ^0.4.6
   latlong2: ^0.9.1
+  onesignal_flutter: ^5.0.0
   flutter_localizations:
     sdk: flutter
   flutter_timezone: ^5.0.1
