@@ -1,3 +1,4 @@
+import 'dart:math';
 import 'package:cloud_firestore/cloud_firestore.dart';
 
 /// Model for medication reminders with all required fields
@@ -8,7 +9,7 @@ class Reminder {
   String type; // Pill, Liquid, Injection, etc.
   List<String> times; // List of times like ["08:00 AM", "09:00 PM"]
   String frequency; // Daily, Weekly, Monthly, Specific Days
-  List<int>? specificDays; // For "Specific Days" frequency (0=Sunday, 6=Saturday)
+  List<int>? specificDays; // DateTime.weekday values (1=Monday .. 7=Sunday)
   DateTime startDate;
   DateTime? endDate;
   bool isCritical;
@@ -60,6 +61,32 @@ class Reminder {
   }
 
   factory Reminder.fromMap(Map<String, dynamic> map, String docId) {
+    // Normalize specificDays to DateTime.weekday (1..7)
+    List<int>? rawSpecific;
+    if (map['specificDays'] != null) {
+      try {
+        rawSpecific = List<int>.from(map['specificDays']);
+      } catch (_) {
+        rawSpecific = null;
+      }
+    }
+
+    List<int>? normalizedSpecific;
+    if (rawSpecific != null) {
+      normalizedSpecific = rawSpecific.map((d) {
+        // Accept both conventions:
+        // - If stored as 0..6 (0=Sunday), convert to 1..7: (d==0 ? 7 : d)
+        // - If stored as 1..7, keep as-is
+        if (d >= 1 && d <= 7) return d;
+        if (d >= 0 && d <= 6) {
+          // convert 0 (Sunday) -> 7
+          return d == 0 ? 7 : d;
+        }
+        // fallback: map to Monday
+        return 1;
+      }).toList();
+    }
+
     return Reminder(
       id: docId,
       name: map['name'] ?? '',
@@ -67,9 +94,7 @@ class Reminder {
       type: map['type'] ?? 'Pill',
       times: List<String>.from(map['times'] ?? []),
       frequency: map['frequency'] ?? 'Daily',
-      specificDays: map['specificDays'] != null
-          ? List<int>.from(map['specificDays'])
-          : null,
+      specificDays: normalizedSpecific,
       startDate: (map['startDate'] as Timestamp?)?.toDate() ?? DateTime.now(),
       endDate: (map['endDate'] as Timestamp?)?.toDate(),
       isCritical: map['isCritical'] ?? false,
@@ -209,4 +234,3 @@ class PendingNotification {
     };
   }
 }
-
