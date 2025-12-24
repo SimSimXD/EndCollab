@@ -1,12 +1,13 @@
+import 'dart:math';
 import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:firebase_auth/firebase_auth.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter_local_notifications/flutter_local_notifications.dart';
 import 'package:intl/intl.dart';
 import 'reminderModel.dart';
 import 'notificationService.dart';
 import 'safetyNet.dart';
 
-/// Repository for CRUD operations on reminders
 class ReminderRepository {
   final FirebaseFirestore _firestore = FirebaseFirestore.instance;
   final NotificationService _notificationService = NotificationService();
@@ -14,22 +15,16 @@ class ReminderRepository {
 
   String? get _userId => FirebaseAuth.instance.currentUser?.uid;
 
-  /// Create a new reminder
   Future<String> createReminder(Reminder reminder) async {
     if (_userId == null) throw Exception('User not logged in');
-
     try {
-      // Save to Firestore
       final docRef = await _firestore
           .collection('users')
           .doc(_userId)
           .collection('reminders')
           .add(reminder.toMap());
 
-      // Schedule notifications using the new ID
-      final savedReminder = reminder.copyWith(id: docRef.id);
-      await _scheduleNotificationsForReminder(savedReminder);
-
+      await synchronizeNotifications();
       return docRef.id;
     } catch (e) {
       print('Error creating reminder: $e');
@@ -37,38 +32,26 @@ class ReminderRepository {
     }
   }
 
-  /// Read all reminders
   Future<List<Reminder>> getReminders({bool? activeOnly, String? medicationId}) async {
     if (_userId == null) throw Exception('User not logged in');
-
     try {
       Query<Map<String, dynamic>> query = _firestore
           .collection('users')
           .doc(_userId)
           .collection('reminders');
 
-      if (medicationId != null) {
-        query = query.where('medicationId', isEqualTo: medicationId);
-      }
-
-      if (activeOnly == true) {
-        query = query.where('isActive', isEqualTo: true);
-      }
+      if (medicationId != null) query = query.where('medicationId', isEqualTo: medicationId);
+      if (activeOnly == true) query = query.where('isActive', isEqualTo: true);
 
       final snapshot = await query.get();
-      return snapshot.docs
-          .map((doc) => Reminder.fromMap(doc.data(), doc.id))
-          .toList();
+      return snapshot.docs.map((doc) => Reminder.fromMap(doc.data(), doc.id)).toList();
     } catch (e) {
-      print('Error getting reminders: $e');
       return [];
     }
   }
 
-  /// Update existing reminder
   Future<void> updateReminder(Reminder reminder) async {
     if (_userId == null) throw Exception('User not logged in');
-
     try {
       await _firestore
           .collection('users')
@@ -77,43 +60,16 @@ class ReminderRepository {
           .doc(reminder.id)
           .update(reminder.toMap());
 
-      if (reminder.isActive) {
-        await _scheduleNotificationsForReminder(reminder);
-      } else {
-        // If inactive, cancel all associated notifications
-        for (String time in reminder.times) {
-          final id = _generateNotificationId(reminder.id, time);
-          await _notificationService.cancel(id);
-        }
-      }
+      await synchronizeNotifications();
     } catch (e) {
-      print('Error updating reminder: $e');
       rethrow;
     }
   }
 
-  /// Delete a reminder
   Future<void> deleteReminder(String reminderId, {bool confirmed = false}) async {
     if (_userId == null) throw Exception('User not logged in');
     if (!confirmed) throw Exception('Deletion must be confirmed');
-
     try {
-      // Fetch first to get time strings for cancellation
-      final doc = await _firestore
-          .collection('users')
-          .doc(_userId)
-          .collection('reminders')
-          .doc(reminderId)
-          .get();
-
-      if (doc.exists) {
-        final reminder = Reminder.fromMap(doc.data()!, doc.id);
-        for (String time in reminder.times) {
-          final id = _generateNotificationId(reminder.id, time);
-          await _notificationService.cancel(id);
-        }
-      }
-
       await _firestore
           .collection('users')
           .doc(_userId)
@@ -121,282 +77,265 @@ class ReminderRepository {
           .doc(reminderId)
           .delete();
 
+      await synchronizeNotifications();
     } catch (e) {
-      print('Error deleting reminder: $e');
       rethrow;
     }
   }
 
-  /// Cancels all system alarms and reschedules only Active ones.
   Future<void> synchronizeNotifications() async {
+    final user = FirebaseAuth.instance.currentUser;
+    if (user == null) return;
+
+    print("🔄 SYNC: Starting full synchronization...");
+
+    // 1. Wipe everything
+    await _notificationService.cancelAll();
+
+    // 2. Clean DB
+    final pendingRef = _firestore.collection('users').doc(user.uid).collection('pendingNotifications');
+    final pendingSnapshot = await pendingRef.get();
+    for (var doc in pendingSnapshot.docs) {
+      await doc.reference.delete();
+    }
+
+    // 3. Re-schedule
+    final reminders = await getReminders();
+    final activeReminders = reminders.where((r) => r.isActive).toList();
+
+    for (var reminder in activeReminders) {
+      await _scheduleNotificationsForReminder(reminder, isCompletion: false);
+    }
+    print("✅ SYNC: Complete. ${activeReminders.length} reminders scheduled.");
+  }
+
+  Future<void> rescheduleReminder(String reminderId) async {
     if (_userId == null) return;
-
     try {
-      print("🔄 Starting Notification Sync...");
-
-      // Nuke existing alarms to prevent duplicates or ghosts
-      await _notificationService.cancelAll();
-
-      // Fetch ONLY active reminders from DB
-      final activeReminders = await getReminders(activeOnly: true);
-
-      // Reschedule them one by one
-      int count = 0;
-      for (var reminder in activeReminders) {
-        await _scheduleNotificationsForReminder(reminder);
-        count++;
+      final doc = await _firestore.collection('users').doc(_userId).collection('reminders').doc(reminderId).get();
+      if (doc.exists) {
+        final reminder = Reminder.fromMap(doc.data()!, doc.id);
+        if (reminder.isActive) {
+          print("🔄 Rescheduling next instances for ${reminder.name} (Completion Mode)...");
+          await _scheduleNotificationsForReminder(reminder, isCompletion: true);
+        }
       }
-
-      print("✅ Sync Complete: Rescheduled $count active reminders.");
-
     } catch (e) {
-      print("❌ Error synchronizing notifications: $e");
+      print("Error rescheduling: $e");
     }
   }
 
-  /// Decrements the medication stock and checks for Low Stock
+  Future<void> logAdherence(AdherenceLog log) async {
+    if (_userId == null) throw Exception('User not logged in');
+    try {
+      await _firestore.collection('users').doc(_userId).collection('adherenceLogs').doc(log.id).set(log.toMap());
+      await _safetyNetService.acknowledgeNotification(log.reminderId);
+
+      await rescheduleReminder(log.reminderId);
+    } catch (e) {
+      rethrow;
+    }
+  }
+
+  Future<List<AdherenceLog>> getAdherenceLogs({DateTime? startDate}) async {
+    if (_userId == null) return [];
+    Query query = _firestore.collection('users').doc(_userId).collection('adherenceLogs').orderBy('createdAt', descending: true);
+    if (startDate != null) query = query.where('createdAt', isGreaterThanOrEqualTo: startDate);
+    final snapshot = await query.get();
+    return snapshot.docs.map((doc) => AdherenceLog.fromMap(doc.data() as Map<String, dynamic>, doc.id)).toList();
+  }
+
   Future<void> decreaseMedicationStock(String reminderId) async {
     if (_userId == null) return;
-
     try {
-      // Get the Reminder to find the linked Medication ID
-      final reminderDoc = await _firestore
-          .collection('users')
-          .doc(_userId)
-          .collection('reminders')
-          .doc(reminderId)
-          .get();
-
+      final reminderDoc = await _firestore.collection('users').doc(_userId).collection('reminders').doc(reminderId).get();
       if (!reminderDoc.exists) return;
+
       final reminderData = reminderDoc.data()!;
       final String? medicationId = reminderData['medicationId'];
       final String dosageString = reminderData['dosage'] ?? '1';
 
       if (medicationId == null || medicationId.isEmpty) return;
 
-      // Calculate amount to take
       int amountTaken = 1;
       final RegExp digitRegExp = RegExp(r'\d+');
       final match = digitRegExp.firstMatch(dosageString);
-      if (match != null) {
-        amountTaken = int.tryParse(match.group(0)!) ?? 1;
-      }
+      if (match != null) amountTaken = int.tryParse(match.group(0)!) ?? 1;
 
-      final medRef = _firestore
-          .collection('users')
-          .doc(_userId)
-          .collection('medications')
-          .doc(medicationId);
+      final medRef = _firestore.collection('users').doc(_userId).collection('medications').doc(medicationId);
 
-      // Run Transaction & Return Stock Status
       final Map<String, dynamic>? stockStatus = await _firestore.runTransaction((transaction) async {
         final medSnapshot = await transaction.get(medRef);
         if (!medSnapshot.exists) return null;
 
         final medData = medSnapshot.data()!;
         final int currentStock = medData['stock'] ?? 0;
-        final int refillThreshold = medData['refillThreshold'] ?? 0; // Get the threshold
+        final int refillThreshold = medData['refillThreshold'] ?? 0;
         final String medName = medData['name'] ?? 'Medication';
+        final int newStock = max(0, currentStock - amountTaken); // clamp to 0
 
-        final int newStock = currentStock - amountTaken;
-
-        // Create History
-        final newHistoryItem = {
+        List<dynamic> history = List.from(medData['inventoryHistory'] ?? []);
+        history.add({
           'date': Timestamp.now(),
           'change': -amountTaken,
           'type': 'intake',
           'previousStock': currentStock,
           'newStock': newStock,
           'note': 'Taken via Reminder'
-        };
+        });
 
-        List<dynamic> history = List.from(medData['inventoryHistory'] ?? []);
-        history.add(newHistoryItem);
-
-        // Update DB
         transaction.update(medRef, {
           'stock': newStock,
           'inventoryHistory': history,
           'intakeHistory': FieldValue.arrayUnion([Timestamp.now()]),
         });
 
-        // Return data for the alert check
-        return {
-          'newStock': newStock,
-          'threshold': refillThreshold,
-          'name': medName
-        };
+        return {'newStock': newStock, 'threshold': refillThreshold, 'name': medName};
       });
 
-      print("✅ Stock updated for medication: $medicationId ( -$amountTaken )");
-
-      // Check for Low Stock Alert
       if (stockStatus != null) {
-        final int newStock = stockStatus['newStock'];
-        final int threshold = stockStatus['threshold'];
-        final String name = stockStatus['name'];
-
-        // Trigger alert if stock is below or equal to threshold (and threshold is set)
-        if (threshold > 0 && newStock <= threshold) {
-          await _sendLowStockAlert(name, newStock, threshold);
+        if (stockStatus['threshold'] > 0 && stockStatus['newStock'] <= stockStatus['threshold']) {
+          await _sendLowStockAlert(stockStatus['name'], stockStatus['newStock'], stockStatus['threshold']);
         }
       }
-
     } catch (e) {
       print("Error updating medication stock: $e");
     }
   }
 
-  /// Helper to send the Low Stock Notification
   Future<void> _sendLowStockAlert(String medName, int currentStock, int threshold) async {
-    print("⚠️ Low Stock Alert: $medName has $currentStock left (Threshold: $threshold)");
-
+    final int nid = DateTime.now().millisecondsSinceEpoch.remainder(1000000000);
+    final payload = {
+      'type': 'low_stock',
+      'title': "Low Stock: $medName",
+      'body': "Current stock: $currentStock. Refill threshold: $threshold.",
+      'medication': medName,
+      'notificationId': nid,
+      'reminderId': 'low_stock_$medName',
+    };
     await _notificationService.scheduleReminder(
-      id: DateTime.now().millisecondsSinceEpoch % 100000, // Unique ID
+      id: nid,
       title: "Low Stock Warning: $medName",
       body: "You only have $currentStock left. Please refill soon.",
-      scheduledTime: DateTime.now().add(const Duration(seconds: 2)), // Delay slightly so it appears after the "Taken" feedback
-      payload: {
-        'type': 'general', // General type so it doesn't trigger a popup dialog
-        'title': "Low Stock: $medName",
-        'body': "Current stock: $currentStock. Refill threshold: $threshold.",
-      },
+      scheduledTime: DateTime.now().add(const Duration(seconds: 2)),
+      payload: payload,
+      isAlarm: false,
     );
   }
 
-  // --- ADHERENCE LOGGING ---
-
-  Future<void> logAdherence(AdherenceLog log) async {
-    if (_userId == null) throw Exception('User not logged in');
-
-    try {
-      // Save log
-      await _firestore
-          .collection('users')
-          .doc(_userId)
-          .collection('adherenceLogs')
-          .doc(log.id)
-          .set(log.toMap());
-
-      // Stop the safety net alarm
-      await _safetyNetService.acknowledgeNotification(log.reminderId);
-    } catch (e) {
-      print('Error logging adherence: $e');
-      rethrow;
-    }
-  }
-
-  Future<List<AdherenceLog>> getAdherenceLogs({DateTime? startDate}) async {
-    if (_userId == null) throw Exception('User not logged in');
-    try {
-      Query<Map<String, dynamic>> query = _firestore
-          .collection('users')
-          .doc(_userId)
-          .collection('adherenceLogs')
-          .orderBy('scheduledTime', descending: true);
-
-      if (startDate != null) {
-        query = query.where('scheduledTime', isGreaterThanOrEqualTo: Timestamp.fromDate(startDate));
-      }
-      final snapshot = await query.get();
-      return snapshot.docs.map((doc) => AdherenceLog.fromMap(doc.data(), doc.id)).toList();
-    } catch (e) {
-      print('Error fetching logs: $e');
-      return [];
-    }
-  }
-
-  // --- SCHEDULING HELPERS ---
-
-  Future<void> _scheduleNotificationsForReminder(Reminder reminder) async {
+  Future<void> _scheduleNotificationsForReminder(Reminder reminder, {required bool isCompletion}) async {
     if (!reminder.isActive) return;
 
-    // 1. FETCH CUSTOM STYLING (Icon & Color)
-    int? customIconCode;
-    int? customColorValue;
+    for (String timeString in reminder.times) {
+      final TimeOfDay time = _parseTime(timeString);
+      DateTime nextInstance = _calculateNextInstance(reminder, time, isCompletion);
 
-    if (reminder.medicationId != null && _userId != null) {
-      try {
-        final medDoc = await _firestore
-            .collection('users')
-            .doc(_userId)
-            .collection('medications')
-            .doc(reminder.medicationId)
-            .get();
+      DateTimeComponents? matchComponent;
+      if (reminder.frequency == 'Daily') matchComponent = DateTimeComponents.time;
+      else if (reminder.frequency == 'Every Week') matchComponent = DateTimeComponents.dayOfWeekAndTime;
+      else if (reminder.frequency == 'Every Month') matchComponent = DateTimeComponents.dayOfMonthAndTime;
 
-        if (medDoc.exists) {
-          final data = medDoc.data();
-          customIconCode = data?['icon'];
-          customColorValue = data?['color'];
+      // If this reminder is tied to a medication, check stock before scheduling.
+      if (reminder.medicationId != null && reminder.medicationId!.isNotEmpty && _userId != null) {
+        try {
+          final medDoc = await _firestore
+              .collection('users')
+              .doc(_userId)
+              .collection('medications')
+              .doc(reminder.medicationId)
+              .get();
+
+          if (medDoc.exists) {
+            final medData = medDoc.data()!;
+            final int currentStock = medData['stock'] ?? 0;
+            final int refillThreshold = medData['refillThreshold'] ?? 0;
+            final String medName = medData['name'] ?? reminder.name;
+
+            if (currentStock <= 0) {
+              print("🔕 Skipping scheduling for '${reminder.name}' at $timeString — stock is zero.");
+              await _sendLowStockAlert(medName, currentStock, refillThreshold);
+              continue;
+            }
+          }
+        } catch (e) {
+          print("⚠️ Stock check failed for ${reminder.name}: $e — proceeding with scheduling.");
         }
-      } catch (e) {
-        print("⚠️ Could not fetch styling for notification: $e");
       }
-    }
 
-    for (var timeStr in reminder.times) {
-      try {
-        final TimeOfDay time = _parseTime(timeStr);
-        final now = DateTime.now();
-        var scheduledDate = DateTime(now.year, now.month, now.day, time.hour, time.minute);
+      // Make a deterministic-ish notification id: hash(reminderId + time) mapped to large space
+      final String uniqueString = "${reminder.id}_${time.hour}_${time.minute}";
+      final int notificationId = _generateNotificationId(uniqueString);
 
-        if (scheduledDate.isBefore(now)) {
-          scheduledDate = scheduledDate.add(const Duration(days: 1));
-        }
+      final payload = {
+        'type': 'reminder',
+        'reminderId': reminder.id,
+        'medication': reminder.name,
+        'dosage': reminder.dosage,
+        'time': timeString,
+        'isCritical': reminder.isCritical,
+        'notificationId': notificationId,
+      };
 
-        final notificationId = _generateNotificationId(reminder.id, timeStr);
+      await _notificationService.scheduleReminder(
+        id: notificationId,
+        title: "Time to take ${reminder.name}",
+        body: "Take ${reminder.dosage}. Tap to log.",
+        scheduledTime: nextInstance,
+        matchDateTimeComponents: matchComponent,
+        isAlarm: true,
+        payload: payload,
+      );
 
-        // 2. INJECT CUSTOM STYLE INTO PAYLOAD
-        final Map<String, dynamic> payload = {
-          'id': reminder.id,
-          'medication': reminder.name,
-          'dosage': reminder.dosage,
-          'time': timeStr,
-          'type': 'reminder',
-          'icon': customIconCode,
-          'color': customColorValue,
-        };
-
-        await _notificationService.scheduleReminder(
-          id: notificationId,
-          title: "Time for ${reminder.name}",
-          body: "Take ${reminder.dosage}. Tap to log.",
-          scheduledTime: scheduledDate,
-          payload: payload,
+      if (_userId != null) {
+        final pendingData = PendingNotification(
+          reminderId: reminder.id,
+          reminderName: reminder.name,
+          dosage: reminder.dosage,
+          scheduledTime: nextInstance,
+          isCritical: reminder.isCritical,
+          notificationId: notificationId,
+          createdAt: DateTime.now(),
         );
 
-        await _createPendingNotification(reminder, scheduledDate, notificationId);
-
-      } catch (e) {
-        print('Error scheduling: $e');
+        await _firestore.collection('users').doc(_userId).collection('pendingNotifications').add(pendingData.toMap());
       }
     }
   }
 
-  Future<void> _createPendingNotification(Reminder reminder, DateTime scheduledTime, int notificationId) async {
-    if (_userId == null) return;
-    final docId = '${reminder.id}_${scheduledTime.millisecondsSinceEpoch}';
+  DateTime _calculateNextInstance(Reminder reminder, TimeOfDay time, bool isCompletion) {
+    final now = DateTime.now();
+    DateTime candidate = DateTime(now.year, now.month, now.day, time.hour, time.minute);
 
-    await _firestore
-        .collection('users')
-        .doc(_userId)
-        .collection('pendingNotifications')
-        .doc(docId)
-        .set({
-      'reminderId': reminder.id,
-      'reminderName': reminder.name,
-      'dosage': reminder.dosage,
-      'scheduledTime': Timestamp.fromDate(scheduledTime),
-      'isCritical': reminder.isCritical,
-      'notificationId': notificationId,
-      'createdAt': Timestamp.now(),
-      'retryCount': 0,
-    });
+    final DateTime compareTime = isCompletion ? now.add(const Duration(minutes: 5)) : now;
+
+    if (reminder.frequency == 'Daily') {
+      if (candidate.isBefore(compareTime)) candidate = candidate.add(const Duration(days: 1));
+    } else if (reminder.frequency == 'Every Week') {
+      int desiredWeekday = reminder.startDate.weekday; // 1..7
+      while (candidate.weekday != desiredWeekday || candidate.isBefore(compareTime)) {
+        candidate = candidate.add(const Duration(days: 1));
+      }
+    } else if (reminder.frequency == 'Specific Days' && reminder.specificDays != null) {
+      for (int i = 0; i < 14; i++) {
+        if (reminder.specificDays!.contains(candidate.weekday) && candidate.isAfter(compareTime)) {
+          break;
+        }
+        candidate = candidate.add(const Duration(days: 1));
+      }
+    } else {
+      if (candidate.isBefore(compareTime)) candidate = candidate.add(const Duration(days: 1));
+    }
+    return candidate;
   }
 
-  int _generateNotificationId(String reminderId, String timeStr) {
-    final hash = reminderId.hashCode + timeStr.hashCode;
-    return hash.abs() % 1000000;
+  int _generateNotificationId(String uniqueString) {
+    // Simple non-cryptographic hash expanded to larger space
+    int hash = 2166136261;
+    for (int i = 0; i < uniqueString.length; i++) {
+      hash = (hash ^ uniqueString.codeUnitAt(i)) * 16777619;
+    }
+    // Map to positive 9-digit int
+    return (hash & 0x7FFFFFFF) % 1000000000;
   }
 
   TimeOfDay _parseTime(String s) {
@@ -406,43 +345,5 @@ class ReminderRepository {
     } catch (e) {
       return const TimeOfDay(hour: 8, minute: 0);
     }
-  }
-}
-
-extension ReminderCopyWith on Reminder {
-  Reminder copyWith({
-    String? id,
-    String? name,
-    String? dosage,
-    String? type,
-    List<String>? times,
-    String? frequency,
-    List<int>? specificDays,
-    DateTime? startDate,
-    DateTime? endDate,
-    bool? isCritical,
-    bool? isActive,
-    String? notes,
-    DateTime? createdAt,
-    DateTime? updatedAt,
-    String? medicationId,
-  }) {
-    return Reminder(
-      id: id ?? this.id,
-      name: name ?? this.name,
-      dosage: dosage ?? this.dosage,
-      type: type ?? this.type,
-      times: times ?? this.times,
-      frequency: frequency ?? this.frequency,
-      specificDays: specificDays ?? this.specificDays,
-      startDate: startDate ?? this.startDate,
-      endDate: endDate ?? this.endDate,
-      isCritical: isCritical ?? this.isCritical,
-      isActive: isActive ?? this.isActive,
-      notes: notes ?? this.notes,
-      medicationId: medicationId ?? this.medicationId,
-      createdAt: createdAt ?? this.createdAt,
-      updatedAt: updatedAt ?? this.updatedAt,
-    );
   }
 }

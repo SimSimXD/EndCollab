@@ -1,9 +1,14 @@
+import 'package:care_companion/ReminderModule/safetyNet.dart';
 import 'package:flutter/material.dart';
 import 'package:intl/intl.dart';
 import 'package:cloud_firestore/cloud_firestore.dart';
+import 'package:firebase_auth/firebase_auth.dart';
 import 'notificationService.dart';
 import 'reminderRepository.dart';
 import 'reminderModel.dart';
+import 'notificationDialog.dart';
+import 'dart:async';
+import 'dart:io';
 import '../services/firebase_service.dart';
 import '../Medication/medicationModel.dart';
 
@@ -20,6 +25,7 @@ class _ReminderModulePageState extends State<ReminderModulePage> {
   final Color _secondary = const Color(0xFF3AA8C6);
   final NotificationService _notifier = NotificationService();
   final ReminderRepository _reminderRepository = ReminderRepository();
+  final Map<String, Map<String, dynamic>> _medicationStyles = {};
 
   List<Reminder> _activeReminders = [];
   List<Reminder> _inactiveReminders = [];
@@ -27,30 +33,96 @@ class _ReminderModulePageState extends State<ReminderModulePage> {
   bool _isLoading = true;
 
   DateTimeRange? _dateRange;
+  StreamSubscription? _notificationSubscription;
 
   @override
   void initState() {
     super.initState();
     _loadReminders();
     _loadHistory();
+    SafetyNetService().stopMonitoring();;
+
+    _notificationSubscription = _notifier.onNotificationStream.listen((data) {
+      print("🔔 Received notification payload: $data");
+      if (mounted) {
+        _showNotificationPreview(context, notificationData: data);
+      }
+    });
+  }
+
+  @override
+  void dispose() {
+    SafetyNetService().startMonitoring();
+    _notificationSubscription?.cancel(); // Stop listening to avoid memory leaks
+    super.dispose();
+  }
+
+  Future<void> _runAutoSync() async {
+    print("🧹 Starting Auto-Cleanup of Ghost Alarms...");
+
+    // 1. Wipe everything (Safety First)
+    await _notifier.cancelAll();
+
+    // 2. Reschedule from DB
+    await _reminderRepository.synchronizeNotifications();
+
+    print("✅ Auto-Cleanup Complete: System synced with Database.");
   }
 
   Future<void> _loadReminders() async {
+    if (!mounted) return;
     setState(() => _isLoading = true);
     try {
       final allReminders = await _reminderRepository.getReminders();
+
+      // NEW: Fetch Custom Styles for these reminders
+      await _loadMedicationStyles(allReminders);
+
+      if (!mounted) return;
       setState(() {
         _activeReminders = allReminders.where((r) => r.isActive).toList();
         _inactiveReminders = allReminders.where((r) => !r.isActive).toList();
         _isLoading = false;
       });
     } catch (e) {
-      print('Error loading reminders: $e');
+      if (!mounted) return;
       setState(() => _isLoading = false);
-      if (mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(content: Text('Error loading reminders: $e')),
-        );
+    }
+  }
+
+  // NEW HELPER FUNCTION (Add this right below _loadReminders)
+  Future<void> _loadMedicationStyles(List<Reminder> reminders) async {
+    final userId = FirebaseAuth.instance.currentUser?.uid;
+    if (userId == null) return;
+
+    final Set<String> medIds = reminders
+        .map((r) => r.medicationId)
+        .where((id) => id != null && id.isNotEmpty)
+        .cast<String>()
+        .toSet();
+
+    for (var medId in medIds) {
+      if (_medicationStyles.containsKey(medId)) continue;
+
+      try {
+        final doc = await FirebaseFirestore.instance
+            .collection('users')
+            .doc(userId)
+            .collection('medications')
+            .doc(medId)
+            .get();
+
+        if (doc.exists) {
+          final data = doc.data();
+          if (data != null) {
+            _medicationStyles[medId] = {
+              'color': data['color'],
+              'icon': data['icon'],
+            };
+          }
+        }
+      } catch (e) {
+        print("Error loading style for $medId: $e");
       }
     }
   }
@@ -58,7 +130,7 @@ class _ReminderModulePageState extends State<ReminderModulePage> {
   Future<void> _loadHistory() async {
     try {
       final logs = await _reminderRepository.getAdherenceLogs(
-        startDate: DateTime.now().subtract(const Duration(days: 30)),
+        startDate: DateTime.now().subtract(const Duration(days: 365)),
       );
       setState(() {
         _history = logs;
@@ -71,9 +143,8 @@ class _ReminderModulePageState extends State<ReminderModulePage> {
   Future<void> _openFilterSheet(BuildContext context) async {
     await showModalBottomSheet(
       context: context,
-      shape: const RoundedRectangleBorder(
-        borderRadius: BorderRadius.vertical(top: Radius.circular(24)),
-      ),
+      isScrollControlled: true, // 1. Allows sheet to be taller than default
+      backgroundColor: Colors.transparent,
       builder: (_) {
         DateTimeRange? tempRange = _dateRange;
         String? selectedQuickRange;
@@ -90,146 +161,194 @@ class _ReminderModulePageState extends State<ReminderModulePage> {
 
         return StatefulBuilder(
           builder: (context, setSheetState) {
-            return Padding(
-              padding: const EdgeInsets.all(24),
+            return Container(
+              // 2. Set height to 75% of screen to fix "41px overflow"
+              height: MediaQuery.of(context).size.height * 0.75,
+              decoration: const BoxDecoration(
+                color: Colors.white,
+                borderRadius: BorderRadius.vertical(top: Radius.circular(24)),
+              ),
               child: Column(
-                mainAxisSize: MainAxisSize.min,
-                crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
-                  Row(
-                    mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                    children: [
-                      const Text(
-                        "Filter History",
-                        style: TextStyle(fontWeight: FontWeight.bold, fontSize: 20),
-                      ),
-                      IconButton(
-                        icon: const Icon(Icons.close),
-                        onPressed: () => Navigator.pop(context),
-                      ),
-                    ],
-                  ),
-                  const SizedBox(height: 20),
-
-                  // Quick Ranges
-                  const Text("Quick Select", style: TextStyle(fontWeight: FontWeight.bold, fontSize: 14, color: Colors.grey)),
-                  const SizedBox(height: 10),
-                  Wrap(
-                    spacing: 10,
-                    runSpacing: 10,
-                    children: [
-                      _buildQuickRangeChip("Last 7 Days", selectedQuickRange == "7days", () {
-                        final now = DateTime.now();
-                        setSheetState(() {
-                          tempRange = DateTimeRange(start: now.subtract(const Duration(days: 7)), end: now);
-                          selectedQuickRange = "7days";
-                        });
-                      }),
-                      _buildQuickRangeChip("Last 30 Days", selectedQuickRange == "30days", () {
-                        final now = DateTime.now();
-                        setSheetState(() {
-                          tempRange = DateTimeRange(start: now.subtract(const Duration(days: 30)), end: now);
-                          selectedQuickRange = "30days";
-                        });
-                      }),
-                      _buildQuickRangeChip("This Month", selectedQuickRange == "thismonth", () {
-                        final now = DateTime.now();
-                        setSheetState(() {
-                          tempRange = DateTimeRange(start: DateTime(now.year, now.month, 1), end: now);
-                          selectedQuickRange = "thismonth";
-                        });
-                      }),
-                    ],
-                  ),
-
-                  const SizedBox(height: 20),
-
-                  // Custom Range Inputs
-                  const Text("Custom Range", style: TextStyle(fontWeight: FontWeight.bold, fontSize: 14, color: Colors.grey)),
-                  const SizedBox(height: 10),
-                  Row(
-                    children: [
-                      Expanded(
-                        child: _dateField(
-                            label: "Start",
-                            value: tempRange?.start ?? DateTime.now(),
-                            onTap: () async {
-                              final picked = await showDatePicker(
-                                  context: context,
-                                  initialDate: tempRange?.start ?? DateTime.now(),
-                                  firstDate: DateTime(2020),
-                                  lastDate: DateTime.now()
-                              );
-                              if(picked != null) {
-                                setSheetState(() {
-                                  tempRange = DateTimeRange(start: picked, end: tempRange?.end ?? picked);
-                                  selectedQuickRange = null;
-                                });
-                              }
-                            }
+                  // --- HEADER (Fixed) ---
+                  Padding(
+                    padding: const EdgeInsets.fromLTRB(24, 24, 24, 0),
+                    child: Row(
+                      mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                      children: [
+                        const Text(
+                          "Filter History",
+                          style: TextStyle(fontWeight: FontWeight.bold, fontSize: 20),
                         ),
-                      ),
-                      const SizedBox(width: 12),
-                      Expanded(
-                        child: _dateField(
-                            label: "End",
-                            value: tempRange?.end ?? DateTime.now(),
-                            onTap: () async {
-                              final picked = await showDatePicker(
-                                  context: context,
-                                  initialDate: tempRange?.end ?? DateTime.now(),
-                                  firstDate: tempRange?.start ?? DateTime(2020),
-                                  lastDate: DateTime.now()
-                              );
-                              if(picked != null) {
-                                setSheetState(() {
-                                  tempRange = DateTimeRange(start: tempRange?.start ?? picked, end: picked);
-                                  selectedQuickRange = null;
-                                });
-                              }
-                            }
-                        ),
-                      ),
-                    ],
-                  ),
-
-                  const SizedBox(height: 30),
-
-                  // Actions
-                  Row(
-                    children: [
-                      Expanded(
-                        child: OutlinedButton(
-                          onPressed: () {
-                            setState(() => _dateRange = null);
-                            Navigator.pop(context);
-                          },
-                          style: OutlinedButton.styleFrom(
-                            padding: const EdgeInsets.symmetric(vertical: 16),
-                            foregroundColor: Colors.grey.shade700,
-                            side: BorderSide(color: Colors.grey.shade300),
-                            shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
+                        IconButton(
+                          icon: const Icon(Icons.close),
+                          onPressed: () => Navigator.pop(context),
+                          style: IconButton.styleFrom(
+                            backgroundColor: Colors.grey.shade100,
+                            padding: const EdgeInsets.all(8),
                           ),
-                          child: const Text("Clear Filter"),
                         ),
-                      ),
-                      const SizedBox(width: 12),
-                      Expanded(
-                        child: ElevatedButton(
-                          onPressed: () {
-                            setState(() => _dateRange = tempRange);
-                            Navigator.pop(context);
-                          },
-                          style: ElevatedButton.styleFrom(
-                            backgroundColor: _primary,
-                            foregroundColor: Colors.white,
-                            padding: const EdgeInsets.symmetric(vertical: 16),
-                            shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
+                      ],
+                    ),
+                  ),
+                  const Divider(height: 30),
+
+                  // --- SCROLLABLE CONTENT ---
+                  Expanded(
+                    child: SingleChildScrollView(
+                      padding: const EdgeInsets.symmetric(horizontal: 24),
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          // 3. Redesigned Quick Select (Grid Style)
+                          const Text("Quick Select", style: TextStyle(fontWeight: FontWeight.bold, fontSize: 14, color: Colors.grey)),
+                          const SizedBox(height: 12),
+
+                          // Row 1
+                          Row(
+                            children: [
+                              Expanded(
+                                child: _buildQuickOptionTile("Last 7 Days", selectedQuickRange == "7days", () {
+                                  final now = DateTime.now();
+                                  setSheetState(() {
+                                    tempRange = DateTimeRange(start: now.subtract(const Duration(days: 7)), end: now);
+                                    selectedQuickRange = "7days";
+                                  });
+                                }),
+                              ),
+                              const SizedBox(width: 12),
+                              Expanded(
+                                child: _buildQuickOptionTile("Last 30 Days", selectedQuickRange == "30days", () {
+                                  final now = DateTime.now();
+                                  setSheetState(() {
+                                    tempRange = DateTimeRange(start: now.subtract(const Duration(days: 30)), end: now);
+                                    selectedQuickRange = "30days";
+                                  });
+                                }),
+                              ),
+                            ],
                           ),
-                          child: const Text("Apply"),
-                        ),
+                          const SizedBox(height: 12),
+                          // Row 2 (Single item stretched or kept compact)
+                          Row(
+                            children: [
+                              Expanded(
+                                child: _buildQuickOptionTile("This Month", selectedQuickRange == "thismonth", () {
+                                  final now = DateTime.now();
+                                  setSheetState(() {
+                                    tempRange = DateTimeRange(start: DateTime(now.year, now.month, 1), end: now);
+                                    selectedQuickRange = "thismonth";
+                                  });
+                                }),
+                              ),
+                              const SizedBox(width: 12),
+
+                              // --- FIX: ADDED 4TH OPTION "All Time" ---
+                              Expanded(
+                                child: _buildQuickOptionTile("All Time", selectedQuickRange == "all", () {
+                                  setSheetState(() {
+                                    tempRange = null; // Setting to null disables the filter
+                                    selectedQuickRange = "all";
+                                  });
+                                }),
+                              ),
+                            ],
+                          ),
+
+                          // 4. Redesigned Custom Range (Stacked Vertically)
+                          const Text("Custom Range", style: TextStyle(fontWeight: FontWeight.bold, fontSize: 14, color: Colors.grey)),
+                          const SizedBox(height: 12),
+
+                          _dateFieldFullWidth(
+                              label: "Start Date",
+                              value: tempRange?.start ?? DateTime.now(),
+                              icon: Icons.calendar_today_outlined,
+                              onTap: () async {
+                                final picked = await showDatePicker(
+                                    context: context,
+                                    initialDate: tempRange?.start ?? DateTime.now(),
+                                    firstDate: DateTime(2020),
+                                    lastDate: DateTime.now()
+                                );
+                                if(picked != null) {
+                                  setSheetState(() {
+                                    tempRange = DateTimeRange(start: picked, end: tempRange?.end ?? picked);
+                                    selectedQuickRange = null;
+                                  });
+                                }
+                              }
+                          ),
+                          const SizedBox(height: 12),
+                          _dateFieldFullWidth(
+                              label: "End Date",
+                              value: tempRange?.end ?? DateTime.now(),
+                              icon: Icons.event,
+                              onTap: () async {
+                                final picked = await showDatePicker(
+                                    context: context,
+                                    initialDate: tempRange?.end ?? DateTime.now(),
+                                    firstDate: tempRange?.start ?? DateTime(2020),
+                                    lastDate: DateTime.now()
+                                );
+                                if(picked != null) {
+                                  setSheetState(() {
+                                    tempRange = DateTimeRange(start: tempRange?.start ?? picked, end: picked);
+                                    selectedQuickRange = null;
+                                  });
+                                }
+                              }
+                          ),
+
+                          // Extra space at bottom for scrolling feel
+                          const SizedBox(height: 100),
+                        ],
                       ),
-                    ],
+                    ),
+                  ),
+
+                  // --- BOTTOM ACTIONS (Sticky) ---
+                  Container(
+                    padding: const EdgeInsets.all(24),
+                    decoration: BoxDecoration(
+                      color: Colors.white,
+                      border: Border(top: BorderSide(color: Colors.grey.shade200)),
+                    ),
+                    child: Row(
+                      children: [
+                        Expanded(
+                          child: OutlinedButton(
+                            onPressed: () {
+                              setState(() => _dateRange = null);
+                              Navigator.pop(context);
+                            },
+                            style: OutlinedButton.styleFrom(
+                              padding: const EdgeInsets.symmetric(vertical: 16),
+                              foregroundColor: Colors.grey.shade700,
+                              side: BorderSide(color: Colors.grey.shade300),
+                              shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
+                            ),
+                            child: const Text("Clear"),
+                          ),
+                        ),
+                        const SizedBox(width: 12),
+                        Expanded(
+                          child: ElevatedButton(
+                            onPressed: () {
+                              setState(() => _dateRange = tempRange);
+                              Navigator.pop(context);
+                            },
+                            style: ElevatedButton.styleFrom(
+                              backgroundColor: _primary,
+                              foregroundColor: Colors.white,
+                              padding: const EdgeInsets.symmetric(vertical: 16),
+                              shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
+                              elevation: 0,
+                            ),
+                            child: const Text("Apply Filter"),
+                          ),
+                        ),
+                      ],
+                    ),
                   ),
                 ],
               ),
@@ -237,6 +356,80 @@ class _ReminderModulePageState extends State<ReminderModulePage> {
           },
         );
       },
+    );
+  }
+
+  // --- NEW HELPER WIDGETS ---
+
+  Widget _buildQuickOptionTile(String label, bool isSelected, VoidCallback onTap) {
+    return InkWell(
+      onTap: onTap,
+      borderRadius: BorderRadius.circular(12),
+      child: Container(
+        padding: const EdgeInsets.symmetric(vertical: 14),
+        decoration: BoxDecoration(
+          color: isSelected ? _primary.withOpacity(0.1) : Colors.grey.shade50,
+          borderRadius: BorderRadius.circular(12),
+          border: Border.all(
+            color: isSelected ? _primary : Colors.grey.shade200,
+            width: isSelected ? 2 : 1,
+          ),
+        ),
+        child: Center(
+          child: Text(
+            label,
+            style: TextStyle(
+              color: isSelected ? _primary : Colors.grey.shade700,
+              fontWeight: isSelected ? FontWeight.bold : FontWeight.w600,
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+
+  Widget _dateFieldFullWidth({required String label, required DateTime value, required IconData icon, required VoidCallback onTap}) {
+    return InkWell(
+      onTap: onTap,
+      borderRadius: BorderRadius.circular(12),
+      child: Container(
+        width: double.infinity,
+        padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 16),
+        decoration: BoxDecoration(
+          borderRadius: BorderRadius.circular(12),
+          border: Border.all(color: Colors.grey.shade300),
+        ),
+        child: Row(
+          children: [
+            Container(
+              padding: const EdgeInsets.all(8),
+              decoration: BoxDecoration(
+                color: _primary.withOpacity(0.1),
+                borderRadius: BorderRadius.circular(8),
+              ),
+              child: Icon(icon, color: _primary, size: 20),
+            ),
+            const SizedBox(width: 16),
+            Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(label, style: TextStyle(color: Colors.grey.shade500, fontSize: 12)),
+                const SizedBox(height: 2),
+                Text(
+                  DateFormat("dd MMMM yyyy").format(value), // Use full date format
+                  style: TextStyle(
+                    fontWeight: FontWeight.bold,
+                    color: Colors.grey.shade800,
+                    fontSize: 16,
+                  ),
+                ),
+              ],
+            ),
+            const Spacer(),
+            const Icon(Icons.edit, size: 18, color: Colors.grey),
+          ],
+        ),
+      ),
     );
   }
 
@@ -300,21 +493,16 @@ class _ReminderModulePageState extends State<ReminderModulePage> {
                   color: _primary,
                 ),
                 const Spacer(),
-                Text(
+                const Text(
                   "Reminder Module",
-                  style: const TextStyle(
+                  style: TextStyle(
                     color: Colors.white,
                     fontSize: 26,
                     fontWeight: FontWeight.bold,
                   ),
                 ),
                 const Spacer(),
-                _circleButton(
-                  icon: Icons.notifications_active_outlined,
-                  onTap: () => _showNotificationPreview(context),
-                  background: Colors.white.withOpacity(0.18),
-                  color: Colors.white,
-                ),
+                const SizedBox(width: 44),
               ],
             ),
             const SizedBox(height: 16),
@@ -489,6 +677,95 @@ class _ReminderModulePageState extends State<ReminderModulePage> {
     );
   }
 
+  Widget _buildReminderImage(Reminder reminder, bool isActive) {
+    // 1. Try to use specific image if available
+    String? imagePathToUse = reminder.imagePath;
+
+    // A. Network Image
+    if (imagePathToUse != null && imagePathToUse.isNotEmpty &&
+        (imagePathToUse.startsWith('http://') || imagePathToUse.startsWith('https://'))) {
+      return Container(
+        width: 65,
+        height: 65,
+        decoration: BoxDecoration(
+          borderRadius: BorderRadius.circular(12),
+        ),
+        child: ClipRRect(
+          borderRadius: BorderRadius.circular(12),
+          child: Image.network(
+            imagePathToUse,
+            width: 65,
+            height: 65,
+            fit: BoxFit.cover,
+            errorBuilder: (ctx, err, stack) => _buildReminderIcon(reminder, isActive),
+          ),
+        ),
+      );
+    }
+    // B. Local File Image
+    else if (imagePathToUse != null && imagePathToUse.isNotEmpty) {
+      try {
+        final file = File(imagePathToUse);
+        if (file.existsSync()) {
+          return Container(
+            width: 65,
+            height: 65,
+            decoration: BoxDecoration(
+              borderRadius: BorderRadius.circular(12),
+            ),
+            child: ClipRRect(
+              borderRadius: BorderRadius.circular(12),
+              child: Image.file(
+                file,
+                width: 65,
+                height: 65,
+                fit: BoxFit.cover,
+                errorBuilder: (ctx, err, stack) => _buildReminderIcon(reminder, isActive),
+              ),
+            ),
+          );
+        }
+      } catch (e) {
+        // Fallback
+      }
+    }
+
+    // 2. Fallback to Icon
+    return _buildReminderIcon(reminder, isActive);
+  }
+
+  Widget _buildReminderIcon(Reminder reminder, bool isActive) {
+    // Determine Style from Map
+    Color medColor = _primary;
+    IconData medIcon = Icons.medication_rounded;
+
+    if (reminder.medicationId != null && _medicationStyles.containsKey(reminder.medicationId)) {
+      final style = _medicationStyles[reminder.medicationId]!;
+      if (style['color'] != null) medColor = Color(style['color']);
+      if (style['icon'] != null) medIcon = IconData(style['icon'], fontFamily: 'MaterialIcons');
+    }
+
+    // Logic: If inactive, show grey (like "Suspended" in Med Module)
+    // Otherwise show custom color
+    final bgColor = !isActive ? Colors.grey[300] : medColor.withOpacity(0.1);
+    final iconColor = !isActive ? Colors.grey[600] : medColor;
+
+    return Container(
+      width: 65,
+      height: 65,
+      decoration: BoxDecoration(
+        color: bgColor,
+        borderRadius: BorderRadius.circular(12),
+      ),
+      child: Center(
+        child: Icon(
+          medIcon,
+          size: 40, // Matches Medication Module Size
+          color: iconColor,
+        ),
+      ),
+    );
+  }
   Widget _reminderCard(Reminder reminder, bool active) {
     final critical = reminder.isCritical;
 
@@ -512,67 +789,102 @@ class _ReminderModulePageState extends State<ReminderModulePage> {
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
+          // TOP SECTION: Icon + Details
           Row(
+            // --- FIX: Changed to center so the icon sits in the middle vertically ---
+            crossAxisAlignment: CrossAxisAlignment.center,
+            // -----------------------------------------------------------------------
             children: [
-              Container(
-                padding: const EdgeInsets.all(10),
-                decoration: BoxDecoration(
-                  gradient: LinearGradient(colors: [_primary, _secondary]),
-                  borderRadius: BorderRadius.circular(12),
-                ),
-                child: const Icon(Icons.medication_rounded, color: Colors.white),
-              ),
-              const SizedBox(width: 12),
+              _buildReminderImage(reminder, active),
+              const SizedBox(width: 16),
+
+              // 2. Name & Critical Badge & Metadata
               Expanded(
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
-                    Text(
-                      reminder.name,
-                      style: const TextStyle(
-                        fontWeight: FontWeight.bold,
-                        fontSize: 17,
-                      ),
-                    ),
-                    const SizedBox(height: 4),
+                    // ROW A: Name + Critical Badge
                     Row(
                       children: [
-                        Icon(Icons.alarm, size: 16, color: Colors.grey.shade500),
-                        const SizedBox(width: 4),
-                        Text(
-                          reminder.times.join(", "),
-                          style: TextStyle(color: Colors.grey.shade600),
+                        Flexible(
+                          child: Text(
+                            reminder.name,
+                            style: TextStyle(
+                              fontWeight: FontWeight.bold,
+                              fontSize: 18,
+                              color: !active ? Colors.grey[600] : Colors.grey[900],
+                            ),
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                          ),
                         ),
-                        const SizedBox(width: 12),
-                        Icon(Icons.calendar_today, size: 16, color: Colors.grey.shade500),
-                        const SizedBox(width: 4),
-                        Text(
-                          reminder.frequency,
-                          style: TextStyle(color: Colors.grey.shade600),
+                        if (critical) ...[
+                          const SizedBox(width: 8),
+                          Container(
+                            padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
+                            decoration: BoxDecoration(
+                              color: Colors.red.withOpacity(0.1),
+                              borderRadius: BorderRadius.circular(6),
+                              border: Border.all(color: Colors.red.withOpacity(0.2)),
+                            ),
+                            child: const Text(
+                              "CRITICAL",
+                              style: TextStyle(
+                                  color: Colors.red,
+                                  fontWeight: FontWeight.bold,
+                                  fontSize: 10
+                              ),
+                            ),
+                          ),
+                        ],
+                      ],
+                    ),
+                    const SizedBox(height: 6),
+
+                    // ROW B: Metadata (Time & Frequency)
+                    Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        // Time
+                        Row(
+                          children: [
+                            Icon(Icons.alarm, size: 16, color: Colors.grey.shade500),
+                            const SizedBox(width: 4),
+                            Expanded(
+                              child: Text(
+                                reminder.times.join(", "),
+                                style: TextStyle(color: Colors.grey.shade600, fontSize: 13, fontWeight: FontWeight.w500),
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
+                              ),
+                            ),
+                          ],
+                        ),
+                        const SizedBox(height: 4),
+                        // Frequency
+                        Row(
+                          children: [
+                            Icon(Icons.calendar_today, size: 16, color: Colors.grey.shade500),
+                            const SizedBox(width: 4),
+                            Expanded(
+                              child: Text(
+                                reminder.frequency,
+                                style: TextStyle(color: Colors.grey.shade600, fontSize: 13, fontWeight: FontWeight.w500),
+                                overflow: TextOverflow.ellipsis,
+                              ),
+                            ),
+                          ],
                         ),
                       ],
                     ),
                   ],
                 ),
               ),
-              if (critical)
-                Container(
-                  padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
-                  decoration: BoxDecoration(
-                    color: Colors.red.withOpacity(0.08),
-                    borderRadius: BorderRadius.circular(10),
-                  ),
-                  child: const Text(
-                    "Critical",
-                    style: TextStyle(
-                      color: Colors.red,
-                      fontWeight: FontWeight.bold,
-                    ),
-                  ),
-                ),
             ],
           ),
-          const SizedBox(height: 14),
+          const SizedBox(height: 16),
+
+          // BOTTOM SECTION: Action Buttons
           Row(
             children: [
               Expanded(
@@ -582,7 +894,7 @@ class _ReminderModulePageState extends State<ReminderModulePage> {
                   onTap: () => _toggleReminder(reminder, !active),
                 ),
               ),
-              const SizedBox(width: 10),
+              const SizedBox(width: 8),
               Expanded(
                 child: _secondaryButton(
                   label: "Edit",
@@ -590,7 +902,7 @@ class _ReminderModulePageState extends State<ReminderModulePage> {
                   onTap: () => _openEditReminder(context, reminder, active),
                 ),
               ),
-              const SizedBox(width: 10),
+              const SizedBox(width: 8),
               Expanded(
                 child: _secondaryButton(
                   label: "Delete",
@@ -606,59 +918,118 @@ class _ReminderModulePageState extends State<ReminderModulePage> {
   }
 
   Widget _historyStatRow(int adherence, int total, int taken, int missed) {
-    return Row(
+    return Column(
       children: [
-        Expanded(child: _statCard("Adherence Rate", "$adherence%", Icons.analytics_outlined)),
-        const SizedBox(width: 12),
-        Expanded(child: _statCard("Total Doses", total.toString(), Icons.medication_outlined)),
-        const SizedBox(width: 12),
-        Expanded(child: _statCard("Taken", taken.toString(), Icons.check_circle, color: const Color(0xFF10B981))),
-        const SizedBox(width: 12),
-        Expanded(child: _statCard("Missed/Skipped", missed.toString(), Icons.cancel_outlined, color: Colors.redAccent)),
-      ],
-    );
-  }
-
-  Widget _statCard(String label, String value, IconData icon, {Color? color}) {
-    return Container(
-      padding: const EdgeInsets.all(14),
-      decoration: BoxDecoration(
-        color: Colors.white,
-        borderRadius: BorderRadius.circular(14),
-        boxShadow: [
-          BoxShadow(
-            color: Colors.black.withOpacity(0.05),
-            blurRadius: 10,
-            offset: const Offset(0, 4),
+        // 1. Highlight Card for Adherence
+        Container(
+          width: double.infinity,
+          padding: const EdgeInsets.all(20),
+          decoration: BoxDecoration(
+            gradient: LinearGradient(
+              colors: [_primary, _secondary],
+              begin: Alignment.topLeft,
+              end: Alignment.bottomRight,
+            ),
+            borderRadius: BorderRadius.circular(24),
+            boxShadow: [
+              BoxShadow(
+                color: _primary.withOpacity(0.3),
+                blurRadius: 12,
+                offset: const Offset(0, 6),
+              ),
+            ],
           ),
-        ],
-      ),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Row(
+          child: Row(
             children: [
-              Icon(icon, color: color ?? _primary, size: 18),
-              const SizedBox(width: 8),
-              Expanded(
-                child: Text(
-                  label,
-                  style: TextStyle(
-                    color: Colors.grey.shade600,
-                    fontSize: 12,
-                    fontWeight: FontWeight.w600,
+              Stack(
+                alignment: Alignment.center,
+                children: [
+                  SizedBox(
+                    width: 54,
+                    height: 54,
+                    child: CircularProgressIndicator(
+                      value: adherence / 100,
+                      backgroundColor: Colors.white.withOpacity(0.2),
+                      valueColor: const AlwaysStoppedAnimation<Color>(Colors.white),
+                      strokeWidth: 6,
+                    ),
                   ),
+                  Text(
+                    "$adherence%",
+                    style: const TextStyle(
+                      color: Colors.white,
+                      fontWeight: FontWeight.bold,
+                      fontSize: 14,
+                    ),
+                  ),
+                ],
+              ),
+              const SizedBox(width: 20),
+              const Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      "Overall Adherence",
+                      style: TextStyle(color: Colors.white70, fontSize: 13),
+                    ),
+                    Text(
+                      "Keep up the good work!",
+                      style: TextStyle(
+                          color: Colors.white,
+                          fontSize: 18,
+                          fontWeight: FontWeight.bold
+                      ),
+                    ),
+                  ],
                 ),
               ),
             ],
           ),
-          const SizedBox(height: 10),
+        ),
+        const SizedBox(height: 16),
+
+        // 2. Row of Secondary Stats
+        Row(
+          children: [
+            Expanded(child: _statCard("Total", total.toString(), Icons.medication_outlined, Colors.blue)),
+            const SizedBox(width: 12),
+            Expanded(child: _statCard("Taken", taken.toString(), Icons.check_circle_outline, const Color(0xFF10B981))),
+            const SizedBox(width: 12),
+            Expanded(child: _statCard("Missed", missed.toString(), Icons.cancel_outlined, Colors.redAccent)),
+          ],
+        ),
+      ],
+    );
+  }
+
+  Widget _statCard(String label, String value, IconData icon, Color color) {
+    return Container(
+      padding: const EdgeInsets.symmetric(vertical: 16),
+      decoration: BoxDecoration(
+        color: color.withOpacity(0.08),
+        borderRadius: BorderRadius.circular(20),
+        border: Border.all(color: color.withOpacity(0.15)),
+      ),
+      child: Column(
+        children: [
+          Icon(icon, color: color, size: 20),
+          const SizedBox(height: 8),
           Text(
             value,
             style: TextStyle(
-              fontSize: 20,
-              fontWeight: FontWeight.bold,
-              color: Colors.grey.shade900,
+                fontSize: 22,
+                fontWeight: FontWeight.bold,
+                color: color.withOpacity(0.9)
+            ),
+          ),
+          const SizedBox(height: 2),
+          Text(
+            label,
+            style: TextStyle(
+                fontSize: 12,
+                color: color.withOpacity(0.7),
+                fontWeight: FontWeight.w600
             ),
           ),
         ],
@@ -708,13 +1079,18 @@ class _ReminderModulePageState extends State<ReminderModulePage> {
           Row(
             mainAxisAlignment: MainAxisAlignment.spaceBetween,
             children: [
-              Text(
-                entry.reminderName,
-                style: const TextStyle(
-                  fontWeight: FontWeight.bold,
-                  fontSize: 16,
+              // FIX: Wrap the name in Expanded to prevent right-side overflow
+              Expanded(
+                child: Text(
+                  entry.reminderName,
+                  style: const TextStyle(
+                    fontWeight: FontWeight.bold,
+                    fontSize: 16,
+                  ),
+                  overflow: TextOverflow.ellipsis, // Adds "..." if still too long
                 ),
               ),
+              const SizedBox(width: 8), // Add spacing before the badge
               Container(
                 padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
                 decoration: BoxDecoration(
@@ -722,6 +1098,7 @@ class _ReminderModulePageState extends State<ReminderModulePage> {
                   borderRadius: BorderRadius.circular(10),
                 ),
                 child: Row(
+                  mainAxisSize: MainAxisSize.min, // Ensure badge doesn't expand
                   children: [
                     Icon(icon, color: fg, size: 16),
                     const SizedBox(width: 6),
@@ -794,10 +1171,25 @@ class _ReminderModulePageState extends State<ReminderModulePage> {
               ],
             ),
           ),
-          _secondaryButton(
-            label: "Filter",
-            color: _primary,
-            onTap: () => _openFilterSheet(context),
+          SizedBox(
+            height: 48, // Minimum accessible touch height
+            child: OutlinedButton.icon(
+              onPressed: () => _openFilterSheet(context),
+              icon: Icon(Icons.filter_list_rounded, size: 20, color: _primary),
+              label: Text(
+                  "Filter",
+                  style: TextStyle(
+                      color: _primary,
+                      fontWeight: FontWeight.bold,
+                      fontSize: 16
+                  )
+              ),
+              style: OutlinedButton.styleFrom(
+                side: BorderSide(color: _primary.withOpacity(0.5), width: 1.5),
+                shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
+                padding: const EdgeInsets.symmetric(horizontal: 20),
+              ),
+            ),
           ),
         ],
       ),
@@ -940,108 +1332,19 @@ class _ReminderModulePageState extends State<ReminderModulePage> {
   Future<void> _showNotificationPreview(BuildContext context, {Map<String, dynamic>? notificationData}) async {
     final data = notificationData ?? {
       'time': '08:00 AM',
-      'medication': 'AliBaba',
-      'dosage': 'Biomega',
-      'isPreview': true,
+      'medication': 'Acetocillin',
+      'dosage': '1 application(s)',
+      'type': 'reminder', // Default type
+      'isPreview': true, // This flag stops DB writes in the Dialog
     };
 
     await showDialog(
       context: context,
       barrierColor: Colors.black54,
       barrierDismissible: false,
-      builder: (dialogContext) { // <--- CHANGED: Named 'dialogContext'
-        return Dialog(
-          shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(24)),
-          child: Container(
-            constraints: const BoxConstraints(maxWidth: 400),
-            child: Column(
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                // ... (Keep your Header Container code) ...
-                Container(
-                  width: double.infinity,
-                  padding: const EdgeInsets.all(20),
-                  decoration: BoxDecoration(
-                    gradient: LinearGradient(
-                      colors: [_primary, _secondary],
-                      begin: Alignment.topLeft,
-                      end: Alignment.bottomRight,
-                    ),
-                    borderRadius: const BorderRadius.only(
-                      topLeft: Radius.circular(24),
-                      topRight: Radius.circular(24),
-                    ),
-                  ),
-                  child: Row(
-                    children: [
-                      Container(
-                        padding: const EdgeInsets.all(8),
-                        decoration: BoxDecoration(
-                          color: Colors.white.withOpacity(0.2),
-                          shape: BoxShape.circle,
-                        ),
-                        child: const Icon(Icons.notifications_active, color: Colors.white, size: 24),
-                      ),
-                      const SizedBox(width: 12),
-                      const Expanded(
-                        child: Text("Time for Medication!", style: TextStyle(color: Colors.white, fontSize: 24, fontWeight: FontWeight.bold)),
-                      ),
-                    ],
-                  ),
-                ),
-
-                // Content section
-                Container(
-                  padding: const EdgeInsets.all(24),
-                  color: Colors.white,
-                  child: Column(
-                    children: [
-                      // ... (Keep your Text widgets for time/medication) ...
-                      Text(data['time'] ?? '08:00 AM', style: TextStyle(fontSize: 28, fontWeight: FontWeight.bold, color: Colors.grey.shade900)),
-                      const SizedBox(height: 12),
-                      Text(data['medication'] ?? 'AliBaba', style: TextStyle(fontSize: 24, fontWeight: FontWeight.bold, color: Colors.grey.shade800)),
-                      const SizedBox(height: 8),
-                      Row(
-                        mainAxisAlignment: MainAxisAlignment.center,
-                        children: [
-                          Icon(Icons.check_circle, color: _primary, size: 20),
-                          const SizedBox(width: 8),
-                          Text(data['dosage'] ?? 'Biomega', style: TextStyle(fontSize: 18, fontWeight: FontWeight.w600, color: _primary)),
-                        ],
-                      ),
-                      const SizedBox(height: 24),
-
-                      // Action buttons - PASS dialogContext
-                      _notificationActionButton(
-                        label: "Taken",
-                        icon: Icons.check_circle,
-                        color: _primary,
-                        // CHANGED: Pass dialogContext to helper
-                        onTap: () => _handleTaken(dialogContext, data),
-                      ),
-                      const SizedBox(height: 12),
-                      _notificationActionButton(
-                        label: "Snooze",
-                        icon: Icons.schedule,
-                        color: Colors.orangeAccent,
-                        // CHANGED: Pass dialogContext to helper
-                        onTap: () => _handleSnooze(dialogContext, data),
-                      ),
-                      const SizedBox(height: 12),
-                      _notificationActionButton(
-                        label: "Skip",
-                        icon: Icons.close,
-                        color: Colors.grey.shade600,
-                        // CHANGED: Pass dialogContext to helper
-                        onTap: () => _handleSkip(dialogContext, data),
-                      ),
-                    ],
-                  ),
-                ),
-              ],
-            ),
-          ),
-        );
+      builder: (context) {
+        // USE THE REAL WIDGET
+        return NotificationDialog(data: data);
       },
     );
   }
@@ -1250,37 +1553,53 @@ class _ReminderModulePageState extends State<ReminderModulePage> {
       context: context,
       builder: (ctx) {
         return AlertDialog(
-          shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
-          title: Row(
+          shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(24)), // Matched radius
+          title: Column(
             children: [
               Container(
-                padding: const EdgeInsets.all(8),
+                padding: const EdgeInsets.all(16),
                 decoration: BoxDecoration(
-                  color: Colors.red.withOpacity(0.12),
+                  color: Colors.red.withOpacity(0.1),
                   shape: BoxShape.circle,
                 ),
-                child: const Icon(Icons.delete, color: Colors.red),
+                child: const Icon(Icons.delete_outline_rounded, color: Colors.red, size: 32),
               ),
-              const SizedBox(width: 12),
-              const Text("Delete Reminder"),
+              const SizedBox(height: 16),
+              const Text("Delete Reminder", style: TextStyle(fontWeight: FontWeight.bold)),
             ],
           ),
           content: Text(
             "Are you sure you want to delete ${reminder.name}?",
-            style: TextStyle(color: Colors.grey.shade800),
+            textAlign: TextAlign.center,
+            style: TextStyle(color: Colors.grey.shade600),
           ),
           actions: [
-            TextButton(
-              onPressed: () => Navigator.pop(ctx, false),
-              child: const Text("Cancel"),
-            ),
-            ElevatedButton(
-              style: ElevatedButton.styleFrom(
-                backgroundColor: Colors.redAccent,
-                foregroundColor: Colors.white,
-              ),
-              onPressed: () => Navigator.pop(ctx, true),
-              child: const Text("Delete"),
+            Row(
+              children: [
+                Expanded(
+                  child: TextButton(
+                    onPressed: () => Navigator.pop(ctx, false),
+                    style: TextButton.styleFrom(
+                      padding: const EdgeInsets.symmetric(vertical: 12),
+                    ),
+                    child: Text("Cancel", style: TextStyle(color: Colors.grey[600], fontSize: 16)),
+                  ),
+                ),
+                const SizedBox(width: 8),
+                Expanded(
+                  child: ElevatedButton(
+                    onPressed: () => Navigator.pop(ctx, true),
+                    style: ElevatedButton.styleFrom(
+                      backgroundColor: Colors.red,
+                      foregroundColor: Colors.white,
+                      padding: const EdgeInsets.symmetric(vertical: 12),
+                      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
+                      elevation: 0,
+                    ),
+                    child: const Text("Delete", style: TextStyle(fontWeight: FontWeight.bold, fontSize: 16)),
+                  ),
+                ),
+              ],
             ),
           ],
         );
@@ -1302,14 +1621,6 @@ class _ReminderModulePageState extends State<ReminderModulePage> {
         }
       } catch (e) {
         print('Error deleting reminder: $e');
-        if (mounted) {
-          ScaffoldMessenger.of(context).showSnackBar(
-            SnackBar(
-              content: Text('Error: $e'),
-              backgroundColor: Colors.red,
-            ),
-          );
-        }
       }
     }
   }
@@ -2070,17 +2381,25 @@ class _ReminderModulePageState extends State<ReminderModulePage> {
                           const SizedBox(height: 16),
 
                           // Schedule Chips
-                          Wrap(
-                            spacing: 10,
-                            runSpacing: 10,
+                          Column(
                             children: [
-                              _scheduleChip("Daily", selectedSchedule == "Daily", () => setFormState(() { selectedSchedule = "Daily"; showSpecificDays = false; })),
-                              _scheduleChip("Every Week", selectedSchedule == "Every Week", () => setFormState(() { selectedSchedule = "Every Week"; showSpecificDays = false; })),
-                              _scheduleChip("Every Month", selectedSchedule == "Every Month", () => setFormState(() { selectedSchedule = "Every Month"; showSpecificDays = false; })),
-                              _scheduleChip("Specific Days", selectedSchedule == "Specific Days", () => setFormState(() { selectedSchedule = "Specific Days"; showSpecificDays = true; })),
+                              Row(
+                                children: [
+                                  Expanded(child: _scheduleChip("Daily", selectedSchedule == "Daily", () => setFormState(() { selectedSchedule = "Daily"; showSpecificDays = false; }))),
+                                  const SizedBox(width: 12),
+                                  Expanded(child: _scheduleChip("Every Week", selectedSchedule == "Every Week", () => setFormState(() { selectedSchedule = "Every Week"; showSpecificDays = false; }))),
+                                ],
+                              ),
+                              const SizedBox(height: 12),
+                              Row(
+                                children: [
+                                  Expanded(child: _scheduleChip("Every Month", selectedSchedule == "Every Month", () => setFormState(() { selectedSchedule = "Every Month"; showSpecificDays = false; }))),
+                                  const SizedBox(width: 12),
+                                  Expanded(child: _scheduleChip("Specific Days", selectedSchedule == "Specific Days", () => setFormState(() { selectedSchedule = "Specific Days"; showSpecificDays = true; }))),
+                                ],
+                              ),
                             ],
                           ),
-
                           if (showSpecificDays) ...[
                             const SizedBox(height: 16),
                             _buildDaySelector(selectedDays, (days) => setFormState(() => selectedDays = days)),
@@ -2482,17 +2801,25 @@ class _ReminderModulePageState extends State<ReminderModulePage> {
                           const SizedBox(height: 16),
 
                           // Chips
-                          Wrap(
-                            spacing: 10,
-                            runSpacing: 10,
+                          Column(
                             children: [
-                              _scheduleChip("Daily", selectedSchedule == "Daily", () => setFormState(() { selectedSchedule = "Daily"; showSpecificDays = false; })),
-                              _scheduleChip("Every Week", selectedSchedule == "Every Week", () => setFormState(() { selectedSchedule = "Every Week"; showSpecificDays = false; })),
-                              _scheduleChip("Every Month", selectedSchedule == "Every Month", () => setFormState(() { selectedSchedule = "Every Month"; showSpecificDays = false; })),
-                              _scheduleChip("Specific Days", selectedSchedule == "Specific Days", () => setFormState(() { selectedSchedule = "Specific Days"; showSpecificDays = true; })),
+                              Row(
+                                children: [
+                                  Expanded(child: _scheduleChip("Daily", selectedSchedule == "Daily", () => setFormState(() { selectedSchedule = "Daily"; showSpecificDays = false; }))),
+                                  const SizedBox(width: 12),
+                                  Expanded(child: _scheduleChip("Every Week", selectedSchedule == "Every Week", () => setFormState(() { selectedSchedule = "Every Week"; showSpecificDays = false; }))),
+                                ],
+                              ),
+                              const SizedBox(height: 12),
+                              Row(
+                                children: [
+                                  Expanded(child: _scheduleChip("Every Month", selectedSchedule == "Every Month", () => setFormState(() { selectedSchedule = "Every Month"; showSpecificDays = false; }))),
+                                  const SizedBox(width: 12),
+                                  Expanded(child: _scheduleChip("Specific Days", selectedSchedule == "Specific Days", () => setFormState(() { selectedSchedule = "Specific Days"; showSpecificDays = true; }))),
+                                ],
+                              ),
                             ],
                           ),
-
                           if (showSpecificDays) ...[
                             const SizedBox(height: 16),
                             // Correctly using the class method here
@@ -2699,7 +3026,10 @@ class _ReminderModulePageState extends State<ReminderModulePage> {
     return GestureDetector(
       onTap: onTap,
       child: Container(
-        padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 10),
+        // Added width: double.infinity and alignment to fill the grid cell
+        width: double.infinity,
+        alignment: Alignment.center,
+        padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 12),
         decoration: BoxDecoration(
           color: isSelected ? _primary : Colors.grey.shade100,
           borderRadius: BorderRadius.circular(12),
@@ -2710,9 +3040,11 @@ class _ReminderModulePageState extends State<ReminderModulePage> {
         ),
         child: Text(
           label,
+          textAlign: TextAlign.center, // Ensure text is centered
           style: TextStyle(
             color: isSelected ? Colors.white : Colors.grey.shade700,
             fontWeight: isSelected ? FontWeight.bold : FontWeight.w500,
+            fontSize: 13, // Slightly smaller font to fit "Specific Days"
           ),
         ),
       ),
@@ -2923,7 +3255,14 @@ class _ReminderModulePageState extends State<ReminderModulePage> {
     return ElevatedButton.icon(
       onPressed: onTap,
       icon: icon != null ? Icon(icon, size: compact ? 18 : 22) : const SizedBox.shrink(),
-      label: Text(label),
+
+      // --- FIX: Removed 'Flexible'. Just use FittedBox. ---
+      label: FittedBox(
+        fit: BoxFit.scaleDown,
+        child: Text(label),
+      ),
+      // ----------------------------------------------------
+
       style: ElevatedButton.styleFrom(
         backgroundColor: _primary,
         foregroundColor: Colors.white,
@@ -2940,12 +3279,17 @@ class _ReminderModulePageState extends State<ReminderModulePage> {
       style: OutlinedButton.styleFrom(
         side: BorderSide(color: color.withOpacity(0.5)),
         foregroundColor: color,
-        padding: const EdgeInsets.symmetric(vertical: 12),
+        padding: const EdgeInsets.symmetric(vertical: 8, horizontal: 2), // Tighter padding
         shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
+        minimumSize: const Size(0, 36), // Allows buttons to be shorter
+        tapTargetSize: MaterialTapTargetSize.shrinkWrap, // Removes invisible padding
       ),
-      child: Text(
-        label,
-        style: const TextStyle(fontWeight: FontWeight.bold),
+      child: FittedBox( // <--- THIS prevents the 42px overflow
+        fit: BoxFit.scaleDown,
+        child: Text(
+          label,
+          style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 13),
+        ),
       ),
     );
   }
