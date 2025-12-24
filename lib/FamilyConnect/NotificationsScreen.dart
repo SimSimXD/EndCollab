@@ -7,12 +7,7 @@ import '../services/app_localizations.dart';
 import '../ReminderModule/safetyNet.dart';
 
 class NotificationsScreen extends StatefulWidget {
-  final bool showActiveOnly; // true = show active SOS + unread, false = show inactive SOS + read
-  
-  const NotificationsScreen({
-    super.key,
-    this.showActiveOnly = true, // Default to showing active/unread notifications
-  });
+  const NotificationsScreen({super.key});
 
   @override
   State<NotificationsScreen> createState() => _NotificationsScreenState();
@@ -20,7 +15,6 @@ class NotificationsScreen extends StatefulWidget {
 
 class _NotificationsScreenState extends State<NotificationsScreen> {
   final Color primaryColor = const Color(0xFF2E96B2);
-  String _selectedRange = 'all'; // all, 7d, 30d
 
   Stream<QuerySnapshot<Map<String, dynamic>>> _notificationStream() {
     final user = FirebaseAuth.instance.currentUser;
@@ -36,118 +30,6 @@ class _NotificationsScreenState extends State<NotificationsScreen> {
         .snapshots();
   }
 
-  // Filter and sort notifications
-  List<QueryDocumentSnapshot<Map<String, dynamic>>> _processNotifications(
-      List<QueryDocumentSnapshot<Map<String, dynamic>>> notifications) {
-    List<QueryDocumentSnapshot<Map<String, dynamic>>> filtered = notifications;
-
-    // Filter based on showActiveOnly flag
-    if (widget.showActiveOnly) {
-      // Show: Active SOS alerts + Unread notifications from other modules
-      filtered = notifications.where((doc) {
-        final data = doc.data();
-        final isRead = data['read'] ?? false;
-        final type = data['type'] ?? 'general';
-        final sosData = data['sosData'] as Map<String, dynamic>?;
-        final sosStatus = sosData?['status'] as String?;
-        final status = data['status'] ?? 'active';
-        
-        // For SOS alerts: only show if status is 'active'
-        if (type == 'sos_alert') {
-          return sosStatus == 'active';
-        }
-        
-        // For other notifications: only show if unread
-        // OR if it's an active medication alert (even if read, show active ones)
-        if (!isRead) return true;
-        if (type == 'medication_missed' && status == 'active') return true;
-        
-        return false;
-      }).toList();
-    } else {
-      // Show: Inactive SOS alerts + Read notifications from other modules
-      filtered = notifications.where((doc) {
-        final data = doc.data();
-        final isRead = data['read'] ?? false;
-        final type = data['type'] ?? 'general';
-        final sosData = data['sosData'] as Map<String, dynamic>?;
-        final sosStatus = sosData?['status'] as String?;
-        final status = data['status'] ?? 'active';
-        
-        // For SOS alerts: only show if status is 'inactive'
-        if (type == 'sos_alert') {
-          return sosStatus == 'inactive';
-        }
-        
-        // For other notifications: only show if read
-        // OR if it's a resolved medication alert
-        if (isRead) return true;
-        if (type == 'medication_missed' && status != 'active') return true;
-        
-        return false;
-      }).toList();
-    }
-
-    // Apply date range filter when selected (for history view)
-    if (_selectedRange != 'all') {
-      final now = DateTime.now();
-      filtered = filtered.where((doc) {
-        final data = doc.data();
-        final ts = data['timestamp'] as Timestamp?;
-        if (ts == null) return false;
-        final dt = ts.toDate();
-        if (_selectedRange == '7d') {
-          return dt.isAfter(now.subtract(const Duration(days: 7)));
-        }
-        if (_selectedRange == '30d') {
-          return dt.isAfter(now.subtract(const Duration(days: 30)));
-        }
-        return true;
-      }).toList();
-    }
-
-    // Sort: Active SOS alerts always on top, then active medication alerts, then by timestamp
-    filtered.sort((a, b) {
-      final aData = a.data();
-      final bData = b.data();
-      
-      final aType = aData['type'] ?? 'general';
-      final bType = bData['type'] ?? 'general';
-      
-      final aSosData = aData['sosData'] as Map<String, dynamic>?;
-      final bSosData = bData['sosData'] as Map<String, dynamic>?;
-      
-      final aSosStatus = aSosData?['status'] as String?;
-      final bSosStatus = bSosData?['status'] as String?;
-      
-      final aIsActiveSOS = aType == 'sos_alert' && aSosStatus == 'active';
-      final bIsActiveSOS = bType == 'sos_alert' && bSosStatus == 'active';
-      
-      final aIsActiveMedication = aType == 'medication_missed' && (aData['status'] ?? 'active') == 'active';
-      final bIsActiveMedication = bType == 'medication_missed' && (bData['status'] ?? 'active') == 'active';
-      
-      // Active SOS alerts always come first
-      if (aIsActiveSOS && !bIsActiveSOS) return -1;
-      if (!aIsActiveSOS && bIsActiveSOS) return 1;
-      
-      // Then active medication alerts
-      if (aIsActiveMedication && !bIsActiveMedication && !bIsActiveSOS) return -1;
-      if (!aIsActiveMedication && bIsActiveMedication && !aIsActiveSOS) return 1;
-      
-      // Then sort by timestamp (already sorted by Firestore, but maintain order)
-      final aTimestamp = aData['timestamp'] as Timestamp?;
-      final bTimestamp = bData['timestamp'] as Timestamp?;
-      
-      if (aTimestamp != null && bTimestamp != null) {
-        return bTimestamp.compareTo(aTimestamp); // Descending
-      }
-      
-      return 0;
-    });
-
-    return filtered;
-  }
-
   @override
   Widget build(BuildContext context) {
     return Scaffold(
@@ -156,57 +38,6 @@ class _NotificationsScreenState extends State<NotificationsScreen> {
         title: Text(AppLocalizations.of(context)!.translate('notifications_title')),
         backgroundColor: primaryColor,
         foregroundColor: Colors.white,
-        actions: [
-          // Only show history toggle if viewing active notifications
-          // If viewing history, show a button to go back to active notifications
-          if (widget.showActiveOnly)
-            IconButton(
-              icon: Icon(Icons.history_outlined, color: Colors.white),
-              tooltip: AppLocalizations.of(context)!.translate('show_history') ?? 'Show history',
-              onPressed: () {
-                Navigator.of(context).pushReplacement(
-                  MaterialPageRoute(
-                    builder: (_) => NotificationsScreen(showActiveOnly: false),
-                  ),
-                );
-              },
-            )
-          else
-            IconButton(
-              icon: Icon(Icons.notifications_active, color: Colors.white),
-              tooltip: AppLocalizations.of(context)!.translate('show_active_notifications') ?? 'Show active notifications',
-              onPressed: () {
-                Navigator.of(context).pushReplacement(
-                  MaterialPageRoute(
-                    builder: (_) => NotificationsScreen(showActiveOnly: true),
-                  ),
-                );
-              },
-            ),
-          PopupMenuButton<String>(
-            icon: const Icon(Icons.filter_alt, color: Colors.white),
-            tooltip: 'Filter by date range',
-            onSelected: (value) {
-              setState(() {
-                _selectedRange = value;
-              });
-            },
-            itemBuilder: (context) => [
-              const PopupMenuItem(
-                value: 'all',
-                child: Text('All time'),
-              ),
-              const PopupMenuItem(
-                value: '7d',
-                child: Text('Past 7 days'),
-              ),
-              const PopupMenuItem(
-                value: '30d',
-                child: Text('Past 30 days'),
-              ),
-            ],
-          ),
-        ],
       ),
       body: StreamBuilder<QuerySnapshot<Map<String, dynamic>>>(
         stream: _notificationStream(),
@@ -247,83 +78,9 @@ class _NotificationsScreenState extends State<NotificationsScreen> {
             );
           }
 
-          final allNotifications = snapshot.data!.docs;
-          final notifications = _processNotifications(allNotifications);
+          final notifications = snapshot.data!.docs;
 
-          // History banner and range chips (only show when viewing history)
-          final modeBanner = !widget.showActiveOnly
-              ? Container(
-                  width: double.infinity,
-                  padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
-                  color: const Color(0xFFE9F6FB),
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Row(
-                        children: [
-                          const Icon(Icons.history, color: Color(0xFF2E96B2)),
-                          const SizedBox(width: 8),
-                          Text(
-                            AppLocalizations.of(context)!.translate('notification_history') ?? 'Notification History',
-                            style: TextStyle(
-                              color: Colors.grey[800],
-                              fontWeight: FontWeight.w600,
-                            ),
-                          ),
-                        ],
-                      ),
-                      const SizedBox(height: 8),
-                      Wrap(
-                        spacing: 8,
-                        children: [
-                          _buildRangeChip('all', 'All time'),
-                          _buildRangeChip('7d', 'Past 7 days'),
-                          _buildRangeChip('30d', 'Past 30 days'),
-                        ],
-                      ),
-                    ],
-                  ),
-                )
-              : const SizedBox.shrink();
-
-          if (notifications.isEmpty) {
-            return Center(
-              child: Column(
-                mainAxisAlignment: MainAxisAlignment.center,
-                children: [
-                  Icon(
-                    widget.showActiveOnly ? Icons.inbox_outlined : Icons.notifications_off,
-                    size: 80,
-                    color: Colors.grey[400],
-                  ),
-                  const SizedBox(height: 16),
-                  Text(
-                    widget.showActiveOnly
-                        ? AppLocalizations.of(context)!.translate('no_unread_notifications') ?? 'No unread notifications'
-                        : AppLocalizations.of(context)!.translate('no_notifications') ?? 'No notifications',
-                    style: TextStyle(
-                      fontSize: 18,
-                      fontWeight: FontWeight.bold,
-                      color: Colors.grey[700],
-                    ),
-                  ),
-                  const SizedBox(height: 8),
-                  Text(
-                    widget.showActiveOnly
-                        ? AppLocalizations.of(context)!.translate('all_caught_up') ?? 'All caught up! No unread notifications or active SOS alerts.'
-                        : AppLocalizations.of(context)!.translate('no_history_notifications') ?? 'No notification history available.',
-                    style: TextStyle(color: Colors.grey[500]),
-                  ),
-                ],
-              ),
-            );
-          }
-
-          return Column(
-            children: [
-              if (!widget.showActiveOnly) modeBanner,
-              Expanded(
-                child: ListView.builder(
+          return ListView.builder(
             itemCount: notifications.length,
             itemBuilder: (context, index) {
               final doc = notifications[index];
@@ -561,10 +318,7 @@ class _NotificationsScreenState extends State<NotificationsScreen> {
                 ),
               );
             },
-                  ),
-                ),
-              ],
-            );
+          );
         },
       ),
     );
@@ -584,24 +338,6 @@ class _NotificationsScreenState extends State<NotificationsScreen> {
           child: Icon(Icons.notifications, color: baseColor),
         );
     }
-  }
-
-  Widget _buildRangeChip(String value, String label) {
-    final isSelected = _selectedRange == value;
-    return ChoiceChip(
-      label: Text(label),
-      selected: isSelected,
-      selectedColor: primaryColor.withOpacity(0.15),
-      labelStyle: TextStyle(
-        color: isSelected ? primaryColor : Colors.grey[800],
-        fontWeight: FontWeight.w600,
-      ),
-      onSelected: (_) {
-        setState(() {
-          _selectedRange = value;
-        });
-      },
-    );
   }
 
   Widget _buildSOSStatusBadge(Map<String, dynamic> sosData) {

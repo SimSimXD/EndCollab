@@ -144,15 +144,13 @@ class FirebaseMessagingService {
     _localNotificationsPlugin = FlutterLocalNotificationsPlugin();
     
     // Create Android notification channel for SOS alerts
-    // This channel MUST have Importance.max to show heads-up notifications with sound/vibration
     const AndroidNotificationChannel channel = AndroidNotificationChannel(
       'sos_alert_channel',
       'SOS Alerts',
-      description: 'Emergency SOS alert notifications - Critical alerts with sound and vibration',
-      importance: Importance.max, // CRITICAL: Must be max for heads-up notifications
+      description: 'Emergency SOS alert notifications',
+      importance: Importance.max,
       playSound: true,
       enableVibration: true,
-      showBadge: true,
     );
 
     await _localNotificationsPlugin

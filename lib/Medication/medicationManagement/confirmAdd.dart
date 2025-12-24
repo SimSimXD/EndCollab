@@ -102,24 +102,7 @@ class _MedReviewPageState extends State<MedReviewPage> {
     }
     
       // High dosage warning
-      double maxLimit = 5.0; // Default safe limit for pills/tablets
-      final String unit = _medication.dosageUnit.toLowerCase();
-
-      if (['mg', 'units', 'iu'].contains(unit)) {
-        maxLimit = 2000.0;
-      } else if (unit == 'ml') {
-        maxLimit = 100.0;
-      } else if (unit == 'g') {
-        maxLimit = 50.0;
-      } else if (unit.contains('drop')) {
-        maxLimit = 30.0;
-      } else if (['puff(s)', 'spray(s)', 'inhalation(s)', 'application(s)', 'tsp'].contains(unit)) {
-        maxLimit = 20.0;
-      } else if (unit == 'tbsp') {
-        maxLimit = 10.0;
-      }
-
-      if (_medication.dosageQuantity > maxLimit && !_highDosageConfirmed) {
+      if (_medication.dosageQuantity > 5 && !_highDosageConfirmed) {
         bool confirm = await _showHighDosageWarning(_medication.dosageQuantity, _medication.dosageUnit);
         if (!confirm) {
           setState(() => _isSaving = false);
@@ -210,13 +193,7 @@ class _MedReviewPageState extends State<MedReviewPage> {
           Container(
             height: 250,
             width: double.infinity,
-            decoration: const BoxDecoration(
-              gradient: LinearGradient(
-                colors: [Color(0xFF2E96B2), Color(0xFF3AA8C6)],
-                begin: Alignment.topLeft,
-                end: Alignment.bottomRight,
-              ),
-            ),
+            color: themeColor,
           ),
           SafeArea(
             child: Column(
@@ -357,13 +334,13 @@ class _MedReviewPageState extends State<MedReviewPage> {
                           _buildInfoRow(
                             Icons.inventory_2_rounded, 
                             AppLocalizations.of(context)!.translate('current_stock'), 
-                            "${_formatStockValue(_medication.stock)} ${_getLocalizedLabel(_medication.dosageUnit)}",
+                            "${_medication.stock} ${_getLocalizedLabel(_medication.dosageUnit)}",
                             onTap: () => _showEditStockDialog(),
                           ),
                           _buildInfoRow(
                             Icons.notifications_active_rounded, 
                             AppLocalizations.of(context)!.translate('refill_alert'), 
-                            "${AppLocalizations.of(context)!.translate('refill_alert_desc_prefix')} ${_formatStockValue(_medication.refillThreshold)} ${_getLocalizedLabel(_medication.dosageUnit)}",
+                            "${AppLocalizations.of(context)!.translate('refill_alert_desc_prefix')} ${_medication.refillThreshold} ${_getLocalizedLabel(_medication.dosageUnit)}",
                             onTap: () => _showEditRefillDialog(),
                           ),
                           
@@ -539,14 +516,12 @@ class _MedReviewPageState extends State<MedReviewPage> {
                 child: Icon(icon, color: Colors.grey.shade600, size: 22),
               ),
               const SizedBox(width: 16),
-              Expanded(
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Text(label, style: TextStyle(fontSize: 14, color: Colors.grey.shade500, fontWeight: FontWeight.w500)),
-                    Text(value, style: const TextStyle(fontSize: 18, color: Colors.black87, fontWeight: FontWeight.w600)),
-                  ],
-                ),
+              Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(label, style: TextStyle(fontSize: 14, color: Colors.grey.shade500, fontWeight: FontWeight.w500)),
+                  Text(value, style: const TextStyle(fontSize: 18, color: Colors.black87, fontWeight: FontWeight.w600)),
+                ],
               ),
               if (onTap != null) ...[
                 const Spacer(),
@@ -560,47 +535,101 @@ class _MedReviewPageState extends State<MedReviewPage> {
   }
 
   void _showEditStockDialog() {
+    final controller = TextEditingController(text: _medication.stock.toString());
+    String? errorText;
+
     showDialog(
       context: context,
-      builder: (context) => _StockEditDialog(
-        title: AppLocalizations.of(context)!.translate('edit_stock'),
-        label: AppLocalizations.of(context)!.translate('current_stock'),
-        unit: _getLocalizedLabel(_medication.dosageUnit),
-        rawUnit: _medication.dosageUnit,
-        initialStock: _medication.stock,
-        medicationForm: _medication.dosageForm,
-        currentPackageSize: _medication.packageSize, // Pass existing size
-        onSaveWithSize: (newStock, newSize) {
-          setState(() {
-            _medication.stock = newStock;
-            if (newSize != null) {
-              _medication.packageSize = newSize; // Update consistent size
-            }
-          });
-        },
+      builder: (context) => StatefulBuilder(
+        builder: (context, setDialogState) => AlertDialog(
+          title: Text(AppLocalizations.of(context)!.translate('edit_stock')),
+          content: TextField(
+            controller: controller,
+            keyboardType: TextInputType.number,
+            autofocus: true,
+            decoration: InputDecoration(
+              labelText: AppLocalizations.of(context)!.translate('current_stock'),
+              errorText: errorText,
+            ),
+            onChanged: (val) {
+              if (errorText != null) {
+                setDialogState(() => errorText = null);
+              }
+            },
+          ),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.pop(context), 
+              child: Text(AppLocalizations.of(context)!.translate('cancel'))
+            ),
+            TextButton(
+              onPressed: () {
+                final int? val = int.tryParse(controller.text);
+                if (val == null || val < 0) {
+                  setDialogState(() {
+                    errorText = AppLocalizations.of(context)!.translate('invalid_stock_error') ?? 'Invalid stock';
+                  });
+                  return;
+                }
+                setState(() {
+                  _medication.stock = val;
+                });
+                Navigator.pop(context);
+              },
+              child: Text(AppLocalizations.of(context)!.translate('update')),
+            ),
+          ],
+        ),
       ),
     );
   }
 
   void _showEditRefillDialog() {
+    final controller = TextEditingController(text: _medication.refillThreshold.toString());
+    String? errorText;
+
     showDialog(
       context: context,
-      builder: (context) => _StockEditDialog(
-        title: AppLocalizations.of(context)!.translate('edit_refill_threshold'),
-        label: AppLocalizations.of(context)!.translate('remind_below'),
-        unit: _getLocalizedLabel(_medication.dosageUnit),
-        rawUnit: _medication.dosageUnit,
-        initialStock: _medication.refillThreshold,
-        medicationForm: _medication.dosageForm,
-        currentPackageSize: _medication.packageSize, // Pass existing size
-        onSaveWithSize: (newThreshold, newSize) {
-          setState(() {
-            _medication.refillThreshold = newThreshold;
-            if (newSize != null) {
-              _medication.packageSize = newSize; // Update consistent size
-            }
-          });
-        },
+      builder: (context) => StatefulBuilder(
+        builder: (context, setDialogState) => AlertDialog(
+          title: Text(AppLocalizations.of(context)!.translate('edit_refill_threshold')),
+          content: TextField(
+            controller: controller,
+            keyboardType: TextInputType.number,
+            autofocus: true,
+            decoration: InputDecoration(
+              labelText: AppLocalizations.of(context)!.translate('remind_below'),
+              errorText: errorText,
+            ),
+            onChanged: (val) {
+              if (errorText != null) {
+                setDialogState(() => errorText = null);
+              }
+            },
+          ),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.pop(context), 
+              child: Text(AppLocalizations.of(context)!.translate('cancel'))
+            ),
+            TextButton(
+              onPressed: () {
+                final int? val = int.tryParse(controller.text);
+                if (val == null || val < 0) {
+                  setDialogState(() {
+                    errorText = AppLocalizations.of(context)!.translate('invalid_stock_error'); 
+                  });
+                  return;
+                }
+                setState(() {
+                  _medication.refillThreshold = val;
+                });
+                Navigator.pop(context);
+              },
+              child: Text(AppLocalizations.of(context)!.translate('update')),
+            ),
+          ],
+        ),
       ),
     );
   }
@@ -1286,10 +1315,6 @@ class _MedReviewPageState extends State<MedReviewPage> {
     return quantity % 1 == 0 ? quantity.toInt().toString() : quantity.toString();
   }
 
-  String _formatStockValue(double value) {
-     return value % 1 == 0 ? value.toInt().toString() : value.toString();
-  }
-
   String _formatDuration(dynamic duration) {
     if (duration is Map) {
       final type = duration['type'];
@@ -1402,425 +1427,5 @@ class _MedReviewPageState extends State<MedReviewPage> {
     }
 
     return unitOptions;
-  }
-}
-
-class _StockEditDialog extends StatefulWidget {
-  final String title;
-  final String label;
-  final String unit;
-  final String rawUnit;
-  final double initialStock;
-  final Function(double, double?) onSaveWithSize;
-  final String? medicationForm;
-  final double? currentPackageSize;
-
-  const _StockEditDialog({
-    Key? key,
-    required this.title,
-    required this.label,
-    required this.unit,
-    required this.rawUnit,
-    required this.initialStock,
-    required this.onSaveWithSize,
-    this.medicationForm,
-    this.currentPackageSize,
-  }) : super(key: key);
-
-  @override
-  _StockEditDialogState createState() => _StockEditDialogState();
-}
-
-class _StockEditDialogState extends State<_StockEditDialog> {
-  late TextEditingController controller;
-  final containerSizeCtrl = TextEditingController();
-  final containerCountCtrl = TextEditingController();
-  bool showCalculator = false;
-  String? errorText;
-  String? _sizeError;
-  String? _qtyError;
-  bool _isDecimalError = false;
-  bool _hasFormatError = false;
-
-  bool get isIntegerUnit {
-    final form = widget.medicationForm?.toLowerCase() ?? '';
-    if (form.contains('injection')) return false;
-
-    final u = widget.rawUnit.toLowerCase();
-    // Removed 'patch', 'piece' to be more permissive
-    return ['tablet', 'capsule', 'pill', 'suppository', 'unit_tablet', 'unit_capsule'].any((k) => u.contains(k));
-  }
-
-  @override
-  void initState() {
-    super.initState();
-    controller = TextEditingController(text: widget.initialStock % 1 == 0 ? widget.initialStock.toInt().toString() : widget.initialStock.toString());
-    if (widget.currentPackageSize != null && widget.currentPackageSize! > 0) {
-       containerSizeCtrl.text = widget.currentPackageSize!.toStringAsFixed(widget.currentPackageSize! % 1 == 0 ? 0 : 1);
-       // Also enable calculator by default if package size is known?
-       showCalculator = true;
-    }
-  }
-
-  @override
-  void dispose() {
-    controller.dispose();
-    containerSizeCtrl.dispose();
-    containerCountCtrl.dispose();
-    super.dispose();
-  }
-
-  void _calculateTotal() {
-    if (!showCalculator) return;
-    
-    // Reset errors if valid numbers
-    final sizeStr = containerSizeCtrl.text;
-    final countStr = containerCountCtrl.text;
-    
-    final size = double.tryParse(sizeStr);
-    final count = double.tryParse(countStr);
-    
-    // Only calculate if both are valid numbers
-    if (size != null && count != null) {
-       final total = size * count;
-       if (total % 1 == 0) {
-         controller.text = total.toInt().toString();
-       } else {
-         controller.text = total.round().toString();
-       }
-    }
-  }
-
-  void _validateMainInput(String val) {
-     final isValidNum = double.tryParse(val) != null;
-     
-     setState(() {
-       _hasFormatError = !isValidNum && val.isNotEmpty;
-       
-       if (isValidNum && isIntegerUnit) {
-         final d = double.parse(val);
-         _isDecimalError = (d % 1 != 0);
-       } else {
-         _isDecimalError = false;
-       }
-     });
-  }
-
-  void _validateAndCalculate(String val, bool isSize) {
-     // Validate based on unit type
-     // Size per pack might be double (e.g. 100ml bottle), but count of packs is usually integer? 
-     // Actually count of packs can be 1.5 bottles.
-     // However, size per pack logic:
-     // If Unit is "tablet", size must be Integer? Usually yes. "30.5 tablets per pack" is rare.
-     
-     final isInt = isIntegerUnit && isSize; // For size specifically
-     final pattern = isInt ? r'^\d+$' : r'^\d*\.?\d*$';
-     
-     final isValid = RegExp(pattern).hasMatch(val);
-     
-     setState(() {
-        final errorMsg = isValid ? null : (isInt ? AppLocalizations.of(context)!.translate('whole_numbers_only') : AppLocalizations.of(context)!.translate('numbers_only'));
-        if (isSize) {
-           _sizeError = errorMsg;
-        } else {
-           // Count enforced to integer
-           if (RegExp(r'^\d+$').hasMatch(val)) {
-             _qtyError = null;
-           } else {
-             _qtyError = AppLocalizations.of(context)!.translate('whole_numbers_only');
-           }
-        }
-        
-        if (isValid && _qtyError == null) {
-           _calculateTotal();
-        }
-     });
-  }
-  
-  // ... _getContainerLabel, _buildCompactTextField, _buildModeToggle ...
-
-  String _getContainerLabel() {
-    final form = widget.medicationForm?.toLowerCase() ?? '';
-    if (form.contains('liquid') || form.contains('syrup') || form.contains('solu')) {
-      return AppLocalizations.of(context)!.translate('bottle');
-    } else if (form.contains('cream') || form.contains('gel') || form.contains('ointment')) {
-      return AppLocalizations.of(context)!.translate('tube');
-    } else if (form.contains('spray') || form.contains('inhaler')) {
-      return AppLocalizations.of(context)!.translate('canister');
-    } else if (form.contains('injection')) {
-       return AppLocalizations.of(context)!.translate('vial');
-    }
-    return AppLocalizations.of(context)!.translate('pack_bottle');
-  }
-
-  Widget _buildCompactTextField(TextEditingController ctrl, String hint, IconData icon, {String? errorText, Function(String)? onChanged, bool isInteger = false}) {
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.start,
-      children: [
-        Container(
-          height: 48,
-          padding: const EdgeInsets.symmetric(horizontal: 10),
-          decoration: BoxDecoration(
-            color: Colors.white,
-            borderRadius: BorderRadius.circular(10),
-            border: Border.all(
-              color: errorText != null ? Colors.red : Colors.grey.shade300,
-            ),
-          ),
-          child: Row(
-            children: [
-              Icon(icon, size: 20, color: errorText != null ? Colors.red : Colors.grey[600]),
-              const SizedBox(width: 8),
-              Expanded(
-                child: TextField(
-                  controller: ctrl,
-                  keyboardType: TextInputType.numberWithOptions(decimal: !isInteger),
-                  inputFormatters: isInteger ? [FilteringTextInputFormatter.digitsOnly] : [],
-                  onChanged: onChanged,
-                  style: const TextStyle(fontSize: 14),
-                  decoration: InputDecoration(
-                    border: InputBorder.none,
-                    hintText: hint,
-                    hintStyle: TextStyle(fontSize: 14, color: Colors.grey.shade400),
-                    contentPadding: const EdgeInsets.only(bottom: 2),
-                  ),
-                ),
-              ),
-            ],
-          ),
-        ),
-        Padding(
-          padding: const EdgeInsets.only(left: 4, top: 4),
-          child: ConstrainedBox(
-            constraints: const BoxConstraints(minHeight: 14),
-            child: Text(
-              errorText ?? "", 
-              style: const TextStyle(color: Colors.red, fontSize: 10),
-            ),
-          ),
-        ),
-      ],
-    );
-  }
-
-  Widget _buildModeToggle({required String title, required bool isSelected, required VoidCallback onTap}) {
-    return GestureDetector(
-      onTap: onTap,
-      child: Container(
-        padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
-        decoration: BoxDecoration(
-          color: isSelected ? Colors.white : Colors.transparent,
-          borderRadius: BorderRadius.circular(6),
-          boxShadow: isSelected 
-              ? [BoxShadow(color: Colors.black.withOpacity(0.1), blurRadius: 2, offset: const Offset(0, 1))]
-              : null,
-        ),
-        child: Text(
-          title, 
-          style: TextStyle(
-            fontSize: 13, 
-            fontWeight: isSelected ? FontWeight.w600 : FontWeight.w500,
-            color: isSelected ? const Color(0xFF2E96B2) : Colors.grey[600],
-          ),
-        ),
-      ),
-    );
-  }
-
-  @override
-  Widget build(BuildContext context) {
-    return AlertDialog(
-      title: Text(widget.title),
-      insetPadding: const EdgeInsets.symmetric(horizontal: 10, vertical: 24),
-      content: SizedBox(
-        width: MediaQuery.of(context).size.width * 0.9,
-        child: SingleChildScrollView(
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-                // NEW Toggle UI
-                Row(
-                  mainAxisAlignment: MainAxisAlignment.end,
-                  children: [
-                    Container(
-                      decoration: BoxDecoration(
-                        color: Colors.grey.shade100,
-                        borderRadius: BorderRadius.circular(8),
-                        border: Border.all(color: Colors.grey.shade300),
-                      ),
-                      child: Row(
-                        children: [
-                          _buildModeToggle(
-                            title: widget.unit.length < 8 ? widget.unit : AppLocalizations.of(context)!.translate('unit'),
-                            isSelected: !showCalculator,
-                            onTap: () {
-                              setState(() {
-                                showCalculator = false;
-                                // clear calculator values? optional
-                              });
-                            },
-                          ),
-                          _buildModeToggle(
-                            title: _getContainerLabel(),
-                            isSelected: showCalculator,
-                            onTap: () {
-                              setState(() {
-                                showCalculator = true;
-                              });
-                            },
-                          ),
-                        ],
-                      ),
-                    ),
-                  ],
-                ),
-                const SizedBox(height: 16),
-
-                if (!showCalculator) ...[
-                   // BY UNIT MODE
-                   TextField(
-                      controller: controller,
-                      keyboardType: const TextInputType.numberWithOptions(decimal: true),
-                      // Allow typing decimals to show error message
-                      autofocus: true,
-                      decoration: InputDecoration(
-                        labelText: widget.label,
-                        errorText: _hasFormatError 
-                            ? AppLocalizations.of(context)!.translate('numbers_only') 
-                            : (errorText ?? (_isDecimalError ? AppLocalizations.of(context)!.translate('whole_numbers_only') : null)),
-                        helperText: ' ',
-                        helperStyle: const TextStyle(fontSize: 10),
-                        errorStyle: const TextStyle(fontSize: 10),
-                        border: OutlineInputBorder(borderRadius: BorderRadius.circular(12)),
-                        prefixIcon: Icon(Icons.inventory_2_outlined, color: Colors.grey),
-                      ),
-                      onChanged: (val) {
-                        _validateMainInput(val);
-                        if (errorText != null) {
-                          setState(() => errorText = null);
-                        }
-                      },
-                    ),
-                ] else ...[
-                   // BY PACK MODE
-                   Container(
-                    padding: const EdgeInsets.all(16),
-                    decoration: BoxDecoration(
-                      color: const Color(0xFF2E96B2).withOpacity(0.05),
-                      borderRadius: BorderRadius.circular(16),
-                      border: Border.all(color: const Color(0xFF2E96B2).withOpacity(0.2)),
-                    ),
-                    child: Column(
-                      children: [
-                         Row(
-                           children: [
-                             Expanded(
-                               child: Text(
-                                 "${AppLocalizations.of(context)!.translate('size_per_pack')} (${widget.unit})",
-                                 style: TextStyle(fontSize: 12, color: Colors.grey[700], fontWeight: FontWeight.w500),
-                               ),
-                             ),
-                             const SizedBox(width: 48), // Space for '×'
-                             Expanded(
-                               child: Text(
-                                 AppLocalizations.of(context)!.translate('quantity_label'),
-                                 style: TextStyle(fontSize: 12, color: Colors.grey[700], fontWeight: FontWeight.w500),
-                               ),
-                             ),
-                           ],
-                         ),
-                         const SizedBox(height: 6),
-                         Row(
-                           crossAxisAlignment: CrossAxisAlignment.start,
-                           children: [
-                             Expanded(
-                               child: _buildCompactTextField(
-                                 containerSizeCtrl,
-                                 "e.g. 30",
-                                 Icons.fullscreen,
-                                 errorText: _sizeError,
-                                 onChanged: (val) => _validateAndCalculate(val, true),
-                               ),
-                             ),
-                             Padding(
-                               padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 10),
-                               child: Text('×', style: TextStyle(fontSize: 24, fontWeight: FontWeight.bold, color: const Color(0xFF2E96B2))),
-                             ),
-                             Expanded(
-                               child: _buildCompactTextField(
-                                 containerCountCtrl,
-                                 "e.g. 2",
-                                 Icons.numbers,
-                                 errorText: _qtyError,
-                                 isInteger: true,
-                                 onChanged: (val) => _validateAndCalculate(val, false),
-                               ),
-                             ),
-                           ],
-                         ),
-                        const SizedBox(height: 12),
-                        Container(
-                          width: double.infinity,
-                          padding: const EdgeInsets.symmetric(vertical: 10, horizontal: 12),
-                          decoration: BoxDecoration(
-                            color: Colors.white,
-                            borderRadius: BorderRadius.circular(10),
-                            border: Border.all(color: const Color(0xFF2E96B2).withOpacity(0.3)),
-                          ),
-                          child: Row(
-                            mainAxisAlignment: MainAxisAlignment.center,
-                            children: [
-                              Text(
-                                "${AppLocalizations.of(context)!.translate('total')}: ",
-                                style: TextStyle(color: Colors.grey[700], fontWeight: FontWeight.w500),
-                              ),
-                              Text(
-                                "${controller.text.isEmpty ? '0' : controller.text} ${widget.unit}",
-                                style: const TextStyle(
-                                  color: Color(0xFF2E96B2),
-                                  fontSize: 16,
-                                  fontWeight: FontWeight.bold,
-                                ),
-                              ),
-                            ],
-                          ),
-                        ),
-                      ],
-                    ),
-                   ),
-                ],
-          ],
-        ),
-      ),
-    ),
-      actions: [
-        TextButton(
-          onPressed: () => Navigator.pop(context), 
-          child: Text(AppLocalizations.of(context)!.translate('cancel'))
-        ),
-        TextButton(
-          onPressed: (_hasFormatError || _isDecimalError || controller.text.isEmpty) ? null : () {
-            final double? val = double.tryParse(controller.text);
-            if (val == null || val < 0) {
-              setState(() {
-                   errorText = AppLocalizations.of(context)!.translate('invalid_stock_error') ?? 'Invalid stock';
-              });
-              return;
-            }
-            
-            double? packSize;
-            if (showCalculator) {
-               // If calculator was active, we pass back the size used
-               packSize = double.tryParse(containerSizeCtrl.text);
-            }
-            
-            widget.onSaveWithSize(val, packSize);
-            Navigator.pop(context);
-          },
-          child: Text(AppLocalizations.of(context)!.translate('update')),
-        ),
-      ],
-    );
   }
 }

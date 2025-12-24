@@ -3,7 +3,6 @@ import 'package:geolocator/geolocator.dart';
 import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:firebase_auth/firebase_auth.dart';
 import 'package:firebase_messaging/firebase_messaging.dart';
-import '../services/onesignal_service.dart';
 
 class SOSService {
   final FirebaseFirestore _firestore = FirebaseFirestore.instance;
@@ -222,7 +221,6 @@ class SOSService {
       await _firestore.collection('users').doc(userId).collection('sosHistory').doc(sosId).set(sosData);
 
       // Get all connections to notify
-      print("📱 [SOS] Notifying connections for user: $userId ($userName)");
       await _notifyConnections(userId, userName, sosData);
 
       // Start continuous location tracking
@@ -259,31 +257,16 @@ class SOSService {
       // Combine all connections
       List<String> allConnectionIds = [];
 
-      // Get connection IDs from elderlyConnections
-      // The document ID should be the user ID, but also check the elderlyUserId field as fallback
       for (var doc in elderlySnapshot.docs) {
-        final docData = doc.data();
-        // Use elderlyUserId field if available, otherwise use document ID
-        final connectionId = docData['elderlyUserId'] as String? ?? doc.id;
-        allConnectionIds.add(connectionId);
-        print("   - Elderly connection: doc.id=${doc.id}, elderlyUserId=${docData['elderlyUserId']}, using=$connectionId");
+        allConnectionIds.add(doc.id);
       }
 
-      // Get connection IDs from caregiverConnections
-      // The document ID should be the user ID, but also check the caregiverUserId field as fallback
       for (var doc in caregiverSnapshot.docs) {
-        final docData = doc.data();
-        // Use caregiverUserId field if available, otherwise use document ID
-        final connectionId = docData['caregiverUserId'] as String? ?? doc.id;
-        allConnectionIds.add(connectionId);
-        print("   - Caregiver connection: doc.id=${doc.id}, caregiverUserId=${docData['caregiverUserId']}, using=$connectionId");
+        allConnectionIds.add(doc.id);
       }
 
       // Remove duplicates
       allConnectionIds = allConnectionIds.toSet().toList();
-
-      print("📱 [SOS] Connection IDs to notify: ${allConnectionIds.length}");
-      print("   - Connection IDs: $allConnectionIds");
 
       // Send notification to each connection
       for (String connectionId in allConnectionIds) {
@@ -311,130 +294,50 @@ class SOSService {
       Map<String, dynamic> sosData,
       ) async {
     try {
-      // Try OneSignal first, fallback to Cloud Functions
-      bool useOneSignal = false;
-      
-      print("📱 [SOS] Checking OneSignal availability...");
-      
-      // Check if OneSignal is available
-      try {
-        // Import OneSignalService at top of file
-        // ignore: avoid_slow_async_io
-        final oneSignalService = await _checkOneSignalAvailable();
-        useOneSignal = oneSignalService;
-        print("📱 [SOS] OneSignal available: $useOneSignal");
-      } catch (e) {
-        print("⚠️ [SOS] OneSignal not available, using Cloud Functions");
-        print("   - Error: $e");
+      List<String> fcmTokens = [];
+
+      // Get FCM tokens for all connections
+      for (String connectionId in connectionIds) {
+        String? token = await _getUserFCMToken(connectionId);
+        if (token != null && token.isNotEmpty) {
+          fcmTokens.add(token);
+        }
       }
 
-      if (useOneSignal) {
-        print("📱 [SOS] Using OneSignal for notifications");
-        // Use OneSignal
-        await _sendPushNotificationsViaOneSignal(
-          connectionIds: connectionIds,
-          senderName: senderName,
-          sosData: sosData,
+      if (fcmTokens.isNotEmpty) {
+        // Get the actual SOS ID from sosData
+        final sosId = sosData['sosId'] as String? ?? '';
+        
+        print("📱 [SOS] Preparing to send push notifications:");
+        print("   - SOS ID: $sosId");
+        print("   - Sender: $senderName");
+        print("   - FCM tokens found: ${fcmTokens.length}");
+        
+        // Send push notification via Cloud Function
+        await _sendPushNotificationViaCloudFunction(
+          tokens: fcmTokens,
+          title: '🚨 EMERGENCY SOS: $senderName',
+          body: '$senderName has activated an emergency SOS! Tap to view location.',
+          data: {
+            'type': 'sos_alert',
+            'sosId': sosId, // Use actual SOS ID
+            'senderName': senderName,
+            'senderUserId': sosData['userId'] as String? ?? '',
+            'latitude': (sosData['location'] as Map<String, dynamic>?)?['latitude']?.toString() ?? '0',
+            'longitude': (sosData['location'] as Map<String, dynamic>?)?['longitude']?.toString() ?? '0',
+            'timestamp': DateTime.now().toIso8601String(),
+          },
         );
+
+        print("✅ [SOS] Push notification request completed for ${fcmTokens.length} devices");
       } else {
-        print("📱 [SOS] Using Cloud Functions (FCM) for notifications");
-        // Use Cloud Functions (existing method)
-        List<String> fcmTokens = [];
-
-        // Get FCM tokens for all connections
-        for (String connectionId in connectionIds) {
-          String? token = await _getUserFCMToken(connectionId);
-          if (token != null && token.isNotEmpty) {
-            fcmTokens.add(token);
-          }
-        }
-
-        if (fcmTokens.isNotEmpty) {
-          // Get the actual SOS ID from sosData
-          final sosId = sosData['sosId'] as String? ?? '';
-          
-          print("📱 [SOS] Preparing to send push notifications:");
-          print("   - SOS ID: $sosId");
-          print("   - Sender: $senderName");
-          print("   - FCM tokens found: ${fcmTokens.length}");
-          
-          // Send push notification via Cloud Function
-          await _sendPushNotificationViaCloudFunction(
-            tokens: fcmTokens,
-            title: '🚨 EMERGENCY SOS: $senderName',
-            body: '$senderName has activated an emergency SOS! Tap to view location.',
-            data: {
-              'type': 'sos_alert',
-              'sosId': sosId, // Use actual SOS ID
-              'senderName': senderName,
-              'senderUserId': sosData['userId'] as String? ?? '',
-              'latitude': (sosData['location'] as Map<String, dynamic>?)?['latitude']?.toString() ?? '0',
-              'longitude': (sosData['location'] as Map<String, dynamic>?)?['longitude']?.toString() ?? '0',
-              'timestamp': DateTime.now().toIso8601String(),
-            },
-          );
-
-          print("✅ [SOS] Push notification request completed for ${fcmTokens.length} devices");
-        } else {
-          print("⚠️ [SOS] No FCM tokens found for connections");
-          print("   - Connection IDs: $connectionIds");
-          print("   - Make sure receivers have logged in and initialized FCM");
-        }
+        print("⚠️ [SOS] No FCM tokens found for connections");
+        print("   - Connection IDs: $connectionIds");
+        print("   - Make sure receivers have logged in and initialized FCM");
       }
 
     } catch (e) {
       print("Error sending push notifications: $e");
-    }
-  }
-
-  // Check if OneSignal is available
-  Future<bool> _checkOneSignalAvailable() async {
-    return OneSignalService.isInitialized;
-  }
-
-  // Send push notifications via OneSignal
-  Future<void> _sendPushNotificationsViaOneSignal({
-    required List<String> connectionIds,
-    required String senderName,
-    required Map<String, dynamic> sosData,
-  }) async {
-    try {
-      if (connectionIds.isEmpty) {
-        print("⚠️ [SOS] No connections to notify");
-        return;
-      }
-
-      final sosId = sosData['sosId'] as String? ?? '';
-      
-      print("📱 [SOS] Starting OneSignal notification process:");
-      print("   - Total connections: ${connectionIds.length}");
-      print("   - Connection IDs (External User IDs): $connectionIds");
-      print("   - SOS ID: $sosId");
-      print("   - Sender: $senderName");
-      
-      // Use External User IDs (Firebase User IDs) directly
-      // No need to look up Player IDs - External User IDs work directly!
-      await OneSignalService.sendNotification(
-        externalUserIds: connectionIds, // Use Firebase User IDs directly
-        title: '🚨 EMERGENCY SOS: $senderName',
-        body: '$senderName has activated an emergency SOS! Tap to view location.',
-        data: {
-          'type': 'sos_alert',
-          'sosId': sosId,
-          'senderName': senderName,
-          'senderUserId': sosData['userId'] as String? ?? '',
-          'latitude': (sosData['location'] as Map<String, dynamic>?)?['latitude']?.toString() ?? '0',
-          'longitude': (sosData['location'] as Map<String, dynamic>?)?['longitude']?.toString() ?? '0',
-          'timestamp': DateTime.now().toIso8601String(),
-        },
-      );
-
-      print("✅ [SOS] OneSignal notification sent to ${connectionIds.length} connection(s)");
-    } catch (e, stackTrace) {
-      print("❌ [SOS] Error sending OneSignal notifications: $e");
-      print("   - Stack trace: $stackTrace");
-      // Fallback to Cloud Functions
-      throw e;
     }
   }
 

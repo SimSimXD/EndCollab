@@ -1,16 +1,11 @@
 import 'package:flutter/material.dart';
 import 'package:firebase_auth/firebase_auth.dart';
-import 'package:shared_preferences/shared_preferences.dart';
 import '../home.dart';
 import 'signup.dart';
 import '../services/app_localizations.dart';
-import '../services/onesignal_service.dart';
-import '../FamilyConnect/AcceptInvitationScreen.dart';
 
 class LoginPage extends StatefulWidget {
-  final bool hasPendingInvitation;
-  
-  const LoginPage({super.key, this.hasPendingInvitation = false});
+  const LoginPage({super.key});
 
   @override
   State<LoginPage> createState() => _LoginPageState();
@@ -22,13 +17,6 @@ class _LoginPageState extends State<LoginPage> {
 
   bool _passwordVisible = false;
   bool _isLoading = false;
-
-  @override
-  void initState() {
-    super.initState();
-    // Note: Dialog is shown in main.dart after navigation, not here
-    // to avoid duplicate dialogs
-  }
 
   @override
   void dispose() {
@@ -272,44 +260,15 @@ class _LoginPageState extends State<LoginPage> {
     setState(() => _isLoading = true);
 
     try {
-      final userCredential = await FirebaseAuth.instance.signInWithEmailAndPassword(
+      await FirebaseAuth.instance.signInWithEmailAndPassword(
         email: _emailController.text.trim(),
         password: _passwordController.text.trim(),
       );
 
-      // Set OneSignal External User ID after successful login
-      if (userCredential.user != null) {
-        try {
-          // Set External User ID for OneSignal
-          await OneSignalService.setExternalUserId(userCredential.user!.uid);
-        } catch (e) {
-          print('⚠️ [Login] Could not set OneSignal External User ID: $e');
-        }
-      }
-
-      // Check for pending invitation before navigating
-      final prefs = await SharedPreferences.getInstance();
-      final pendingCode = prefs.getString('pending_invitation_code');
-      
-      if (pendingCode != null && pendingCode.isNotEmpty) {
-        // Clear the pending invitation code
-        await prefs.remove('pending_invitation_code');
-        
-        // Navigate to accept invitation screen
-        Navigator.pushAndRemoveUntil(
-          context,
-          MaterialPageRoute(
-            builder: (_) => AcceptInvitationScreen(invitationId: pendingCode, autoAccept: true),
-          ),
-          (route) => false,
-        );
-      } else {
-        // No pending invitation - navigate to home
-        Navigator.pushReplacement(
-          context,
-          MaterialPageRoute(builder: (_) => HomePage()),
-        );
-      }
+      Navigator.pushReplacement(
+        context,
+        MaterialPageRoute(builder: (_) => HomePage()),
+      );
     } on FirebaseAuthException catch (e) {
       ScaffoldMessenger.of(context).showSnackBar(
         SnackBar(content: Text(e.message ?? AppLocalizations.of(context)!.translate('login_failed'))),

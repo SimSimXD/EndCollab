@@ -1,5 +1,3 @@
-import 'dart:async';
-
 import 'package:care_companion/FamilyConnect/InvitationCodeEntry.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_svg/flutter_svg.dart';
@@ -45,10 +43,8 @@ class _FamilyConnectScreenState extends State<FamilyConnectScreen> with SingleTi
   List<Map<String, dynamic>> _elderlyConnections = [];
   List<Map<String, dynamic>> _caregiverConnections = [];
   bool _isLoading = true;
-  StreamSubscription<QuerySnapshot<Map<String, dynamic>>>? _elderlySub;
-  StreamSubscription<QuerySnapshot<Map<String, dynamic>>>? _caregiverSub;
 
-
+  
   // Animation for bell shake
   late AnimationController _shakeController;
   late Animation<double> _shakeAnimation;
@@ -78,8 +74,6 @@ class _FamilyConnectScreenState extends State<FamilyConnectScreen> with SingleTi
   @override
   void dispose() {
     _shakeController.dispose();
-    _elderlySub?.cancel();
-    _caregiverSub?.cancel();
     super.dispose();
   }
 
@@ -117,8 +111,8 @@ class _FamilyConnectScreenState extends State<FamilyConnectScreen> with SingleTi
         }
       }
 
-      // Start live connection updates for drawer
-      _listenToConnections(user.uid);
+      // Fetch connections data for drawer
+      await _fetchConnections(user.uid);
 
     } catch (e) {
       print("Error fetching user data: $e");
@@ -131,49 +125,35 @@ class _FamilyConnectScreenState extends State<FamilyConnectScreen> with SingleTi
     }
   }
 
-  void _listenToConnections(String userId) {
-    _elderlySub?.cancel();
-    _caregiverSub?.cancel();
+  Future<void> _fetchConnections(String userId) async {
+    try {
+      // Fetch elderly connections
+      final elderlySnapshot = await FirebaseFirestore.instance
+          .collection('users')
+          .doc(userId)
+          .collection('elderlyConnections')
+          .get();
 
-    setState(() {
-      _isLoading = true;
-    });
+      // Fetch caregiver connections
+      final caregiverSnapshot = await FirebaseFirestore.instance
+          .collection('users')
+          .doc(userId)
+          .collection('caregiverConnections')
+          .get();
 
-    _elderlySub = FirebaseFirestore.instance
-        .collection('users')
-        .doc(userId)
-        .collection('elderlyConnections')
-        .snapshots()
-        .listen((snapshot) {
-      if (!mounted) return;
-      setState(() {
-        _elderlyConnections = snapshot.docs.map((doc) => doc.data()).toList();
-        _isLoading = false;
-      });
-    }, onError: (e) {
-      print("Error listening to elderlyConnections: $e");
+      if (mounted) {
+        setState(() {
+          _elderlyConnections = elderlySnapshot.docs.map((doc) => doc.data()).toList();
+          _caregiverConnections = caregiverSnapshot.docs.map((doc) => doc.data()).toList();
+          _isLoading = false;
+        });
+      }
+    } catch (e) {
+      print("Error fetching connections: $e");
       if (mounted) {
         setState(() => _isLoading = false);
       }
-    });
-
-    _caregiverSub = FirebaseFirestore.instance
-        .collection('users')
-        .doc(userId)
-        .collection('caregiverConnections')
-        .snapshots()
-        .listen((snapshot) {
-      if (!mounted) return;
-      setState(() {
-        _caregiverConnections = snapshot.docs.map((doc) => doc.data()).toList();
-        _isLoading = false;
-      });
-    }, onError: (e) {
-      print("Error listening to caregiverConnections: $e");
-      if (mounted) {
-        setState(() => _isLoading = false);
-      }
-    });
+    }
   }
 
   void _redirectToLogin() {
@@ -725,13 +705,13 @@ class _FamilyConnectScreenState extends State<FamilyConnectScreen> with SingleTi
         ),
 
         // Notifications icon with SOS alert badge
-        _buildNotificationIcons(),
+        _buildNotificationBell(),
       ],
     );
   }
 
-  // ---------------- NOTIFICATION ICONS (BELL + HISTORY) ----------------
-  Widget _buildNotificationIcons() {
+  // ---------------- NOTIFICATION BELL WITH BADGE ----------------
+  Widget _buildNotificationBell() {
     final Color iconColor = const Color(0xFF2E96B2);
 
     final user = FirebaseAuth.instance.currentUser;
@@ -740,66 +720,48 @@ class _FamilyConnectScreenState extends State<FamilyConnectScreen> with SingleTi
         icon: Icon(Icons.notifications_none_outlined, color: iconColor, size: 35),
         onPressed: () {
           Navigator.of(context).push(
-            MaterialPageRoute(builder: (_) => NotificationsScreen(showActiveOnly: true)),
+            MaterialPageRoute(builder: (_) => NotificationsScreen()),
           );
         },
       );
     }
 
-    // Query all notifications to count active SOS alerts + unread notifications
+    // Query notifications with active SOS alerts
     return StreamBuilder<QuerySnapshot>(
       stream: FirebaseFirestore.instance
           .collection('users')
           .doc(user.uid)
           .collection('notifications')
-          .orderBy('timestamp', descending: true)
+          .where('type', isEqualTo: 'sos_alert')
           .snapshots(),
       builder: (context, snapshot) {
         int activeSOSCount = 0;
-        int unreadCount = 0;
-
+        
         if (snapshot.hasData && snapshot.data != null) {
-          snapshot.data!.docs.forEach((doc) {
+          // Count notifications where sosData.status is 'active'
+          activeSOSCount = snapshot.data!.docs.where((doc) {
             final data = doc.data() as Map<String, dynamic>;
-            final isRead = data['read'] ?? false;
-            final type = data['type'] ?? 'general';
             final sosData = data['sosData'] as Map<String, dynamic>?;
-            final sosStatus = sosData?['status'] as String?;
-            final status = data['status'] ?? 'active';
-            
-            // Count active SOS alerts
-            if (type == 'sos_alert' && sosStatus == 'active') {
-              activeSOSCount++;
-            }
-            
-            // Count unread notifications from other modules (excluding inactive SOS)
-            if (type != 'sos_alert' && !isRead) {
-              unreadCount++;
-            }
-            // Also count active medication alerts even if read
-            if (type == 'medication_missed' && status == 'active' && !isRead) {
-              unreadCount++;
-            }
-          });
+            final status = sosData?['status'] as String?;
+            return status == 'active';
+          }).length;
         }
-
-        final totalCount = activeSOSCount + unreadCount;
         
         // Control animation based on notification count
-        if (totalCount > 0 && !_shakeController.isAnimating) {
+        if (activeSOSCount > 0 && !_shakeController.isAnimating) {
           _shakeController.repeat(reverse: true);
-        } else if (totalCount == 0 && _shakeController.isAnimating) {
+        } else if (activeSOSCount == 0 && _shakeController.isAnimating) {
           _shakeController.stop();
           _shakeController.reset();
         }
-
+        
         return AnimatedBuilder(
           animation: _shakeController,
           builder: (context, child) {
             return Transform.scale(
-              scale: totalCount > 0 ? _scaleAnimation.value : 1.0,
+              scale: activeSOSCount > 0 ? _scaleAnimation.value : 1.0,
               child: Transform.rotate(
-                angle: totalCount > 0 ? _shakeAnimation.value : 0.0,
+                angle: activeSOSCount > 0 ? _shakeAnimation.value : 0.0,
                 child: Stack(
                   clipBehavior: Clip.none,
                   children: [
@@ -811,11 +773,11 @@ class _FamilyConnectScreenState extends State<FamilyConnectScreen> with SingleTi
                       ),
                       onPressed: () {
                         Navigator.of(context).push(
-                          MaterialPageRoute(builder: (_) => NotificationsScreen(showActiveOnly: true)),
+                          MaterialPageRoute(builder: (_) => NotificationsScreen()),
                         );
                       },
                     ),
-                    if (totalCount > 0)
+                    if (activeSOSCount > 0)
                       Positioned(
                         right: 4,
                         top: 4,
@@ -839,7 +801,7 @@ class _FamilyConnectScreenState extends State<FamilyConnectScreen> with SingleTi
                           ),
                           child: Center(
                             child: Text(
-                              totalCount > 99 ? '99+' : '$totalCount',
+                              activeSOSCount > 99 ? '99+' : '$activeSOSCount',
                               style: TextStyle(
                                 color: Colors.white,
                                 fontSize: 14,
@@ -949,7 +911,7 @@ class _FamilyConnectScreenState extends State<FamilyConnectScreen> with SingleTi
                         child: Text(
                           AppLocalizations.of(context)!.translate('loading'),
                           style: TextStyle(
-                            fontSize: 12 * textScale,
+                          fontSize: 12 * textScale,
                             color: Colors.white.withOpacity(0.9),
                             fontWeight: FontWeight.w500,
                           ),
@@ -1034,35 +996,25 @@ class _FamilyConnectScreenState extends State<FamilyConnectScreen> with SingleTi
                           builder: (context) => Center(
                             child: Material(
                               type: MaterialType.transparency,
-                                child: Container(
-                                  padding: const EdgeInsets.symmetric(horizontal: 40, vertical: 30),
-                                  decoration: BoxDecoration(
-                                    color: Colors.white,
-                                    borderRadius: BorderRadius.circular(20),
-                                    boxShadow: [
-                                      BoxShadow(
-                                        color: Colors.black.withOpacity(0.05),
-                                        blurRadius: 15,
-                                        offset: const Offset(0, 5),
-                                      )
-                                    ],
-                                  ),
-                                  child: Column(
-                                    mainAxisSize: MainAxisSize.min,
-                                    children: [
-                                      const CircularProgressIndicator(color: Color(0xFF2E96B2)),
-                                      const SizedBox(height: 16),
-                                      Text(
-                                        AppLocalizations.of(context)!.translate('opening_item').replaceAll('{item}', item),
-                                        style: const TextStyle(
-                                          fontSize: 16,
-                                          color: Color(0xFF2E96B2),
-                                          fontWeight: FontWeight.bold,
-                                        ),
-                                      ),
-                                    ],
-                                  ),
+                              child: Container(
+                                padding: const EdgeInsets.all(24),
+                                decoration: BoxDecoration(
+                                  color: Colors.white,
+                                  borderRadius: BorderRadius.circular(16),
+                                  boxShadow: [BoxShadow(color: Colors.black26, blurRadius: 10)],
                                 ),
+                                child: Column(
+                                  mainAxisSize: MainAxisSize.min,
+                                  children: [
+                                    const CircularProgressIndicator(color: Color(0xFF2E96B2)),
+                                    const SizedBox(height: 16),
+                                    Text(
+                                      "Opening ${item}...",
+                                      style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 16, color: Colors.black),
+                                    ),
+                                  ],
+                                ),
+                              ),
                             ),
                           ),
                         );
@@ -1088,56 +1040,56 @@ class _FamilyConnectScreenState extends State<FamilyConnectScreen> with SingleTi
                                 elderlyConnection['id'] ??
                                 '';
 
-                            // Fetch the access level from the elderly's caregiverConnections collection
-                            String fetchedAccessLevel = 'view';
-                            final currentUser = FirebaseAuth.instance.currentUser;
+                              // Fetch the access level from the elderly's caregiverConnections collection
+                              String fetchedAccessLevel = 'view';
+                              final currentUser = FirebaseAuth.instance.currentUser;
 
-                            if (currentUser != null && id.toString().isNotEmpty) {
-                              try {
-                                // Path: users/{elderlyId}/caregiverConnections/{caregiverId}
-                                final accessDoc = await FirebaseFirestore.instance
-                                    .collection('users')
-                                    .doc(id.toString())
-                                    .collection('caregiverConnections')
-                                    .doc(currentUser.uid)
-                                    .get();
+                              if (currentUser != null && id.toString().isNotEmpty) {
+                                try {
+                                  // Path: users/{elderlyId}/caregiverConnections/{caregiverId}
+                                  final accessDoc = await FirebaseFirestore.instance
+                                      .collection('users')
+                                      .doc(id.toString())
+                                      .collection('caregiverConnections')
+                                      .doc(currentUser.uid)
+                                      .get();
 
-                                if (accessDoc.exists) {
-                                  final data = accessDoc.data();
-                                  if (data != null && data.containsKey('accessLevel')) {
-                                    fetchedAccessLevel = data['accessLevel'] ?? 'view';
+                                  if (accessDoc.exists) {
+                                    final data = accessDoc.data();
+                                    if (data != null && data.containsKey('accessLevel')) {
+                                      fetchedAccessLevel = data['accessLevel'] ?? 'view';
+                                    }
                                   }
+                                } catch (e) {
+                                  print("Error fetching access level: $e");
+                                  // Fallback to 'view' if fetch fails
                                 }
-                              } catch (e) {
-                                print("Error fetching access level: $e");
-                                // Fallback to 'view' if fetch fails
                               }
-                            }
 
-                            // Close loading dialog
-                            if (context.mounted) Navigator.of(context, rootNavigator: true).pop();
+                              // Close loading dialog
+                              if (context.mounted) Navigator.of(context, rootNavigator: true).pop();
 
-                            if (id.toString().isNotEmpty) {
-                              Navigator.push(
-                                context,
-                                MaterialPageRoute(
-                                  settings: const RouteSettings(name: 'ElderlyDashboard'),
-                                  builder: (context) => ElderlyMedicationDashboard(
-                                    elderlyId: id.toString(),
-                                    elderlyName: item,
-                                    accessLevel: fetchedAccessLevel,
+                              if (id.toString().isNotEmpty) {
+                                Navigator.push(
+                                  context,
+                                  MaterialPageRoute(
+                                    settings: const RouteSettings(name: 'ElderlyDashboard'),
+                                    builder: (context) => ElderlyMedicationDashboard(
+                                      elderlyId: id.toString(),
+                                      elderlyName: item,
+                                      accessLevel: fetchedAccessLevel,
+                                    ),
                                   ),
-                                ),
-                              );
-                            } else {
-                              ScaffoldMessenger.of(context).showSnackBar(
-                                SnackBar(content: Text("Error: connection ID is missing for $item"), backgroundColor: Colors.red),
-                              );
-                            }
+                                );
+                              } else {
+                                ScaffoldMessenger.of(context).showSnackBar(
+                                  SnackBar(content: Text("Error: connection ID is missing for $item"), backgroundColor: Colors.red),
+                                );
+                              }
                           } else {
                             // Close loading dialog if connection not found
                             if (context.mounted) Navigator.of(context, rootNavigator: true).pop();
-
+                            
                             ScaffoldMessenger.of(context).showSnackBar(
                               SnackBar(content: Text("Error: Could not find data for $item"), backgroundColor: Colors.red),
                             );
@@ -1145,9 +1097,9 @@ class _FamilyConnectScreenState extends State<FamilyConnectScreen> with SingleTi
                         } catch (e) {
                           // Close loading dialog if open
                           try {
-                            Navigator.of(context, rootNavigator: true).pop();
+                            Navigator.of(context, rootNavigator: true).pop(); 
                           } catch (_) {}
-
+                          
                           ScaffoldMessenger.of(context).showSnackBar(
                             SnackBar(content: Text("Navigation Error: $e"), backgroundColor: Colors.red),
                           );
@@ -1171,74 +1123,41 @@ class _FamilyConnectScreenState extends State<FamilyConnectScreen> with SingleTi
 
                   // Settings Option - Moved to Bottom
                   Padding(
-                    padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
-                    child: Container(
-                      decoration: BoxDecoration(
-                        color: Colors.white,
-                        borderRadius: BorderRadius.circular(8),
-                        boxShadow: [
-                          BoxShadow(
-                            color: Colors.black.withOpacity(0.1),
-                            blurRadius: 6,
-                            offset: const Offset(0, 2),
-                          ),
-                        ],
-                      ),
-                      child: ListTile(
-                        leading: Icon(Icons.settings, color: Color(0xFF2E96B2), size: 24 * textScale),
-                        title: Text(
-                          AppLocalizations.of(context)!.translate('settings'),
-                          style: TextStyle(fontSize: 14 * textScale, fontWeight: FontWeight.w600),
+                      padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
+                      child: Container(
+                        decoration: BoxDecoration(
+                          color: Colors.white,
+                          borderRadius: BorderRadius.circular(8),
+                          boxShadow: [
+                            BoxShadow(
+                              color: Colors.black.withOpacity(0.1),
+                              blurRadius: 6,
+                              offset: const Offset(0, 2),
+                            ),
+                          ],
                         ),
-                        trailing: Icon(Icons.chevron_right, color: Colors.grey, size: 24 * textScale),
-                        onTap: () {
-                          Navigator.pop(context);
-                          Navigator.push(
-                            context,
-                            MaterialPageRoute(builder: (context) => const SettingsPage()),
-                          );
-                        },
+                        child: ListTile(
+                          leading: Icon(Icons.settings, color: Color(0xFF2E96B2), size: 24 * textScale),
+                          title: Text(
+                            AppLocalizations.of(context)!.translate('settings'),
+                            style: TextStyle(fontSize: 14 * textScale, fontWeight: FontWeight.w600),
+                          ),
+                          trailing: Icon(Icons.chevron_right, color: Colors.grey, size: 24 * textScale),
+                          onTap: () {
+                            Navigator.pop(context);
+                            Navigator.push(
+                              context,
+                              MaterialPageRoute(builder: (context) => const SettingsPage()),
+                            );
+                          },
+                        ),
                       ),
-                    ),
                   ),
 
                   const SizedBox(height: 20),
                 ],
               ),
             ),
-          ),
-
-          // Settings Option - Always visible
-          Padding(
-              padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
-              child: Container(
-                decoration: BoxDecoration(
-                  color: Colors.white,
-                  borderRadius: BorderRadius.circular(8),
-                  boxShadow: [
-                    BoxShadow(
-                      color: Colors.black.withOpacity(0.05),
-                      blurRadius: 6,
-                      offset: const Offset(0, 2),
-                    ),
-                  ],
-                ),
-                child: ListTile(
-                  leading: Icon(Icons.settings, color: Color(0xFF2E96B2), size: 24 * textScale),
-                  title: Text(
-                    AppLocalizations.of(context)!.translate('settings'),
-                    style: TextStyle(fontSize: 14 * textScale, fontWeight: FontWeight.w600),
-                  ),
-                  trailing: Icon(Icons.chevron_right, color: Colors.grey, size: 24 * textScale),
-                  onTap: () {
-                    Navigator.pop(context);
-                    Navigator.push(
-                      context,
-                      MaterialPageRoute(builder: (context) => const SettingsPage()),
-                    );
-                  },
-                ),
-              ),
           ),
 
           // Fixed height logout button
@@ -1404,7 +1323,7 @@ class _FamilyConnectScreenState extends State<FamilyConnectScreen> with SingleTi
             Padding(
               padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
               child: Text(
-                AppLocalizations.of(context)!.translate('more_items').replaceAll('{count}', (items.length - 5).toString()),
+                "+ ${items.length - 5} more...",
                 style: TextStyle(
                   fontSize: 14 * textScale,
                   color: Colors.grey[600],
@@ -1598,47 +1517,32 @@ class _FamilyConnectScreenState extends State<FamilyConnectScreen> with SingleTi
                     ),
                   )
                       : Center(
-                    child: Padding(
-                      padding: EdgeInsets.symmetric(horizontal: 8, vertical: 8),
-                      child: Column(
-                        mainAxisAlignment: MainAxisAlignment.center,
-                        mainAxisSize: MainAxisSize.min,
-                        children: [
-                          Icon(
-                            _isSOSActive ? Icons.check_circle : Icons.emergency,
+                    child: Column(
+                      mainAxisAlignment: MainAxisAlignment.center,
+                      children: [
+                        Icon(
+                          _isSOSActive ? Icons.check_circle : Icons.emergency,
+                          color: Colors.white,
+                          size: 40,
+                        ),
+                        SizedBox(height: 8),
+                        Text(
+                          _isSOSActive ? AppLocalizations.of(context)!.translate('sos_active') : AppLocalizations.of(context)!.translate('sos_btn'),
+                          style: TextStyle(
                             color: Colors.white,
-                            size: _isSOSActive ? 36 : 40,
+                            fontSize: _isSOSActive ? 18 : 24,
+                            fontWeight: FontWeight.bold,
                           ),
-                          SizedBox(height: _isSOSActive ? 4 : 8),
-                          FittedBox(
-                            fit: BoxFit.scaleDown,
-                            child: Text(
-                              _isSOSActive ? AppLocalizations.of(context)!.translate('sos_active') : AppLocalizations.of(context)!.translate('sos_btn'),
-                              style: TextStyle(
-                                color: Colors.white,
-                                fontSize: _isSOSActive ? 16 : 24,
-                                fontWeight: FontWeight.bold,
-                              ),
-                              textAlign: TextAlign.center,
+                        ),
+                        if (_isSOSActive)
+                          Text(
+                            AppLocalizations.of(context)!.translate('tap_to_cancel'),
+                            style: TextStyle(
+                              color: Colors.white.withOpacity(0.9),
+                              fontSize: 12,
                             ),
                           ),
-                          if (_isSOSActive)
-                            Padding(
-                              padding: EdgeInsets.only(top: 2),
-                              child: FittedBox(
-                                fit: BoxFit.scaleDown,
-                                child: Text(
-                                  AppLocalizations.of(context)!.translate('tap_to_cancel'),
-                                  style: TextStyle(
-                                    color: Colors.white.withOpacity(0.9),
-                                    fontSize: 10,
-                                  ),
-                                  textAlign: TextAlign.center,
-                                ),
-                              ),
-                            ),
-                        ],
-                      ),
+                      ],
                     ),
                   ),
                 ),

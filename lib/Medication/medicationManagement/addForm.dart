@@ -207,17 +207,11 @@ class _MedFormPageState extends State<MedFormPage> {
       backgroundColor: Colors.white,
       body: Stack(
         children: [
-          // Blue Header Background
+          // Blue background
           Container(
             height: 250,
             width: double.infinity,
-            decoration: const BoxDecoration(
-              gradient: LinearGradient(
-                colors: [Color(0xFF2E96B2), Color(0xFF3AA8C6)],
-                begin: Alignment.topLeft,
-                end: Alignment.bottomRight,
-              ),
-            ),
+            color: const Color(0xFF2E96B2),
           ),
           SafeArea(
             child: Column(
@@ -263,7 +257,7 @@ class _MedFormPageState extends State<MedFormPage> {
                                 overflow: TextOverflow.ellipsis,
                                 style: TextStyle(
                                   color: Colors.white,
-                                  fontSize: 26, // Slightly reduced to fit better
+                                  fontSize: 24, // Slightly reduced to fit better
                                   fontWeight: FontWeight.bold,
                                 ),
                               ),
