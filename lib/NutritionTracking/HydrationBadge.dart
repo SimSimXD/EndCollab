@@ -26,6 +26,7 @@ class _HydrationBadgePageState extends State<HydrationBadgePage> {
   String _todayStr = '';
   int _hydrationStreak = 0;
   int _maxStreak = 0;
+  bool _goalMetToday = false; // Add this flag
 
   @override
   void initState() {
@@ -53,6 +54,7 @@ class _HydrationBadgePageState extends State<HydrationBadgePage> {
         _currentIntake = data['currentIntake'] as int? ?? 0;
         _hydrationStreak = data['currentStreak'] as int? ?? 0;
         _maxStreak = data['maxStreak'] as int? ?? 0;
+        _goalMetToday = data['goalMetToday'] as bool? ?? false; // Load this flag
 
         // Check if we need to update streak (for new day)
         await _checkAndUpdateStreak(user.uid, data);
@@ -162,8 +164,6 @@ class _HydrationBadgePageState extends State<HydrationBadgePage> {
       final lastGoalMet = userData['lastGoalMet'] as String?;
       final currentStreak = userData['currentStreak'] as int? ?? 0;
       final goalMetToday = userData['goalMetToday'] as bool? ?? false;
-      final currentIntake = userData['currentIntake'] as int? ?? 0;
-      final dailyGoal = userData['dailyWaterGoal'] as int? ?? 2000;
 
       // Check if we need to reset for new day
       final lastReset = userData['lastDailyReset'] as Timestamp?;
@@ -178,42 +178,23 @@ class _HydrationBadgePageState extends State<HydrationBadgePage> {
       }
 
       if (shouldReset) {
-        //reset daily intake
-        await _firestore.collection('users').doc(userId).update({
-          'currentIntake': 0,
-          'goalMetToday': false,
-          'lastDailyReset': FieldValue.serverTimestamp(),
-        });
+        // Only reset daily intake if it's a new day
+        // Don't update streak here - it should only be updated when goal is met/missed
+        print("🔄 New day detected in badge page");
 
+        // Note: We don't reset intake or streak here because the HydrationTrackerPage
+        // already handles this. We just update our local state to match
         if (mounted) {
-          setState(() {
-            _currentIntake = 0;
-          });
-        }
-
-        print("🔄 Daily progress reset for new day");
-
-        // Check if streak should be reset (user missed yesterday's goal)
-        if (lastGoalMet != null) {
-          final lastGoalDate = _stringToDate(lastGoalMet);
-          final daysDifference = today.difference(lastGoalDate).inDays;
-
-          if (daysDifference > 1) {
-            // User missed a day - reset streak
-            await _firestore.collection('users').doc(userId).update({
-              'currentStreak': 0,
-            });
-
-            if (mounted) {
-              setState(() {
-                _hydrationStreak = 0;
-              });
-            }
-
-            print("🔄 Streak reset due to missed day");
-          }
+          // Refresh data to get current state
+          await _loadData();
         }
       }
+
+      // Important: Streak should only be reset when:
+      // 1. It's a new day AND
+      // 2. The user didn't meet their goal yesterday AND
+      // 3. They had a streak going
+      // But this logic should be consistent with HydrationTrackerPage
 
     } catch (e) {
       print('Error checking streak: $e');
@@ -289,8 +270,10 @@ class _HydrationBadgePageState extends State<HydrationBadgePage> {
           target = 1.0;
         }
         else if (challengeId == 'consistency_streak') {
+          // Use the actual streak from database
           progress = _hydrationStreak.toDouble();
           target = 3.0;
+          print("DEBUG consistency_streak: progress=$progress, target=$target, unlocked=$isUnlocked");
         }
 
         return {
@@ -374,6 +357,8 @@ class _HydrationBadgePageState extends State<HydrationBadgePage> {
       print("Checking daily badge unlocks...");
       print("Current intake: $_currentIntake ml");
       print("Daily goal: $_dailyGoal ml");
+      print("Hydration streak: $_hydrationStreak days");
+      print("Goal met today: $_goalMetToday");
       print("Progress: ${(_currentIntake / _dailyGoal * 100).toStringAsFixed(1)}%");
 
       // Create a copy to avoid modification during iteration
@@ -413,7 +398,9 @@ class _HydrationBadgePageState extends State<HydrationBadgePage> {
           shouldUnlock = (now.hour < 12 && _currentIntake > 0) && progress >= target;
         }
         else if (challengeId == 'consistency_streak') {
-          shouldUnlock = progress >= target && target > 0;
+          // Streak should be 3 or more to unlock
+          shouldUnlock = _hydrationStreak >= 3;
+          print("consistency_streak: streak=$_hydrationStreak, shouldUnlock=$shouldUnlock");
         }
 
         if (shouldUnlock) {
@@ -738,6 +725,8 @@ class _HydrationBadgePageState extends State<HydrationBadgePage> {
                         Text(
                           challenge['id'] == 'glass_collector'
                               ? "${progress.toInt()} glasses"
+                              : challenge['id'] == 'consistency_streak'
+                              ? "$_hydrationStreak days"
                               : "${progress.toInt()}ml",
                           style: TextStyle(
                             fontSize: 12,
@@ -827,11 +816,12 @@ class _HydrationBadgePageState extends State<HydrationBadgePage> {
                             "Achievements",
                             style: TextStyle(
                               color: Colors.white,
-                              fontSize: 24,
+                              fontSize: 22,
                               fontWeight: FontWeight.bold,
                             ),
                           ),
                         ),
+
                         // Refresh Button with loading state
                         _isLoading
                             ? Padding(
@@ -871,10 +861,10 @@ class _HydrationBadgePageState extends State<HydrationBadgePage> {
                     Padding(
                       padding: const EdgeInsets.only(bottom: 8),
                       child: Text(
-                        "Current: $_currentIntake ml | Goal: $_dailyGoal ml",
+                        "Current: $_currentIntake ml | Goal: $_dailyGoal ml | Streak: $_hydrationStreak days",
                         style: TextStyle(
                           color: Colors.white.withOpacity(0.8),
-                          fontSize: 12,
+                          fontSize: 13,
                         ),
                       ),
                     ),

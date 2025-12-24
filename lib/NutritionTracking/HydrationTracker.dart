@@ -683,7 +683,7 @@ class _HydrationTrackerPageState extends State<HydrationTrackerPage> with Widget
                                 icon: Icon(
                                   Icons.emoji_events_outlined,
                                   color: Colors.white,
-                                  size: 22,
+                                  size: 25,
                                 ),
                                 onPressed: () {
                                   Navigator.push(
@@ -709,7 +709,7 @@ class _HydrationTrackerPageState extends State<HydrationTrackerPage> with Widget
                                 icon: Icon(
                                   Icons.settings_outlined,
                                   color: Colors.white,
-                                  size: 22,
+                                  size: 25,
                                 ),
                                 onPressed: () {
                                   Navigator.push(
