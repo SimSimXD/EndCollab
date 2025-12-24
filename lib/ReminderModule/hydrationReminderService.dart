@@ -8,87 +8,53 @@ class HydrationReminderService {
 
   final NotificationService _notifier = NotificationService();
 
-  static const int _reminderHourMorning = 15; // 3 PM
-  static const int _reminderMinuteMorning = 0;
-  static const int _notificationIdMorning = 88888;
-
-  static const int _reminderHourEvening = 18; // 6 PM
-  static const int _reminderMinuteEvening = 0;
-  static const int _notificationIdEvening = 88889;
+  static const int _reminderHour = 15;
+  static const int _reminderMinute = 0;
+  static const int _notificationId = 88888;
 
   Future<void> updateReminder(int currentIntake, int dailyGoal) async {
     final int remaining = dailyGoal - currentIntake;
     final DateTime now = DateTime.now();
 
-    final DateTime scheduledTimeMorning = DateTime(
+    DateTime scheduledTime = DateTime(
       now.year,
       now.month,
       now.day,
-      _reminderHourMorning,
-      _reminderMinuteMorning,
+      _reminderHour,
+      _reminderMinute,
     );
 
-    final DateTime scheduledTimeEvening = DateTime(
-      now.year,
-      now.month,
-      now.day,
-      _reminderHourEvening,
-      _reminderMinuteEvening,
-    );
-
+    // Case A: Goal met? Cancel.
     if (remaining <= 0) {
-      print("💧 Hydration: Goal met ($currentIntake/$dailyGoal). Cancelling reminders.");
-      await _notifier.cancel(_notificationIdMorning);
-      await _notifier.cancel(_notificationIdEvening);
+      print("💧 Hydration: Goal met ($currentIntake/$dailyGoal). Cancelling reminder.");
+      await _notifier.cancel(_notificationId);
       return;
     }
 
-    if (now.isBefore(scheduledTimeMorning)) {
-      final payloadMorning = {
-        'type': 'reminder',
-        'subtype': 'hydration',
-        'medication': 'Hydration Check',
-        'dosage': '$remaining ml remaining',
-        'time': '3:00 PM',
-        'notificationId': _notificationIdMorning,
-        'reminderId': 'hydration_check_morning',
-      };
-
-      await _notifier.scheduleReminder(
-        id: _notificationIdMorning,
-        title: "Hydration Check",
-        body: "You have $remaining ml left to reach your goal!",
-        scheduledTime: scheduledTimeMorning,
-        payload: payloadMorning,
-      );
-
-      print("💧 Hydration: Scheduled for 3:00 PM (Remaining: $remaining ml)");
-    } else {
-      print("💧 Hydration: 3:00 PM already passed or will not be scheduled.");
+    // Case B: Past 3 PM?
+    if (now.isAfter(scheduledTime)) {
+      print("💧 Hydration: It is past 3 PM. No reminder set for today.");
+      return;
     }
 
-    if (now.isBefore(scheduledTimeEvening)) {
-      final payloadEvening = {
-        'type': 'reminder',
-        'subtype': 'hydration',
-        'medication': 'Hydration Check',
-        'dosage': '$remaining ml remaining',
-        'time': '6:00 PM',
-        'notificationId': _notificationIdEvening,
-        'reminderId': 'hydration_check_evening',
-      };
+    // --- SCHEDULE ---
+    final Map<String, dynamic> payload = {
+      'type': 'reminder',
+      'subtype': 'hydration', // <--- NEW: Tells the dialog to show Water UI
+      'medication': 'Hydration Check',
+      'dosage': '$remaining ml remaining',
+      'time': '3:00 PM',
+      'id': 'hydration_check'
+    };
 
-      await _notifier.scheduleReminder(
-        id: _notificationIdEvening,
-        title: "Hydration Check",
-        body: "You have $remaining ml left to reach your goal!",
-        scheduledTime: scheduledTimeEvening,
-        payload: payloadEvening,
-      );
+    await _notifier.scheduleReminder(
+      id: _notificationId,
+      title: "Hydration Check",
+      body: "You have $remaining ml left to reach your goal!",
+      scheduledTime: scheduledTime,
+      payload: payload,
+    );
 
-      print("💧 Hydration: Scheduled for 6:00 PM (Remaining: $remaining ml)");
-    } else {
-      print("💧 Hydration: 6:00 PM already passed or will not be scheduled.");
-    }
+    print("💧 Hydration: Scheduled for 3:00 PM (Remaining: $remaining ml)");
   }
 }

@@ -5,8 +5,6 @@ import 'reminderRepository.dart';
 import 'reminderModel.dart';
 import 'notificationService.dart';
 import 'safetyNet.dart';
-import 'package:cloud_firestore/cloud_firestore.dart';
-import 'package:firebase_auth/firebase_auth.dart';
 
 class NotificationDialog extends StatefulWidget {
   final Map<String, dynamic> data;
@@ -49,8 +47,6 @@ class _NotificationDialogState extends State<NotificationDialog> {
     final data = widget.data;
     final bool isHydration = data['subtype'] == 'hydration';
     final bool isPreview = data['isPreview'] == true;
-    final bool isMissed = data['type'] == 'missed';
-    final bool isLowStock = data['type'] == 'low_stock';
 
     // --- DETERMINE BRANDING ---
     IconData headerIcon;
@@ -58,10 +54,12 @@ class _NotificationDialogState extends State<NotificationDialog> {
     String titleText;
     String bodyText;
 
+    // 1. Check for User-Customized Design (Passed via Payload from Repository)
     Color? customColor;
     if (data['color'] != null) {
       customColor = Color(data['color']);
     }
+
     IconData? customIcon;
     if (data['icon'] != null) {
       customIcon = IconData(data['icon'], fontFamily: 'MaterialIcons');
@@ -69,7 +67,7 @@ class _NotificationDialogState extends State<NotificationDialog> {
 
     // --- LOGIC TREE ---
 
-    // A. Confirmation States
+    // A. Confirmation States (Highest Priority - Overrides custom logos for clarity)
     if (_isConfirmingSkip) {
       gradientColors = [Colors.orange, Colors.orangeAccent];
       headerIcon = Icons.question_mark_rounded;
@@ -81,34 +79,27 @@ class _NotificationDialogState extends State<NotificationDialog> {
       titleText = "Confirm Intake";
       bodyText = "Did you just take your medication?";
     }
-    // B. Low Stock Warning (NEW)
-    else if (isLowStock) {
-      gradientColors = [Colors.orange, Colors.deepOrangeAccent];
-      headerIcon = Icons.inventory_2_rounded;
-      titleText = data['title'] ?? "Low Stock Alert";
-      bodyText = data['body'] ?? "Please refill your medication.";
-    }
-    // C. Missed Dose
-    else if (isMissed) {
-      gradientColors = [Colors.redAccent, Colors.red];
-      headerIcon = Icons.event_busy;
-      titleText = "Missed: ${data['medication']}";
-      bodyText = "This dose was automatically logged as missed.";
-    }
-    // D. Hydration
+    // B. Hydration
     else if (isHydration) {
       gradientColors = [Colors.blue, Colors.lightBlueAccent];
       headerIcon = Icons.water_drop_rounded;
       titleText = data['medication'] ?? "Hydration Check";
       bodyText = data['dosage'] ?? "Stay hydrated!";
     }
-    // E. Standard Reminder
+    // C. Medication (Default or Custom)
     else {
       if (customColor != null) {
-        gradientColors = [customColor, customColor.withOpacity(0.7)];
+        // Use the user's selected color with a gradient effect
+        gradientColors = [
+          customColor,
+          customColor.withOpacity(0.7) // Lighter shade for gradient
+        ];
       } else {
+        // Fallback to App Theme Teal
         gradientColors = [_defaultTeal, const Color(0xFF3AA8C6)];
       }
+
+      // Use user's selected icon or fallback
       headerIcon = customIcon ?? Icons.medication_rounded;
       titleText = data['medication'] ?? "Medication Reminder";
       bodyText = data['dosage'] ?? "Time to take your meds";
@@ -122,14 +113,14 @@ class _NotificationDialogState extends State<NotificationDialog> {
         backgroundColor: Colors.transparent,
         elevation: 0,
         child: Container(
-          constraints: const BoxConstraints(maxWidth: 400),
           decoration: BoxDecoration(
             color: Colors.white,
             borderRadius: BorderRadius.circular(24),
             boxShadow: [
               BoxShadow(
                 color: Colors.black.withOpacity(0.15),
-                blurRadius: 20, offset: const Offset(0, 10),
+                blurRadius: 20,
+                offset: const Offset(0, 10),
               ),
             ],
           ),
@@ -141,7 +132,9 @@ class _NotificationDialogState extends State<NotificationDialog> {
               child: Column(
                 mainAxisSize: MainAxisSize.min,
                 children: [
+                  // --- BRANDED LOGO ---
                   _buildBrandedLogo(headerIcon, gradientColors),
+
                   const SizedBox(height: 24),
 
                   if (isPreview)
@@ -156,53 +149,24 @@ class _NotificationDialogState extends State<NotificationDialog> {
                       child: Text("PREVIEW MODE", style: TextStyle(color: Colors.orange.shade800, fontSize: 11, fontWeight: FontWeight.bold)),
                     ),
 
-                  // --- MEDICATION NAME ---
                   Text(
                     titleText,
                     textAlign: TextAlign.center,
-                    maxLines: 2,
-                    overflow: TextOverflow.ellipsis,
-                    style: const TextStyle(
-                        fontSize: 26, // Increased from 22
-                        fontWeight: FontWeight.bold,
-                        color: Colors.black87,
-                        height: 1.2
-                    ),
+                    style: const TextStyle(fontSize: 22, fontWeight: FontWeight.bold, color: Colors.black87, height: 1.2),
                   ),
-                  const SizedBox(height: 16), // More breathing room
-
-                  // --- BODY MESSAGE ---
+                  const SizedBox(height: 12),
                   Text(
                     bodyText,
                     textAlign: TextAlign.center,
-                    maxLines: 3,
-                    overflow: TextOverflow.ellipsis,
-                    style: TextStyle(
-                        fontSize: 18, // Increased from 16
-                        color: Colors.grey[700], // Slightly darker for readability
-                        height: 1.5,
-                        fontWeight: FontWeight.w500
-                    ),
+                    style: TextStyle(fontSize: 16, color: Colors.grey[600], height: 1.4),
                   ),
 
-                  // --- SCHEDULED TIME ---
-                  if (!_isConfirmingSkip && !_isConfirmingTaken && !isHydration && !isLowStock && !isMissed)
+                  if (!_isConfirmingSkip && !_isConfirmingTaken && !isHydration)
                     Padding(
-                      padding: const EdgeInsets.only(top: 12.0),
-                      child: Container(
-                        padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 6),
-                        decoration: BoxDecoration(
-                          color: Colors.grey[100],
-                          borderRadius: BorderRadius.circular(20),
-                        ),
-                        child: Text(
-                          data['time'] ?? 'Now',
-                          style: TextStyle(
-                              fontSize: 16, // Increased from 14
-                              fontWeight: FontWeight.bold,
-                              color: Colors.grey[600] // Darker contrast
-                          ),
-                        ),
+                      padding: const EdgeInsets.only(top: 8.0),
+                      child: Text(
+                        data['time'] ?? 'Now',
+                        style: TextStyle(fontSize: 14, fontWeight: FontWeight.w600, color: Colors.grey[400]),
                       ),
                     ),
 
@@ -210,18 +174,14 @@ class _NotificationDialogState extends State<NotificationDialog> {
 
                   if (_isProcessing)
                     const CircularProgressIndicator()
-                  else if (isLowStock)
-                    _buildLowStockActions() // <--- Show Simple "Okay" Button
-                  else if (isMissed)
-                      _buildMissedActions()
-                    else if (isHydration)
-                        _buildHydrationActions(primaryAccent)
-                      else if (_isConfirmingSkip)
-                          _buildSkipConfirmationActions()
-                        else if (_isConfirmingTaken)
-                            _buildTakenConfirmationActions()
-                          else
-                            _buildMainMedicationActions(primaryAccent),
+                  else if (isHydration)
+                    _buildHydrationActions(primaryAccent)
+                  else if (_isConfirmingSkip)
+                      _buildSkipConfirmationActions()
+                    else if (_isConfirmingTaken)
+                        _buildTakenConfirmationActions()
+                      else
+                        _buildMainMedicationActions(primaryAccent),
                 ],
               ),
             ),
@@ -231,12 +191,15 @@ class _NotificationDialogState extends State<NotificationDialog> {
     );
   }
 
+  // --- THE "SQUIRCLE" LOGO GENERATOR ---
+  // This shape matches the style of your Add Medication buttons and Hydration Badge
   Widget _buildBrandedLogo(IconData icon, List<Color> colors) {
     return Container(
-      width: 100, // Increased from 72
-      height: 100, // Increased from 72
+      width: 72,
+      height: 72,
       decoration: BoxDecoration(
-        borderRadius: BorderRadius.circular(28), // Slightly more rounded
+        // Radius 24 creates the smooth "Squircle" look
+        borderRadius: BorderRadius.circular(24),
         gradient: LinearGradient(
           colors: colors,
           begin: Alignment.topLeft,
@@ -245,35 +208,18 @@ class _NotificationDialogState extends State<NotificationDialog> {
         boxShadow: [
           BoxShadow(
             color: colors.first.withOpacity(0.3),
-            blurRadius: 15,
-            offset: const Offset(0, 8),
+            blurRadius: 12,
+            offset: const Offset(0, 6),
           ),
         ],
       ),
       child: Center(
-        child: Icon(icon, size: 48, color: Colors.white), // Increased from 32
+        child: Icon(icon, size: 32, color: Colors.white),
       ),
     );
   }
 
   // --- ACTIONS ---
-
-  Widget _buildLowStockActions() {
-    return SizedBox(
-      width: double.infinity,
-      child: ElevatedButton(
-        onPressed: () => Navigator.pop(context),
-        style: ElevatedButton.styleFrom(
-          backgroundColor: Colors.orange,
-          foregroundColor: Colors.white,
-          padding: const EdgeInsets.symmetric(vertical: 16),
-          shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
-          elevation: 0,
-        ),
-        child: const Text("Okay, I'll Refill", style: TextStyle(fontSize: 16, fontWeight: FontWeight.bold)),
-      ),
-    );
-  }
 
   Widget _buildHydrationActions(Color color) {
     return SizedBox(
@@ -289,33 +235,6 @@ class _NotificationDialogState extends State<NotificationDialog> {
         ),
         child: const Text("Got it, I'll drink!", style: TextStyle(fontSize: 16, fontWeight: FontWeight.bold)),
       ),
-    );
-  }
-
-  Widget _buildMissedActions() {
-    return Column(
-      children: [
-        SizedBox(
-          width: double.infinity,
-          child: ElevatedButton(
-            onPressed: () => Navigator.pop(context),
-            style: ElevatedButton.styleFrom(
-              backgroundColor: Colors.grey[200],
-              foregroundColor: Colors.black87,
-              padding: const EdgeInsets.symmetric(vertical: 16),
-              shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
-              elevation: 0,
-            ),
-            child: const Text("Dismiss", style: TextStyle(fontSize: 16, fontWeight: FontWeight.bold)),
-          ),
-        ),
-        const SizedBox(height: 12),
-        TextButton(
-          onPressed: () => setState(() => _isConfirmingTaken = true),
-          style: TextButton.styleFrom(foregroundColor: Colors.grey[600]),
-          child: const Text("Actually, I took it"),
-        ),
-      ],
     );
   }
 
@@ -447,168 +366,64 @@ class _NotificationDialogState extends State<NotificationDialog> {
     }
 
     try {
-      // CRITICAL FIX: Cancel the notification FIRST before any other operations
-      final notificationId = widget.data['notificationId'] as int?;
-      if (notificationId != null) {
-        // Cancel both the system alarm AND acknowledge in-app timer
-        await _notifier.cancel(notificationId); // This calls acknowledgeNotification internally
-        print("✅ Cancelled notification ID: $notificationId");
-      }
+      final log = AdherenceLog(
+        id: DateTime.now().millisecondsSinceEpoch.toString(),
+        reminderId: widget.data['id'] ?? 'unknown',
+        reminderName: widget.data['medication'] ?? 'Unknown Med',
+        scheduledTime: DateTime.now(),
+        actualTime: DateTime.now(),
+        status: status,
+        createdAt: DateTime.now(),
+      );
 
-      // Now handle the medication logic
+      await _repository.logAdherence(log);
+
       if (status == 'Taken' && widget.data['id'] != null) {
-        // Acknowledge in safety net
         await _safetyNet.acknowledgeNotification(widget.data['id']);
-
-        // Decrease stock
         await _repository.decreaseMedicationStock(widget.data['id']);
-
-        print("✅ Medication marked as taken and stock updated");
       }
 
       if (mounted) Navigator.pop(context);
     } catch (e) {
-      print("Error in _handleAction: $e");
+      print("Error: $e");
       setState(() => _isProcessing = false);
     }
   }
 
   void _showSnoozeOptions() {
-    // 1. Local state for the selected option
-    int? selectedMinutes;
-
     showModalBottomSheet(
       context: context,
       backgroundColor: Colors.white,
-      isScrollControlled: true, // Prevents overflow on small screens
-      shape: const RoundedRectangleBorder(
-          borderRadius: BorderRadius.vertical(top: Radius.circular(24))
-      ),
+      shape: const RoundedRectangleBorder(borderRadius: BorderRadius.vertical(top: Radius.circular(24))),
       builder: (ctx) {
-        // 2. StatefulBuilder allows the sheet to update its own UI (selection highlights)
-        return StatefulBuilder(
-          builder: (BuildContext context, StateSetter setSheetState) {
-            return SafeArea(
-              child: SingleChildScrollView(
-                child: Padding(
-                  padding: const EdgeInsets.all(24.0),
-                  child: Column(
-                    mainAxisSize: MainAxisSize.min,
-                    children: [
-                      // Handle Bar
-                      Container(
-                        width: 40, height: 4,
-                        margin: const EdgeInsets.only(bottom: 24),
-                        decoration: BoxDecoration(
-                            color: Colors.grey[300],
-                            borderRadius: BorderRadius.circular(2)
-                        ),
-                      ),
-
-                      const Text(
-                          "Snooze for...",
-                          style: TextStyle(fontSize: 20, fontWeight: FontWeight.bold)
-                      ),
-                      const SizedBox(height: 24),
-
-                      // 3. Selection List (5, 10, 15, 20 minutes)
-                      ...[5, 10, 15, 20].map((mins) {
-                        final bool isSelected = selectedMinutes == mins;
-                        return Padding(
-                          padding: const EdgeInsets.only(bottom: 12),
-                          child: InkWell(
-                            onTap: () {
-                              setSheetState(() {
-                                selectedMinutes = mins;
-                              });
-                            },
-                            borderRadius: BorderRadius.circular(12),
-                            child: Container(
-                              padding: const EdgeInsets.symmetric(vertical: 16, horizontal: 20),
-                              decoration: BoxDecoration(
-                                color: isSelected ? _defaultTeal.withOpacity(0.1) : Colors.grey[50],
-                                borderRadius: BorderRadius.circular(12),
-                                border: Border.all(
-                                    color: isSelected ? _defaultTeal : Colors.grey.shade200,
-                                    width: isSelected ? 2 : 1
-                                ),
-                              ),
-                              child: Row(
-                                children: [
-                                  Icon(
-                                      Icons.timer_outlined,
-                                      color: isSelected ? _defaultTeal : Colors.grey[600]
-                                  ),
-                                  const SizedBox(width: 16),
-                                  Expanded(
-                                    child: Text(
-                                        "$mins minutes",
-                                        style: TextStyle(
-                                            fontSize: 16,
-                                            fontWeight: FontWeight.w600,
-                                            color: isSelected ? _defaultTeal : Colors.black87
-                                        )
-                                    ),
-                                  ),
-                                  // Radio selection indicator
-                                  Icon(
-                                    isSelected ? Icons.radio_button_checked : Icons.radio_button_unchecked,
-                                    color: isSelected ? _defaultTeal : Colors.grey[400],
-                                  ),
-                                ],
-                              ),
-                            ),
-                          ),
-                        );
-                      }).toList(),
-
-                      const SizedBox(height: 16),
-
-                      // 4. Confirm Button (Disabled until selection)
-                      SizedBox(
-                        width: double.infinity,
-                        child: ElevatedButton(
-                          onPressed: selectedMinutes == null
-                              ? null // Disable if nothing selected
-                              : () {
-                            Navigator.pop(ctx);
-                            _confirmSnooze(selectedMinutes!);
-                          },
-                          style: ElevatedButton.styleFrom(
-                            backgroundColor: _defaultTeal,
-                            foregroundColor: Colors.white,
-                            disabledBackgroundColor: Colors.grey[300],
-                            disabledForegroundColor: Colors.grey[500],
-                            padding: const EdgeInsets.symmetric(vertical: 16),
-                            shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
-                            elevation: 0,
-                          ),
-                          child: const Text(
-                              "Snooze Reminder",
-                              style: TextStyle(fontSize: 16, fontWeight: FontWeight.bold)
-                          ),
-                        ),
-                      ),
-
-                      const SizedBox(height: 12),
-
-                      // Cancel Button
-                      SizedBox(
-                        width: double.infinity,
-                        child: TextButton(
-                          onPressed: () => Navigator.pop(ctx),
-                          child: const Text(
-                              "Cancel",
-                              style: TextStyle(fontSize: 16, fontWeight: FontWeight.bold, color: Colors.grey)
-                          ),
-                        ),
-                      ),
-                    ],
+        return SafeArea(
+          child: Padding(
+            padding: const EdgeInsets.all(24.0),
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                Container(
+                  width: 40, height: 4,
+                  margin: const EdgeInsets.only(bottom: 24),
+                  decoration: BoxDecoration(color: Colors.grey[300], borderRadius: BorderRadius.circular(2)),
+                ),
+                const Text("Snooze for...", style: TextStyle(fontSize: 20, fontWeight: FontWeight.bold)),
+                const SizedBox(height: 24),
+                _snoozeTile(ctx, 5),
+                _snoozeTile(ctx, 10),
+                _snoozeTile(ctx, 30),
+                _snoozeTile(ctx, 60),
+                const SizedBox(height: 16),
+                SizedBox(
+                  width: double.infinity,
+                  child: TextButton(
+                    onPressed: () => Navigator.pop(ctx),
+                    child: const Text("Cancel", style: TextStyle(fontSize: 16, fontWeight: FontWeight.bold, color: Colors.grey)),
                   ),
                 ),
-              ),
-            );
-          },
+              ],
+            ),
+          ),
         );
       },
     );
@@ -634,13 +449,8 @@ class _NotificationDialogState extends State<NotificationDialog> {
             children: [
               Icon(Icons.timer_outlined, color: _defaultTeal),
               const SizedBox(width: 16),
-              // FIX: Wrap text in Expanded so it doesn't push the arrow off-screen
-              Expanded(
-                child: Text(
-                    "$minutes minutes",
-                    style: const TextStyle(fontSize: 16, fontWeight: FontWeight.w600)
-                ),
-              ),
+              Text("$minutes minutes", style: const TextStyle(fontSize: 16, fontWeight: FontWeight.w600)),
+              const Spacer(),
               Icon(Icons.arrow_forward_ios, size: 16, color: Colors.grey[400]),
             ],
           ),
@@ -648,7 +458,6 @@ class _NotificationDialogState extends State<NotificationDialog> {
       ),
     );
   }
-
 
   Future<void> _confirmSnooze(int minutes) async {
     final bool isPreview = widget.data['isPreview'] == true;
@@ -658,42 +467,12 @@ class _NotificationDialogState extends State<NotificationDialog> {
       return;
     }
     final scheduledTime = DateTime.now().add(Duration(minutes: minutes));
-    // generate a stable notification id for the snooze instance
-    final int notificationId = DateTime.now().millisecondsSinceEpoch.remainder(1000000000);
-    // ensure the payload contains the notificationId and reminderId so cancel will work
-    final Map<String, dynamic> payloadWithId = Map<String, dynamic>.from(widget.data);
-    payloadWithId['notificationId'] = notificationId;
-    payloadWithId['reminderId'] = payloadWithId['reminderId'] ?? payloadWithId['id'];
-
-    // Persist a pendingNotifications doc so SafetyNet can monitor snoozes
-    try {
-      final user = FirebaseAuth.instance.currentUser;
-      if (user != null) {
-        final pending = PendingNotification(
-          reminderId: payloadWithId['reminderId'] ?? 'unknown',
-          reminderName: payloadWithId['medication'] ?? 'Reminder',
-          dosage: payloadWithId['dosage'] ?? '',
-          scheduledTime: scheduledTime,
-          isCritical: payloadWithId['isCritical'] == true,
-          notificationId: notificationId,
-          createdAt: DateTime.now(),
-        );
-        await FirebaseFirestore.instance
-            .collection('users')
-            .doc(user.uid)
-            .collection('pendingNotifications')
-            .add(pending.toMap());
-      }
-    } catch (e) {
-      print("⚠️ Failed to persist snooze pendingNotification: $e");
-    }
-
     await _notifier.scheduleReminder(
-      id: notificationId,
+      id: DateTime.now().millisecondsSinceEpoch % 100000,
       title: "Snoozed: ${widget.data['medication']}",
       body: "Time to take your medication.",
       scheduledTime: scheduledTime,
-      payload: payloadWithId,
+      payload: widget.data,
     );
     if (mounted) Navigator.pop(context);
   }
