@@ -15,7 +15,7 @@ class SafetyNetService {
   Timer? _safetyNetTimer;
 
   // --- CONFIGURATION ---
-  static const Duration acknowledgmentWindow = Duration(minutes: 17);
+  static const Duration acknowledgmentWindow = Duration(minutes: 20);
   static const Duration persistentInterval = Duration(minutes: 5);
   static const int maxPersistentRetries = 3;
 
@@ -25,12 +25,25 @@ class SafetyNetService {
       _checkPendingNotifications();
     });
     print("🛡️ Safety Net: Monitoring started.");
+
+    // Show an in-app persistent indicator so the UI (if subscribed) can reflect background monitoring.
+    NotificationService().showPersistentNotification(
+      id: 999999, // stable id reserved for the service
+      title: "CareCompanion active",
+      body: "Background monitoring is running",
+      payload: {'type': 'service', 'service': 'safetynet'},
+    );
+
+    // NOTE: Do NOT cancel here — cancellation belongs in stopMonitoring()
   }
 
   void stopMonitoring() {
     _safetyNetTimer?.cancel();
+    // Cancel the persistent in-app indicator when monitoring stops
+    NotificationService().cancelPersistentNotification(999999);
   }
 
+  // ... rest of file unchanged ...
   Future<void> _checkPendingNotifications() async {
     final user = FirebaseAuth.instance.currentUser;
     if (user == null) return;
@@ -43,15 +56,38 @@ class SafetyNetService {
         .collection('pendingNotifications')
         .get();
 
+    // Replace the start of the loop handling each pending doc with the resilient scheduledTime parsing
     for (var doc in snapshot.docs) {
       final data = doc.data();
-      final DateTime scheduledTime = (data['scheduledTime'] as Timestamp).toDate();
+      DateTime? scheduledTime;
+      try {
+        final raw = data['scheduledTime'];
+        if (raw is Timestamp) {
+          scheduledTime = (raw as Timestamp).toDate();
+        } else if (raw is DateTime) {
+          scheduledTime = raw;
+        } else if (raw is String) {
+          scheduledTime = DateTime.tryParse(raw);
+        } else {
+          // Unexpected type
+          scheduledTime = null;
+        }
+      } catch (e) {
+        print("⚠️ SafetyNet: failed to parse scheduledTime for pending doc ${doc.id}: $e");
+        scheduledTime = null;
+      }
+
+      if (scheduledTime == null) {
+        print("⚠️ SafetyNet: skipping pending doc ${doc.id} – scheduledTime missing or invalid.");
+        // Optionally delete or log inconsistent doc for later cleanup
+        continue;
+      }
+
       final int retryCount = data['retryCount'] ?? 0;
       final bool isCritical = data['isCritical'] ?? false;
-
       final difference = now.difference(scheduledTime);
 
-      // STAGE 1: NUDGES (Within 17 mins)
+      // STAGE 1: NUDGES (Within acknowledgmentWindow)
       if (difference < acknowledgmentWindow) {
         if (difference.isNegative) continue; // Future alarm, skip logic
 
@@ -61,9 +97,9 @@ class SafetyNetService {
           await _sendPersistentNudge(doc, retryCount + 1);
         }
       }
-      // STAGE 2: MISSED (After 17 mins)
+      // STAGE 2: MISSED (After acknowledgmentWindow)
       else {
-        print("🛡️ Safety Net Triggered: Mark as Missed for ${data['reminderName']}");
+        print("🛡️ Safety Net Triggered: Mark as Missed for ${data['reminderName']} (doc ${doc.id})");
 
         if (isCritical) {
           await _triggerCaregiverAlert(doc, user.uid);
@@ -72,11 +108,20 @@ class SafetyNetService {
           await _sendGentleFailNotification(data);
         }
 
-        // 1. Delete the "Pending" doc so we don't alert again for THIS dose
-        await doc.reference.delete();
+        // Ensure any scheduled or persistent in-app notification is removed
+        try {
+          final int notificationId = data['notificationId'] is int ? data['notificationId'] as int : int.tryParse('${data['notificationId']}') ?? -1;
+          if (notificationId != -1) {
+            await _notificationService.cancel(notificationId);
+            // Also cancel persistent notification entry if used
+            await _notificationService.cancelPersistentNotification(notificationId);
+          }
+        } catch (e) {
+          print("⚠️ SafetyNet: Failed to cancel notification for pending doc ${doc.id}: $e");
+        }
 
-        // 2. CRITICAL FIX: Reschedule for the NEXT interval
-        // This ensures the system prepares tomorrow's dose.
+        // Delete the pending doc so we don't alert again for THIS dose
+        await doc.reference.delete();
       }
     }
   }
@@ -111,6 +156,7 @@ class SafetyNetService {
     final int notificationId = data['notificationId'];
     await _notificationService.cancel(notificationId);
 
+    // Schedule the in-app "missed" delivery as before
     await _notificationService.scheduleReminder(
         id: notificationId,
         title: "Missed Dose: ${data['reminderName']}",
@@ -127,6 +173,35 @@ class SafetyNetService {
         }
     );
     print("🛡️ Sent 'Missed' notification.");
+
+    // Also write a persistent notification document into the user's bell (users/{uid}/notifications)
+    try {
+      final user = FirebaseAuth.instance.currentUser;
+      if (user != null) {
+        final notifDoc = {
+          'type': data['isCritical'] == true ? 'critical_missed' : 'missed',
+          'title': data['isCritical'] == true ? 'Critical: Missed Medication' : 'Missed Medication',
+          'body': data['isCritical'] == true
+              ? 'A critical dose (${data['reminderName']}) was missed — caregivers have been alerted.'
+              : 'You missed ${data['reminderName']}. Tap to update if you took it.',
+          'timestamp': FieldValue.serverTimestamp(),
+          'read': false,
+          'status': 'active',
+          'reminderId': data['reminderId'],
+          'reminderName': data['reminderName'],
+          'dosage': data['dosage'],
+          'notificationId': notificationId,
+          // include scheduledTime if available (ensure it's a Timestamp)
+          'scheduledTime': data['scheduledTime'] is Timestamp ? data['scheduledTime'] : (data['scheduledTime'] is DateTime ? Timestamp.fromDate(data['scheduledTime']) : null),
+          'source': 'safetynet'
+        };
+
+        await _firestore.collection('users').doc(user.uid).collection('notifications').add(notifDoc);
+        print('🛎️ Bell notification saved for user ${user.uid} (missed)');
+      }
+    } catch (e) {
+      print('⚠️ Failed to write missed notification to user notifications collection: $e');
+    }
   }
 
   Future<void> _triggerCaregiverAlert(QueryDocumentSnapshot doc, String userId) async {
@@ -134,32 +209,62 @@ class SafetyNetService {
     try {
       await _logMissedDose(doc, userId);
 
+      // 1) Notify caregivers in their notifications collection (existing behavior)
       final caregiverQuery = await _firestore
           .collectionGroup('elderlyConnections')
           .where('uid', isEqualTo: userId)
           .get();
 
-      if (caregiverQuery.docs.isEmpty) return;
+      if (caregiverQuery.docs.isNotEmpty) {
+        for (var connectionDoc in caregiverQuery.docs) {
+          final caregiverId = connectionDoc.reference.parent.parent!.id;
+          try {
+            await _firestore
+                .collection('users')
+                .doc(caregiverId)
+                .collection('notifications')
+                .add({
+              'type': 'medication_missed',
+              'title': 'Critical Medication Missed',
+              'body': 'Patient missed critical dose of ${data['reminderName']}. Please contact them.',
+              'timestamp': FieldValue.serverTimestamp(),
+              'read': false,
+              'status': 'active',
+              'reminderId': data['reminderId'],
+              'reminderName': data['reminderName'],
+              'scheduledTime': data['scheduledTime'] is Timestamp ? data['scheduledTime'] : (data['scheduledTime'] is DateTime ? Timestamp.fromDate(data['scheduledTime']) : null),
+              'elderlyUid': userId,
+              'sosData': null,
+              'source': 'safetynet'
+            });
+          } catch (e) {
+            print('⚠️ Failed to write caregiver notification for $caregiverId: $e');
+          }
+        }
+      } else {
+        print('⚠️ No caregivers found to notify for user $userId');
+      }
 
-      for (var connectionDoc in caregiverQuery.docs) {
-        final caregiverId = connectionDoc.reference.parent.parent!.id;
-        await _firestore
-            .collection('users')
-            .doc(caregiverId)
-            .collection('notifications')
-            .add({
-          'type': 'medication_missed',
+      // 2) ALSO create a bell-notification for the elderly user themselves
+      //    This ensures the missed critical alert appears in the bell (persisted)
+      try {
+        final userNotif = {
+          'type': 'critical_missed',
           'title': 'Critical Medication Missed',
-          'body': 'Patient missed critical dose of ${data['reminderName']}. Please contact them.',
+          'body': 'You missed a critical medication: ${data['reminderName']}. Caregivers have been notified.',
           'timestamp': FieldValue.serverTimestamp(),
           'read': false,
           'status': 'active',
           'reminderId': data['reminderId'],
           'reminderName': data['reminderName'],
-          'scheduledTime': data['scheduledTime'],
-          'elderlyUid': userId,
-          'sosData': null,
-        });
+          'scheduledTime': data['scheduledTime'] is Timestamp ? data['scheduledTime'] : (data['scheduledTime'] is DateTime ? Timestamp.fromDate(data['scheduledTime']) : null),
+          'source': 'safetynet',
+          'isCritical': true,
+        };
+        await _firestore.collection('users').doc(userId).collection('notifications').add(userNotif);
+        print('🛎️ Bell notification saved for user $userId (critical missed)');
+      } catch (e) {
+        print('⚠️ Failed to write bell notification for missed critical dose for user $userId: $e');
       }
     } catch (e) {
       print('Error triggering caregiver alert: $e');

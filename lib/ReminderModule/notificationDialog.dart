@@ -52,7 +52,7 @@ class _NotificationDialogState extends State<NotificationDialog> {
     final bool isMissed = data['type'] == 'missed';
     final bool isLowStock = data['type'] == 'low_stock';
 
-    // --- DETERMINE BRANDING ---
+// --- DETERMINE BRANDING ---
     IconData headerIcon;
     List<Color> gradientColors;
     String titleText;
@@ -67,9 +67,9 @@ class _NotificationDialogState extends State<NotificationDialog> {
       customIcon = IconData(data['icon'], fontFamily: 'MaterialIcons');
     }
 
-    // --- LOGIC TREE ---
+// --- LOGIC TREE ---
 
-    // A. Confirmation States
+// A. Confirmation States
     if (_isConfirmingSkip) {
       gradientColors = [Colors.orange, Colors.orangeAccent];
       headerIcon = Icons.question_mark_rounded;
@@ -81,28 +81,28 @@ class _NotificationDialogState extends State<NotificationDialog> {
       titleText = "Confirm Intake";
       bodyText = "Did you just take your medication?";
     }
-    // B. Low Stock Warning (NEW)
+// B. Low Stock Warning (NEW)
     else if (isLowStock) {
       gradientColors = [Colors.orange, Colors.deepOrangeAccent];
       headerIcon = Icons.inventory_2_rounded;
       titleText = data['title'] ?? "Low Stock Alert";
       bodyText = data['body'] ?? "Please refill your medication.";
     }
-    // C. Missed Dose
+// C. Missed Dose
     else if (isMissed) {
       gradientColors = [Colors.redAccent, Colors.red];
       headerIcon = Icons.event_busy;
       titleText = "Missed: ${data['medication']}";
       bodyText = "This dose was automatically logged as missed.";
     }
-    // D. Hydration
+// D. Hydration
     else if (isHydration) {
       gradientColors = [Colors.blue, Colors.lightBlueAccent];
       headerIcon = Icons.water_drop_rounded;
       titleText = data['medication'] ?? "Hydration Check";
       bodyText = data['dosage'] ?? "Stay hydrated!";
     }
-    // E. Standard Reminder
+// E. Standard Reminder
     else {
       if (customColor != null) {
         gradientColors = [customColor, customColor.withOpacity(0.7)];
@@ -156,7 +156,7 @@ class _NotificationDialogState extends State<NotificationDialog> {
                       child: Text("PREVIEW MODE", style: TextStyle(color: Colors.orange.shade800, fontSize: 11, fontWeight: FontWeight.bold)),
                     ),
 
-                  // --- MEDICATION NAME ---
+// --- MEDICATION NAME ---
                   Text(
                     titleText,
                     textAlign: TextAlign.center,
@@ -171,7 +171,7 @@ class _NotificationDialogState extends State<NotificationDialog> {
                   ),
                   const SizedBox(height: 16), // More breathing room
 
-                  // --- BODY MESSAGE ---
+// --- BODY MESSAGE ---
                   Text(
                     bodyText,
                     textAlign: TextAlign.center,
@@ -185,7 +185,7 @@ class _NotificationDialogState extends State<NotificationDialog> {
                     ),
                   ),
 
-                  // --- SCHEDULED TIME ---
+// --- SCHEDULED TIME ---
                   if (!_isConfirmingSkip && !_isConfirmingTaken && !isHydration && !isLowStock && !isMissed)
                     Padding(
                       padding: const EdgeInsets.only(top: 12.0),
@@ -256,7 +256,7 @@ class _NotificationDialogState extends State<NotificationDialog> {
     );
   }
 
-  // --- ACTIONS ---
+// --- ACTIONS ---
 
   Widget _buildLowStockActions() {
     return SizedBox(
@@ -353,8 +353,9 @@ class _NotificationDialogState extends State<NotificationDialog> {
           ),
         ),
         const SizedBox(height: 12),
+// Changed: open skip reasons sheet (instead of instantly toggling confirmation)
         TextButton(
-          onPressed: () => setState(() => _isConfirmingSkip = true),
+          onPressed: _showSkipOptions,
           style: TextButton.styleFrom(foregroundColor: Colors.grey[500]),
           child: const Text("Skip this dose"),
         ),
@@ -413,7 +414,7 @@ class _NotificationDialogState extends State<NotificationDialog> {
         const SizedBox(width: 12),
         Expanded(
           child: ElevatedButton(
-            onPressed: () => _handleAction('Skipped'),
+            onPressed: () => _showSkipOptions(),
             style: ElevatedButton.styleFrom(
               backgroundColor: const Color(0xFFE53935),
               foregroundColor: Colors.white,
@@ -428,7 +429,7 @@ class _NotificationDialogState extends State<NotificationDialog> {
     );
   }
 
-  Future<void> _handleAction(String status) async {
+  Future<void> _handleAction(String status, {String? reason}) async {
     setState(() => _isProcessing = true);
     final bool isPreview = widget.data['isPreview'] == true;
 
@@ -436,34 +437,83 @@ class _NotificationDialogState extends State<NotificationDialog> {
       await Future.delayed(const Duration(seconds: 1));
       if (mounted) {
         Navigator.pop(context);
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(
-            content: Text("Preview: Marked as $status"),
-            backgroundColor: status == 'Taken' ? const Color(0xFF4CAF50) : Colors.grey[700],
-          ),
-        );
+        ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text("Preview: Marked as $status"), backgroundColor: status == 'Taken' ? const Color(0xFF4CAF50) : Colors.grey[700]));
       }
       return;
     }
 
     try {
-      // CRITICAL FIX: Cancel the notification FIRST before any other operations
+      // Cancel the notification FIRST before any other operations
       final notificationId = widget.data['notificationId'] as int?;
       if (notificationId != null) {
-        // Cancel both the system alarm AND acknowledge in-app timer
         await _notifier.cancel(notificationId); // This calls acknowledgeNotification internally
         print("✅ Cancelled notification ID: $notificationId");
       }
 
-      // Now handle the medication logic
-      if (status == 'Taken' && widget.data['id'] != null) {
-        // Acknowledge in safety net
-        await _safetyNet.acknowledgeNotification(widget.data['id']);
+      // If user confirmed "Taken", write adherence log and update stock
+      if (status == 'Taken') {
+        final String? reminderId = (widget.data['id'] ?? widget.data['reminderId'] ?? widget.data['reminder_id'])?.toString();
+        if (reminderId == null || reminderId.isEmpty) {
+          print("⚠️ Could not find reminder id in payload; skipping log.");
+          setState(() => _isProcessing = false);
+          return;
+        }
 
-        // Decrease stock
-        await _repository.decreaseMedicationStock(widget.data['id']);
+        // 1. Acknowledge Safety Net for this reminderId
+        await _safetyNet.acknowledgeNotification(reminderId);
 
-        print("✅ Medication marked as taken and stock updated");
+        // 2. Create adherence log (same shape as other code)
+        final log = AdherenceLog(
+          id: DateTime.now().millisecondsSinceEpoch.toString(),
+          reminderId: reminderId,
+          reminderName: widget.data['medication'] ?? 'Unknown',
+          scheduledTime: DateTime.now(),
+          actualTime: DateTime.now(),
+          status: 'Taken',
+          notes: null,
+          createdAt: DateTime.now(),
+        );
+
+        await _repository.logAdherence(log);
+
+        // 3. Decrease stock
+        await _repository.decreaseMedicationStock(reminderId);
+
+        print("✅ Medication marked as taken, stock updated and logged");
+      }
+
+      // If user skipped but no reason was passed, show reason sheet
+      if (status == 'Skipped' && reason == null) {
+        _showSkipOptions();
+        setState(() => _isProcessing = false);
+        return;
+      }
+
+      // If user skipped, also log it (store reason in notes if provided)
+      if (status == 'Skipped') {
+        final String? reminderId = (widget.data['id'] ?? widget.data['reminderId'] ?? widget.data['reminder_id'])?.toString();
+        if (reminderId == null || reminderId.isEmpty) {
+          print("⚠️ Could not find reminder id in payload; skipping skip log.");
+          setState(() => _isProcessing = false);
+          return;
+        }
+
+        await _safetyNet.acknowledgeNotification(reminderId);
+
+        final log = AdherenceLog(
+          id: DateTime.now().millisecondsSinceEpoch.toString(),
+          reminderId: reminderId,
+          reminderName: widget.data['medication'] ?? 'Unknown',
+          scheduledTime: DateTime.now(),
+          actualTime: DateTime.now(),
+          status: 'Skipped',
+          notes: reason, // store the selected reason here
+          createdAt: DateTime.now(),
+        );
+
+        await _repository.logAdherence(log);
+
+        print("✅ Medication marked as skipped and logged (reason: ${reason ?? 'none'})");
       }
 
       if (mounted) Navigator.pop(context);
@@ -474,7 +524,7 @@ class _NotificationDialogState extends State<NotificationDialog> {
   }
 
   void _showSnoozeOptions() {
-    // 1. Local state for the selected option
+// 1. Local state for the selected option
     int? selectedMinutes;
 
     showModalBottomSheet(
@@ -485,7 +535,7 @@ class _NotificationDialogState extends State<NotificationDialog> {
           borderRadius: BorderRadius.vertical(top: Radius.circular(24))
       ),
       builder: (ctx) {
-        // 2. StatefulBuilder allows the sheet to update its own UI (selection highlights)
+// 2. StatefulBuilder allows the sheet to update its own UI (selection highlights)
         return StatefulBuilder(
           builder: (BuildContext context, StateSetter setSheetState) {
             return SafeArea(
@@ -495,7 +545,7 @@ class _NotificationDialogState extends State<NotificationDialog> {
                   child: Column(
                     mainAxisSize: MainAxisSize.min,
                     children: [
-                      // Handle Bar
+// Handle Bar
                       Container(
                         width: 40, height: 4,
                         margin: const EdgeInsets.only(bottom: 24),
@@ -511,7 +561,7 @@ class _NotificationDialogState extends State<NotificationDialog> {
                       ),
                       const SizedBox(height: 24),
 
-                      // 3. Selection List (5, 10, 15, 20 minutes)
+// 3. Selection List (5, 10, 15, 20 minutes)
                       ...[5, 10, 15, 20].map((mins) {
                         final bool isSelected = selectedMinutes == mins;
                         return Padding(
@@ -550,7 +600,6 @@ class _NotificationDialogState extends State<NotificationDialog> {
                                         )
                                     ),
                                   ),
-                                  // Radio selection indicator
                                   Icon(
                                     isSelected ? Icons.radio_button_checked : Icons.radio_button_unchecked,
                                     color: isSelected ? _defaultTeal : Colors.grey[400],
@@ -564,7 +613,7 @@ class _NotificationDialogState extends State<NotificationDialog> {
 
                       const SizedBox(height: 16),
 
-                      // 4. Confirm Button (Disabled until selection)
+// 4. Confirm Button (Disabled until selection)
                       SizedBox(
                         width: double.infinity,
                         child: ElevatedButton(
@@ -592,7 +641,7 @@ class _NotificationDialogState extends State<NotificationDialog> {
 
                       const SizedBox(height: 12),
 
-                      // Cancel Button
+// Cancel Button
                       SizedBox(
                         width: double.infinity,
                         child: TextButton(
@@ -634,7 +683,7 @@ class _NotificationDialogState extends State<NotificationDialog> {
             children: [
               Icon(Icons.timer_outlined, color: _defaultTeal),
               const SizedBox(width: 16),
-              // FIX: Wrap text in Expanded so it doesn't push the arrow off-screen
+// FIX: Wrap text in Expanded so it doesn't push the arrow off-screen
               Expanded(
                 child: Text(
                     "$minutes minutes",
@@ -658,14 +707,14 @@ class _NotificationDialogState extends State<NotificationDialog> {
       return;
     }
     final scheduledTime = DateTime.now().add(Duration(minutes: minutes));
-    // generate a stable notification id for the snooze instance
+// generate a stable notification id for the snooze instance
     final int notificationId = DateTime.now().millisecondsSinceEpoch.remainder(1000000000);
-    // ensure the payload contains the notificationId and reminderId so cancel will work
+// ensure the payload contains the notificationId and reminderId so cancel will work
     final Map<String, dynamic> payloadWithId = Map<String, dynamic>.from(widget.data);
     payloadWithId['notificationId'] = notificationId;
     payloadWithId['reminderId'] = payloadWithId['reminderId'] ?? payloadWithId['id'];
 
-    // Persist a pendingNotifications doc so SafetyNet can monitor snoozes
+// Persist a pendingNotifications doc so SafetyNet can monitor snoozes
     try {
       final user = FirebaseAuth.instance.currentUser;
       if (user != null) {
@@ -696,5 +745,83 @@ class _NotificationDialogState extends State<NotificationDialog> {
       payload: payloadWithId,
     );
     if (mounted) Navigator.pop(context);
+  }
+
+// --- NEW: Skip Options sheet (replaces immediate confirm flow) ---
+  void _showSkipOptions() {
+    String? selectedReason;
+
+    showModalBottomSheet(
+      context: context,
+      backgroundColor: Colors.white,
+      isScrollControlled: true,
+      shape: const RoundedRectangleBorder(borderRadius: BorderRadius.vertical(top: Radius.circular(24))),
+      builder: (ctx) {
+        return StatefulBuilder(
+          builder: (BuildContext context, StateSetter setSheetState) {
+            final reasons = [
+              "Feeling Unwell",
+              "Side Effects",
+              "Already Took It",
+              "Out of Medication",
+              "Forgot",
+              "Doctor Advised",
+            ];
+            final bottomInset = MediaQuery.of(context).viewInsets.bottom;
+            return SafeArea(
+              child: Padding(
+                padding: EdgeInsets.only(left: 20, right: 20, top: 20, bottom: bottomInset + 20),
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    Row(mainAxisAlignment: MainAxisAlignment.spaceBetween, children: [
+                      const Text("Skip Medication", style: TextStyle(fontWeight: FontWeight.bold, fontSize: 20)),
+                      IconButton(icon: const Icon(Icons.close), onPressed: () => Navigator.pop(ctx)),
+                    ]),
+                    const SizedBox(height: 12),
+                    const Text("Please select a reason for skipping.", style: TextStyle(fontSize: 15, fontWeight: FontWeight.w600)),
+                    const SizedBox(height: 12),
+                    ...reasons.map((reason) {
+                      final isSelected = selectedReason == reason;
+                      return Container(
+                        margin: const EdgeInsets.only(bottom: 10),
+                        decoration: BoxDecoration(
+                          borderRadius: BorderRadius.circular(12),
+                          border: Border.all(color: isSelected ? _defaultTeal : Colors.grey.shade300, width: isSelected ? 2 : 1),
+                          color: isSelected ? _defaultTeal.withOpacity(0.08) : Colors.white,
+                        ),
+                        child: ListTile(
+                          title: Text(reason, style: TextStyle(fontWeight: FontWeight.w600, color: isSelected ? _defaultTeal : Colors.grey.shade800)),
+                          trailing: isSelected ? Icon(Icons.check_circle, color: _defaultTeal) : const Icon(Icons.chevron_right, color: Colors.grey),
+                          onTap: () => setSheetState(() => selectedReason = reason),
+                        ),
+                      );
+                    }).toList(),
+                    const SizedBox(height: 16),
+                    Row(children: [
+                      Expanded(child: OutlinedButton(onPressed: () => Navigator.pop(ctx), style: OutlinedButton.styleFrom(foregroundColor: Colors.grey.shade700, side: BorderSide(color: Colors.grey.shade300), padding: const EdgeInsets.symmetric(vertical: 14), shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12))), child: const Text("Back"))),
+                      const SizedBox(width: 12),
+                      Expanded(
+                        child: ElevatedButton(
+                          onPressed: selectedReason == null
+                              ? null
+                              : () {
+                            Navigator.pop(ctx);
+                            // pass selected reason into skip handler
+                            _handleAction('Skipped', reason: selectedReason);
+                          },
+                          style: ElevatedButton.styleFrom(backgroundColor: _defaultTeal, foregroundColor: Colors.white, padding: const EdgeInsets.symmetric(vertical: 14), shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12))),
+                          child: const Text("Confirm Skip"),
+                        ),
+                      ),
+                    ]),
+                  ],
+                ),
+              ),
+            );
+          },
+        );
+      },
+    );
   }
 }

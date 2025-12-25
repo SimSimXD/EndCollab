@@ -1,3 +1,4 @@
+
 import 'dart:async';
 import 'dart:io';
 import 'package:care_companion/NutritionTracking/NutritionTrackingAndMealLogging.dart';
@@ -62,11 +63,11 @@ class _HomePageState extends State<HomePage> with SingleTickerProviderStateMixin
   StreamSubscription<QuerySnapshot<Map<String, dynamic>>>? _caregiverSub;
   final Color primaryColor = const Color(0xFF2E96B2);
 
-   // Reminders Data
-   final ReminderRepository _reminderRepo = ReminderRepository();
-   List<Reminder> _allReminders = [];
-   StreamSubscription<List<Reminder>>? _reminderSubscription;
-   bool _loadingReminders = true;
+  // Reminders Data
+  final ReminderRepository _reminderRepo = ReminderRepository();
+  List<Reminder> _allReminders = [];
+  StreamSubscription<List<Reminder>>? _reminderSubscription;
+  bool _loadingReminders = true;
 
   // Log Data
   List<AdherenceLog> _dailyLogs = [];
@@ -90,43 +91,21 @@ class _HomePageState extends State<HomePage> with SingleTickerProviderStateMixin
     fetchUserName();
     _listenToConnections(); // live updates
     _fetchReminders();
+    _setupReminderListener();
     _fetchAdherenceLogs();
     _ensureFCMTokenSaved(); // Ensure FCM token is saved after login
   }
 
   Future<void> _fetchAdherenceLogs() async {
-    if (!mounted) return;
-    setState(() => _loadingLogs = true);
-
     try {
-      final startOfDay = DateTime(_selectedDate.year, _selectedDate.month, _selectedDate.day);
-      final endOfDay = startOfDay.add(const Duration(days: 1));
+      final start = DateTime(_selectedDate.year, _selectedDate.month, _selectedDate.day);
+      final end = start.add(Duration(days: 1)).subtract(Duration(milliseconds: 1));
 
-      List<AdherenceLog> logs = [];
-
-      // A. Target User - Manual Fetch (Direct Firestore)
-      if (widget.targetUserId != null) {
-        final snapshot = await FirebaseFirestore.instance
-            .collection('users')
-            .doc(widget.targetUserId)
-            .collection('adherenceLogs')
-            .where('createdAt', isGreaterThanOrEqualTo: startOfDay)
-            .where('createdAt', isLessThan: endOfDay)
-            .get();
-        logs = snapshot.docs.map((d) => AdherenceLog.fromMap(d.data(), d.id)).toList();
-      }
-      // B. Self - Use Repository (Fetch all from start date, filter end date locally)
-      else {
-        // ERROR FIX: Removed 'endDate' and 'userId' arguments
-        final allLogs = await _reminderRepo.getAdherenceLogs(startDate: startOfDay);
-
-        // Manual filter for end date
-        logs = allLogs.where((l) =>
-        l.scheduledTime.isBefore(endOfDay) &&
-            l.scheduledTime.isAfter(startOfDay.subtract(const Duration(seconds: 1)))
-        ).toList();
-      }
-
+      final logs = await _reminderRepo.getAdherenceLogs(
+        startDate: start,
+        endDate: end,
+        userId: widget.targetUserId,
+      );
       if (mounted) {
         setState(() {
           _dailyLogs = logs;
@@ -134,7 +113,7 @@ class _HomePageState extends State<HomePage> with SingleTickerProviderStateMixin
         });
       }
     } catch (e) {
-      print("Error fetching logs: $e");
+      print("Error fetching adherence logs: $e");
       if (mounted) setState(() => _loadingLogs = false);
     }
   }
@@ -244,6 +223,60 @@ class _HomePageState extends State<HomePage> with SingleTickerProviderStateMixin
       print("Error listening to caregiverConnections: $e");
       if (mounted) {
         setState(() => _isLoading = false);
+      }
+    });
+  }
+
+  void _setupReminderListener() {
+    _reminderSubscription = _reminderRepo.getRemindersStream(
+      activeOnly: true,
+      userId: widget.targetUserId,
+    ).listen((reminders) async {
+      // Hydrate with Medication Images
+      final effectiveUserId = widget.targetUserId ?? FirebaseAuth.instance.currentUser?.uid;
+      if (effectiveUserId != null) {
+        try {
+          // Fetch all medications to map images
+          final medsSnapshot = await FirebaseFirestore.instance
+              .collection('users')
+              .doc(effectiveUserId)
+              .collection('medications')
+              .get();
+
+          final Map<String, String> medImages = {};
+          final Map<String, String> medNamesToImages = {};
+
+          for (var doc in medsSnapshot.docs) {
+            final data = doc.data();
+            final path = data['imagePath']?.toString();
+            if (path != null && path.isNotEmpty) {
+              medImages[doc.id] = path;
+              if (data['name'] != null) {
+                medNamesToImages[data['name'].toString().toLowerCase()] = path;
+              }
+            }
+          }
+
+          for (var r in reminders) {
+            if (r.medicationId != null && medImages.containsKey(r.medicationId)) {
+              r.imagePath = medImages[r.medicationId];
+            } else if ((r.imagePath == null || r.imagePath!.isEmpty)) {
+              final lowerName = r.name.toLowerCase();
+              if (medNamesToImages.containsKey(lowerName)) {
+                r.imagePath = medNamesToImages[lowerName];
+              }
+            }
+          }
+        } catch (e) {
+          print("Error hydrating images in stream: $e");
+        }
+      }
+
+      if (mounted) {
+        setState(() {
+          _allReminders = reminders;
+          _loadingReminders = false;
+        });
       }
     });
   }
@@ -541,45 +574,45 @@ class _HomePageState extends State<HomePage> with SingleTickerProviderStateMixin
                       ),
                     ),
                   ),
-                    if (widget.targetUserId != null) ...[
-                      const SizedBox(width: 10),
-                      Container(
-                        padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 6),
-                        decoration: BoxDecoration(
-                          color: (widget.accessLevel == 'view' 
-                              ? const Color(0xFFF59E0B) 
-                              : const Color(0xFF2E96B2)).withOpacity(0.15),
-                          borderRadius: BorderRadius.circular(20),
-                        ),
-                        child: Text(
-                          widget.accessLevel == 'view'
-                              ? AppLocalizations.of(context)!.translate('access_view')
-                              : AppLocalizations.of(context)!.translate('access_manage'),
-                          style: TextStyle(
-                            fontSize: 14,
-                            fontWeight: FontWeight.bold,
-                            color: widget.accessLevel == 'view' 
-                                ? const Color(0xFFD97706) // Darker amber for better contrast on light bg
-                                : const Color(0xFF2E96B2),
-                            letterSpacing: 0.3,
-                          ),
+                  if (widget.targetUserId != null) ...[
+                    const SizedBox(width: 10),
+                    Container(
+                      padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 6),
+                      decoration: BoxDecoration(
+                        color: (widget.accessLevel == 'view'
+                            ? const Color(0xFFF59E0B)
+                            : const Color(0xFF2E96B2)).withOpacity(0.15),
+                        borderRadius: BorderRadius.circular(20),
+                      ),
+                      child: Text(
+                        widget.accessLevel == 'view'
+                            ? AppLocalizations.of(context)!.translate('access_view')
+                            : AppLocalizations.of(context)!.translate('access_manage'),
+                        style: TextStyle(
+                          fontSize: 14,
+                          fontWeight: FontWeight.bold,
+                          color: widget.accessLevel == 'view'
+                              ? const Color(0xFFD97706) // Darker amber for better contrast on light bg
+                              : const Color(0xFF2E96B2),
+                          letterSpacing: 0.3,
                         ),
                       ),
-                    ],
+                    ),
                   ],
-                ),
-              ],
-            ),
+                ],
+              ),
+            ],
           ),
+        ),
 
         // Bell icon with SOS alert badge on the RIGHT
-        _buildNotificationIcons(),
+        _buildNotificationBell(),
       ],
     );
   }
 
-  // ---------------- NOTIFICATION ICONS (BELL + HISTORY) ----------------
-  Widget _buildNotificationIcons() {
+  // ---------------- NOTIFICATION BELL WITH BADGE ----------------
+  Widget _buildNotificationBell() {
     // Disable/Hide bell icon if we are viewing another user's dashboard
     if (widget.targetUserId != null) {
       return const SizedBox(width: 35, height: 35); // Placeholder to maintain spacing if needed, or just SizedBox.shrink()
@@ -591,50 +624,44 @@ class _HomePageState extends State<HomePage> with SingleTickerProviderStateMixin
         icon: Icon(Icons.notifications_none_outlined, color: Color(0xFF2E96B2), size: 35),
         onPressed: () {
           Navigator.of(context).push(
-            MaterialPageRoute(builder: (_) => NotificationsScreen(showActiveOnly: true)),
+            MaterialPageRoute(builder: (_) => NotificationsScreen()),
           );
         },
       );
     }
 
-    // Query all notifications to count active SOS alerts + unread notifications
+    // Query notifications with active SOS alerts
     return StreamBuilder<QuerySnapshot>(
       stream: FirebaseFirestore.instance
           .collection('users')
           .doc(user.uid)
           .collection('notifications')
-          .orderBy('timestamp', descending: true)
+          .where('type', whereIn: ['sos_alert', 'medication_missed', 'hydration'])
           .snapshots(),
       builder: (context, snapshot) {
         int activeSOSCount = 0;
-        int unreadCount = 0;
+        int unreadOrActiveCount = 0;
 
         if (snapshot.hasData && snapshot.data != null) {
-          snapshot.data!.docs.forEach((doc) {
+          final docs = snapshot.data!.docs;
+          // Count notifications where sosData.status is 'active'
+          unreadOrActiveCount = docs.where((doc) {
             final data = doc.data() as Map<String, dynamic>;
-            final isRead = data['read'] ?? false;
-            final type = data['type'] ?? 'general';
-            final sosData = data['sosData'] as Map<String, dynamic>?;
-            final sosStatus = sosData?['status'] as String?;
-            final status = data['status'] ?? 'active';
-            
-            // Count active SOS alerts
-            if (type == 'sos_alert' && sosStatus == 'active') {
-              activeSOSCount++;
-            }
-            
-            // Count unread notifications from other modules (excluding inactive SOS)
-            if (type != 'sos_alert' && !isRead) {
-              unreadCount++;
-            }
-            // Also count active medication alerts even if read
-            if (type == 'medication_missed' && status == 'active' && !isRead) {
-              unreadCount++;
-            }
-          });
-        }
+            // Consider notifications not marked read or with status 'active'
+            final isRead = data['read'] == true;
+            final status = data['status'] as String? ?? '';
+            return !isRead && (status == 'active' || status.isEmpty);
+          }).length;
 
-        return _buildBellIcon(activeSOSCount + unreadCount);
+          activeSOSCount = snapshot.data!.docs.where((doc) {
+            final data = doc.data() as Map<String, dynamic>;
+            final sosData = data['sosData'] as Map<String, dynamic>?;
+            final status = sosData?['status'] as String?;
+            return status == 'active';
+          }).length;
+        }
+        final displayCount = unreadOrActiveCount;
+        return _buildBellIcon(activeSOSCount);
       },
     );
   }
@@ -666,7 +693,7 @@ class _HomePageState extends State<HomePage> with SingleTickerProviderStateMixin
                   ),
                   onPressed: () {
                     Navigator.of(context).push(
-                      MaterialPageRoute(builder: (_) => NotificationsScreen(showActiveOnly: true)),
+                      MaterialPageRoute(builder: (_) => NotificationsScreen()),
                     );
                   },
                 ),
@@ -948,22 +975,22 @@ class _HomePageState extends State<HomePage> with SingleTickerProviderStateMixin
                                     FittedBox(
                                       fit: BoxFit.scaleDown,
                                       child: Builder(
-                                        builder: (context) {
-                                          String dayStr = DateFormat("E", Provider.of<LanguageProvider>(context).currentLocale.toString()).format(date);
-                                          if (Provider.of<LanguageProvider>(context).currentLocale.toString().startsWith('zh')) {
-                                            dayStr = dayStr.replaceAll('周', '').replaceAll('星期', '').replaceAll('禮拜', '');
+                                          builder: (context) {
+                                            String dayStr = DateFormat("E", Provider.of<LanguageProvider>(context).currentLocale.toString()).format(date);
+                                            if (Provider.of<LanguageProvider>(context).currentLocale.toString().startsWith('zh')) {
+                                              dayStr = dayStr.replaceAll('周', '').replaceAll('星期', '').replaceAll('禮拜', '');
+                                            }
+                                            return Text(
+                                              dayStr,
+                                              style: TextStyle(
+                                                fontSize: 16,
+                                                fontWeight: FontWeight.w600,
+                                                color: isSelected
+                                                    ? Color(0xFF2E96B2)
+                                                    : Colors.grey[600],
+                                              ),
+                                            );
                                           }
-                                          return Text(
-                                            dayStr,
-                                            style: TextStyle(
-                                              fontSize: 16,
-                                              fontWeight: FontWeight.w600,
-                                              color: isSelected
-                                                  ? Color(0xFF2E96B2)
-                                                  : Colors.grey[600],
-                                            ),
-                                          );
-                                        }
                                       ),
                                     ),
                                     const SizedBox(height: 8),
@@ -975,10 +1002,10 @@ class _HomePageState extends State<HomePage> with SingleTickerProviderStateMixin
                                         shape: BoxShape.circle,
                                         gradient: isSelected
                                             ? LinearGradient(
-                                                colors: [Color(0xFF2E96B2), Color(0xFF3AA8C6)],
-                                                begin: Alignment.topLeft,
-                                                end: Alignment.bottomRight,
-                                              )
+                                          colors: [Color(0xFF2E96B2), Color(0xFF3AA8C6)],
+                                          begin: Alignment.topLeft,
+                                          end: Alignment.bottomRight,
+                                        )
                                             : null,
                                         color: isSelected
                                             ? null
@@ -988,12 +1015,12 @@ class _HomePageState extends State<HomePage> with SingleTickerProviderStateMixin
                                             : null,
                                         boxShadow: isSelected
                                             ? [
-                                                BoxShadow(
-                                                  color: Color(0xFF2E96B2).withOpacity(0.4),
-                                                  blurRadius: 8,
-                                                  offset: const Offset(0, 4),
-                                                ),
-                                              ]
+                                          BoxShadow(
+                                            color: Color(0xFF2E96B2).withOpacity(0.4),
+                                            blurRadius: 8,
+                                            offset: const Offset(0, 4),
+                                          ),
+                                        ]
                                             : null,
                                       ),
                                       alignment: Alignment.center,
@@ -1003,8 +1030,8 @@ class _HomePageState extends State<HomePage> with SingleTickerProviderStateMixin
                                           color: isSelected
                                               ? Colors.white
                                               : (isToday
-                                                  ? Color(0xFF2E96B2)
-                                                  : Colors.grey[700]),
+                                              ? Color(0xFF2E96B2)
+                                              : Colors.grey[700]),
                                           fontSize: 18,
                                           fontWeight: FontWeight.bold,
                                         ),
@@ -1072,7 +1099,7 @@ class _HomePageState extends State<HomePage> with SingleTickerProviderStateMixin
             ),
           ],
         ),
-    const SizedBox(height: 10),
+        const SizedBox(height: 10),
         // Swipe Instruction
         Row(
           mainAxisAlignment: MainAxisAlignment.center,
@@ -1203,7 +1230,7 @@ class _HomePageState extends State<HomePage> with SingleTickerProviderStateMixin
         final parsedTime = _parseTimeString(entry.key);
         final dateBase = DateTime(_selectedDate.year, _selectedDate.month, _selectedDate.day);
         final exactTime = DateTime(dateBase.year, dateBase.month, dateBase.day, parsedTime.hour, parsedTime.minute);
-        
+
         return Padding(
           padding: const EdgeInsets.only(bottom: 24),
           child: _timelineGroup(
@@ -1225,48 +1252,48 @@ class _HomePageState extends State<HomePage> with SingleTickerProviderStateMixin
                   String rawUnit = match.group(2)!.trim();
 
                   if (rawUnit.isNotEmpty) {
-                     String unitKey = rawUnit.toLowerCase();
-                     String singularKey = unitKey;
-                     
-                     // Normalize to singular (basic heuristic)
-                     if (unitKey.endsWith('(s)')) {
-                        singularKey = unitKey.replaceAll('(s)', '');
-                     } else if (unitKey.endsWith('s') && !unitKey.endsWith('ss')) {
-                        singularKey = unitKey.substring(0, unitKey.length - 1);
-                     }
+                    String unitKey = rawUnit.toLowerCase();
+                    String singularKey = unitKey;
 
-                     String? finalLocalizedUnit;
+                    // Normalize to singular (basic heuristic)
+                    if (unitKey.endsWith('(s)')) {
+                      singularKey = unitKey.replaceAll('(s)', '');
+                    } else if (unitKey.endsWith('s') && !unitKey.endsWith('ss')) {
+                      singularKey = unitKey.substring(0, unitKey.length - 1);
+                    }
 
-                     // Priority 1: Canonical "unit_" + singular key (e.g. "unit_tablet")
-                     // This is the most reliable as it matches the AppLocalizations structure
-                     String candidate1Key = 'unit_$singularKey';
-                     String candidate1Val = AppLocalizations.of(context)!.translate(candidate1Key);
-                     if (candidate1Val != candidate1Key) {
-                        finalLocalizedUnit = candidate1Val;
-                     }
+                    String? finalLocalizedUnit;
 
-                     // Priority 2: Direct singular key (e.g. "tablet")
-                     if (finalLocalizedUnit == null) {
-                        String candidate2Val = AppLocalizations.of(context)!.translate(singularKey);
-                        // Exception: in some languages word might be same as key, but usually 'en' maps it.
-                        // If mapping returns same as key, it fails this check.
-                        // But we added 'tablet': 'tablet' for MS, so it maps to same.
-                        // However, Priority 1 'unit_tablet' -> 'tablet' matches. 'tablet' != 'unit_tablet'.
-                        // So Priority 1 should catch 'tablet' case for MS.
-                        if (candidate2Val != singularKey) {
-                           finalLocalizedUnit = candidate2Val;
-                        }
-                     }
+                    // Priority 1: Canonical "unit_" + singular key (e.g. "unit_tablet")
+                    // This is the most reliable as it matches the AppLocalizations structure
+                    String candidate1Key = 'unit_$singularKey';
+                    String candidate1Val = AppLocalizations.of(context)!.translate(candidate1Key);
+                    if (candidate1Val != candidate1Key) {
+                      finalLocalizedUnit = candidate1Val;
+                    }
 
-                     // Priority 3: Original key (e.g. "tablets")
-                     if (finalLocalizedUnit == null) {
-                        String candidate3Val = AppLocalizations.of(context)!.translate(unitKey);
-                        if (candidate3Val != unitKey) {
-                           finalLocalizedUnit = candidate3Val;
-                        }
-                     }
+                    // Priority 2: Direct singular key (e.g. "tablet")
+                    if (finalLocalizedUnit == null) {
+                      String candidate2Val = AppLocalizations.of(context)!.translate(singularKey);
+                      // Exception: in some languages word might be same as key, but usually 'en' maps it.
+                      // If mapping returns same as key, it fails this check.
+                      // But we added 'tablet': 'tablet' for MS, so it maps to same.
+                      // However, Priority 1 'unit_tablet' -> 'tablet' matches. 'tablet' != 'unit_tablet'.
+                      // So Priority 1 should catch 'tablet' case for MS.
+                      if (candidate2Val != singularKey) {
+                        finalLocalizedUnit = candidate2Val;
+                      }
+                    }
 
-                     displayDosage = "$amount ${finalLocalizedUnit ?? singularKey}"; // Use localized or fallback to singular
+                    // Priority 3: Original key (e.g. "tablets")
+                    if (finalLocalizedUnit == null) {
+                      String candidate3Val = AppLocalizations.of(context)!.translate(unitKey);
+                      if (candidate3Val != unitKey) {
+                        finalLocalizedUnit = candidate3Val;
+                      }
+                    }
+
+                    displayDosage = "$amount ${finalLocalizedUnit ?? singularKey}"; // Use localized or fallback to singular
                   }
                 }
               } catch (e) {
@@ -1277,18 +1304,18 @@ class _HomePageState extends State<HomePage> with SingleTickerProviderStateMixin
               // We compare reminderId and a lenient time check (within a minute is usually safe, or matching hours/minutes)
               // Since we constructed exactTime from the schedule, we look for a log with matching scheduledTime.
               // Note: Firestore Timestamp might have slightly different precision or seconds, usually 00 seconds for schedule.
-              
+
               String? status;
               try {
-                 final log = _dailyLogs.firstWhere((l) => 
-                    l.reminderId == r.id && 
+                final log = _dailyLogs.firstWhere((l) =>
+                l.reminderId == r.id &&
                     l.scheduledTime.year == exactTime.year &&
                     l.scheduledTime.month == exactTime.month &&
                     l.scheduledTime.day == exactTime.day &&
                     l.scheduledTime.hour == exactTime.hour &&
                     l.scheduledTime.minute == exactTime.minute
-                 );
-                 status = log.status;
+                );
+                status = log.status;
               } catch (e) {
                 // No log found
                 status = null;
@@ -1483,44 +1510,44 @@ class _HomePageState extends State<HomePage> with SingleTickerProviderStateMixin
             ),
             const SizedBox(width: 8),
             // Status Badge
-             if (status != null && status.isNotEmpty) ...[
-               Container(
-                 padding: EdgeInsets.symmetric(horizontal: 10, vertical: 4),
-                 decoration: BoxDecoration(
-                   color: (status.toLowerCase() == 'taken' ? Colors.green : 
-                          (status.toLowerCase() == 'missed' ? Colors.red : Colors.orange)).withOpacity(0.1),
-                   borderRadius: BorderRadius.circular(12),
-                   border: Border.all(
-                     color: (status.toLowerCase() == 'taken' ? Colors.green : 
-                            (status.toLowerCase() == 'missed' ? Colors.red : Colors.orange)).withOpacity(0.5),
-                     width: 1,
-                   ),
-                 ),
-                 child: Row(
-                   mainAxisSize: MainAxisSize.min,
-                   children: [
-                     Icon(
-                       status.toLowerCase() == 'taken' ? Icons.check_circle_rounded :
-                       (status.toLowerCase() == 'missed' ? Icons.cancel_rounded : Icons.info_outline_rounded),
-                       size: 14,
-                       color: (status.toLowerCase() == 'taken' ? Colors.green : 
-                              (status.toLowerCase() == 'missed' ? Colors.red : Colors.orange)),
-                     ),
-                     SizedBox(width: 4),
-                      Text(
-                        status.toLowerCase() == 'taken' ? AppLocalizations.of(context)!.translate('taken') :
-                        (status.toLowerCase() == 'missed' ? AppLocalizations.of(context)!.translate('missed') :
-                        (status.toLowerCase() == 'skipped' ? AppLocalizations.of(context)!.translate('skipped') : status)), 
-                        style: TextStyle(
-                          fontSize: 12,
-                          fontWeight: FontWeight.w600,
-                          color: (status.toLowerCase() == 'taken' ? Colors.green : 
-                                 (status.toLowerCase() == 'missed' ? Colors.red : Colors.orange)),
-                        ),
+            if (status != null && status.isNotEmpty) ...[
+              Container(
+                padding: EdgeInsets.symmetric(horizontal: 10, vertical: 4),
+                decoration: BoxDecoration(
+                  color: (status.toLowerCase() == 'taken' ? Colors.green :
+                  (status.toLowerCase() == 'missed' ? Colors.red : Colors.orange)).withOpacity(0.1),
+                  borderRadius: BorderRadius.circular(12),
+                  border: Border.all(
+                    color: (status.toLowerCase() == 'taken' ? Colors.green :
+                    (status.toLowerCase() == 'missed' ? Colors.red : Colors.orange)).withOpacity(0.5),
+                    width: 1,
+                  ),
+                ),
+                child: Row(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    Icon(
+                      status.toLowerCase() == 'taken' ? Icons.check_circle_rounded :
+                      (status.toLowerCase() == 'missed' ? Icons.cancel_rounded : Icons.info_outline_rounded),
+                      size: 14,
+                      color: (status.toLowerCase() == 'taken' ? Colors.green :
+                      (status.toLowerCase() == 'missed' ? Colors.red : Colors.orange)),
+                    ),
+                    SizedBox(width: 4),
+                    Text(
+                      status.toLowerCase() == 'taken' ? AppLocalizations.of(context)!.translate('taken') :
+                      (status.toLowerCase() == 'missed' ? AppLocalizations.of(context)!.translate('missed') :
+                      (status.toLowerCase() == 'skipped' ? AppLocalizations.of(context)!.translate('skipped') : status)),
+                      style: TextStyle(
+                        fontSize: 12,
+                        fontWeight: FontWeight.w600,
+                        color: (status.toLowerCase() == 'taken' ? Colors.green :
+                        (status.toLowerCase() == 'missed' ? Colors.red : Colors.orange)),
                       ),
-                   ],
-                 ),
-               ),
+                    ),
+                  ],
+                ),
+              ),
             ],
           ],
         ),
@@ -1760,35 +1787,35 @@ class _HomePageState extends State<HomePage> with SingleTickerProviderStateMixin
                           builder: (context) => Center(
                             child: Material(
                               type: MaterialType.transparency,
-                                child: Container(
-                                  padding: const EdgeInsets.symmetric(horizontal: 40, vertical: 30),
-                                  decoration: BoxDecoration(
-                                    color: Colors.white,
-                                    borderRadius: BorderRadius.circular(20),
-                                    boxShadow: [
-                                      BoxShadow(
-                                        color: Colors.black.withOpacity(0.05),
-                                        blurRadius: 15,
-                                        offset: const Offset(0, 5),
-                                      )
-                                    ],
-                                  ),
-                                  child: Column(
-                                    mainAxisSize: MainAxisSize.min,
-                                    children: [
-                                      const CircularProgressIndicator(color: Color(0xFF2E96B2)),
-                                      const SizedBox(height: 16),
-                                      Text(
-                                        AppLocalizations.of(context)!.translate('opening_item').replaceAll('{item}', item),
-                                        style: const TextStyle(
-                                          fontSize: 16,
-                                          color: Color(0xFF2E96B2),
-                                          fontWeight: FontWeight.bold,
-                                        ),
-                                      ),
-                                    ],
-                                  ),
+                              child: Container(
+                                padding: const EdgeInsets.symmetric(horizontal: 40, vertical: 30),
+                                decoration: BoxDecoration(
+                                  color: Colors.white,
+                                  borderRadius: BorderRadius.circular(20),
+                                  boxShadow: [
+                                    BoxShadow(
+                                      color: Colors.black.withOpacity(0.05),
+                                      blurRadius: 15,
+                                      offset: const Offset(0, 5),
+                                    )
+                                  ],
                                 ),
+                                child: Column(
+                                  mainAxisSize: MainAxisSize.min,
+                                  children: [
+                                    const CircularProgressIndicator(color: Color(0xFF2E96B2)),
+                                    const SizedBox(height: 16),
+                                    Text(
+                                      AppLocalizations.of(context)!.translate('opening_item').replaceAll('{item}', item),
+                                      style: const TextStyle(
+                                        fontSize: 16,
+                                        color: Color(0xFF2E96B2),
+                                        fontWeight: FontWeight.bold,
+                                      ),
+                                    ),
+                                  ],
+                                ),
+                              ),
                             ),
                           ),
                         );
@@ -1903,35 +1930,35 @@ class _HomePageState extends State<HomePage> with SingleTickerProviderStateMixin
 
           // Settings Option - Always visible
           Padding(
-              padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
-              child: Container(
-                decoration: BoxDecoration(
-                  color: Colors.white,
-                  borderRadius: BorderRadius.circular(8),
-                  boxShadow: [
-                    BoxShadow(
-                      color: Colors.black.withOpacity(0.05),
-                      blurRadius: 6,
-                      offset: const Offset(0, 2),
-                    ),
-                  ],
-                ),
-                child: ListTile(
-                  leading: Icon(Icons.settings, color: Color(0xFF2E96B2), size: 24 * textScale),
-                  title: Text(
-                    AppLocalizations.of(context)!.translate('settings'),
-                    style: TextStyle(fontSize: 14 * textScale, fontWeight: FontWeight.w600),
+            padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
+            child: Container(
+              decoration: BoxDecoration(
+                color: Colors.white,
+                borderRadius: BorderRadius.circular(8),
+                boxShadow: [
+                  BoxShadow(
+                    color: Colors.black.withOpacity(0.05),
+                    blurRadius: 6,
+                    offset: const Offset(0, 2),
                   ),
-                  trailing: Icon(Icons.chevron_right, color: Colors.grey, size: 24 * textScale),
-                  onTap: () {
-                    Navigator.pop(context);
-                    Navigator.push(
-                      context,
-                      MaterialPageRoute(builder: (context) => const SettingsPage()),
-                    );
-                  },
-                ),
+                ],
               ),
+              child: ListTile(
+                leading: Icon(Icons.settings, color: Color(0xFF2E96B2), size: 24 * textScale),
+                title: Text(
+                  AppLocalizations.of(context)!.translate('settings'),
+                  style: TextStyle(fontSize: 14 * textScale, fontWeight: FontWeight.w600),
+                ),
+                trailing: Icon(Icons.chevron_right, color: Colors.grey, size: 24 * textScale),
+                onTap: () {
+                  Navigator.pop(context);
+                  Navigator.push(
+                    context,
+                    MaterialPageRoute(builder: (context) => const SettingsPage()),
+                  );
+                },
+              ),
+            ),
           ),
 
           // Fixed height logout button
@@ -2144,7 +2171,7 @@ class _HomePageState extends State<HomePage> with SingleTickerProviderStateMixin
                   ),
                 ),
                 SizedBox(height: 20),
-                
+
                 // Title
                 Text(
                   AppLocalizations.of(context)!.translate('logout'),
@@ -2155,7 +2182,7 @@ class _HomePageState extends State<HomePage> with SingleTickerProviderStateMixin
                   ),
                 ),
                 SizedBox(height: 12),
-                
+
                 // Message
                 Text(
                   AppLocalizations.of(context)!.translate('logout_confirmation'),
@@ -2167,7 +2194,7 @@ class _HomePageState extends State<HomePage> with SingleTickerProviderStateMixin
                   ),
                 ),
                 SizedBox(height: 24),
-                
+
                 // Buttons
                 Row(
                   children: [

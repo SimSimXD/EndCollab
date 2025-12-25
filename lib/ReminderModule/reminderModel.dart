@@ -148,15 +148,14 @@ class Reminder {
 
 /// Model for adherence log entries
 class AdherenceLog {
-  String id;
-  String reminderId;
-  String reminderName;
-  DateTime scheduledTime;
-  DateTime? actualTime;
-  String status; // Taken, Skipped, Missed
-  String? skipReason;
-  String? notes;
-  DateTime createdAt;
+  final String id;
+  final String reminderId;
+  final String reminderName;
+  final DateTime scheduledTime;
+  final DateTime? actualTime;
+  final String status; // 'Taken', 'Skipped', 'Missed'
+  final String? notes; // <-- reason stored here
+  final DateTime createdAt;
 
   AdherenceLog({
     required this.id,
@@ -165,36 +164,32 @@ class AdherenceLog {
     required this.scheduledTime,
     this.actualTime,
     required this.status,
-    this.skipReason,
     this.notes,
     required this.createdAt,
   });
 
   Map<String, dynamic> toMap() {
     return {
-      'id': id,
       'reminderId': reminderId,
       'reminderName': reminderName,
       'scheduledTime': Timestamp.fromDate(scheduledTime),
       'actualTime': actualTime != null ? Timestamp.fromDate(actualTime!) : null,
       'status': status,
-      'skipReason': skipReason,
-      'notes': notes,
+      'notes': notes, // ensure this key exists
       'createdAt': Timestamp.fromDate(createdAt),
-    };
+    }..removeWhere((k, v) => v == null);
   }
 
-  factory AdherenceLog.fromMap(Map<String, dynamic> map, String docId) {
+  factory AdherenceLog.fromMap(Map<String, dynamic> map, String id) {
     return AdherenceLog(
-      id: docId,
+      id: id,
       reminderId: map['reminderId'] ?? '',
       reminderName: map['reminderName'] ?? '',
-      scheduledTime: (map['scheduledTime'] as Timestamp?)?.toDate() ?? DateTime.now(),
-      actualTime: (map['actualTime'] as Timestamp?)?.toDate(),
-      status: map['status'] ?? 'Missed',
-      skipReason: map['skipReason'],
-      notes: map['notes'],
-      createdAt: (map['createdAt'] as Timestamp?)?.toDate() ?? DateTime.now(),
+      scheduledTime: (map['scheduledTime'] as Timestamp).toDate(),
+      actualTime: map['actualTime'] != null ? (map['actualTime'] as Timestamp).toDate() : null,
+      status: map['status'] ?? 'Unknown',
+      notes: map['notes'] as String?, // read the same key
+      createdAt: map['createdAt'] != null ? (map['createdAt'] as Timestamp).toDate() : DateTime.now(),
     );
   }
 }
@@ -226,11 +221,11 @@ class PendingNotification {
       'reminderId': reminderId,
       'reminderName': reminderName,
       'dosage': dosage,
-      'scheduledTime': Timestamp.fromDate(scheduledTime),
+      'scheduledTime': scheduledTime is DateTime ? Timestamp.fromDate(scheduledTime) : scheduledTime,
       'isCritical': isCritical,
       'notificationId': notificationId,
-      'createdAt': Timestamp.fromDate(createdAt),
-      'retryCount': retryCount,
+      'createdAt': createdAt is DateTime ? Timestamp.fromDate(createdAt) : createdAt,
+      'retryCount': retryCount ?? 0,
     };
   }
 }
