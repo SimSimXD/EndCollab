@@ -783,7 +783,7 @@ class _HydrationTrackerPageState extends State<HydrationTrackerPage> {
                                     ),
                                     SizedBox(height: 6),
                                     Text(
-                                      "of $dailyGoal ml",
+                                      "${AppLocalizations.of(context)!.translate('of')} $dailyGoal ml",
                                       style: TextStyle(
                                         fontSize: 18,
                                         color: Colors.grey.shade600,
@@ -914,7 +914,7 @@ class _HydrationTrackerPageState extends State<HydrationTrackerPage> {
                                   crossAxisAlignment: CrossAxisAlignment.start,
                                   children: [
                                     Text(
-                                      "Hydration Champion!",
+                                      AppLocalizations.of(context)!.translate('hydration_champion'),
                                       style: TextStyle(
                                         fontSize: 16,
                                         fontWeight: FontWeight.bold,
@@ -923,7 +923,7 @@ class _HydrationTrackerPageState extends State<HydrationTrackerPage> {
                                     ),
                                     SizedBox(height: 4),
                                     Text(
-                                      "You've reached your daily water goal. Keep up the great work!",
+                                      AppLocalizations.of(context)!.translate('reached_daily_goal'),
                                       style: TextStyle(
                                         fontSize: 13,
                                         color: Colors.orange.shade800,
@@ -958,7 +958,7 @@ class _HydrationTrackerPageState extends State<HydrationTrackerPage> {
                           crossAxisAlignment: CrossAxisAlignment.start,
                           children: [
                             Text(
-                              "Add Water Intake",
+                              AppLocalizations.of(context)!.translate('add_water_intake'),
                               style: TextStyle(
                                 fontSize: 16,
                                 fontWeight: FontWeight.bold,
@@ -973,7 +973,7 @@ class _HydrationTrackerPageState extends State<HydrationTrackerPage> {
                                 Expanded(
                                   child: _buildCompactWaterButton(
                                     amount: glassSize,
-                                    label: "1 Glass",
+                                    label: AppLocalizations.of(context)!.translate('one_glass'),
                                     subtitle: "250ml",
                                     icon: Icons.water_drop_rounded,
                                     color: Color(0xFF2E96B2),
@@ -983,7 +983,7 @@ class _HydrationTrackerPageState extends State<HydrationTrackerPage> {
                                 Expanded(
                                   child: _buildCompactWaterButton(
                                     amount: 500,
-                                    label: "Bottle",
+                                    label: AppLocalizations.of(context)!.translate('bottle'),
                                     subtitle: "500ml",
                                     icon: Icons.local_drink_rounded,
                                     color: Color(0xFF4ECDC4),
@@ -1202,7 +1202,7 @@ class _HydrationTrackerPageState extends State<HydrationTrackerPage> {
                 ),
                 SizedBox(height: 5),
                 Text(
-                  "Custom",
+                  AppLocalizations.of(context)!.translate('custom'),
                   style: TextStyle(
                     color: Colors.grey[800],
                     fontSize: 11,
@@ -1211,7 +1211,7 @@ class _HydrationTrackerPageState extends State<HydrationTrackerPage> {
                 ),
                 SizedBox(height: 1),
                 Text(
-                  "Other amount",
+                  AppLocalizations.of(context)!.translate('other_amount'),
                   style: TextStyle(
                     color: Colors.grey[600],
                     fontSize: 9,

@@ -110,29 +110,9 @@ class _SignUpPageState extends State<SignUpPage> {
             children: [
               const SizedBox(height: 40),
 
-              // Back button at top left
-              Align(
-                alignment: Alignment.centerLeft,
-                child: GestureDetector(
-                  onTap: () {
-                    Navigator.pop(context); // Go back to login page
-                  },
-                  child: Container(
-                    padding: const EdgeInsets.all(8),
-                    decoration: BoxDecoration(
-                      color: Colors.grey[100],
-                      borderRadius: BorderRadius.circular(10),
-                    ),
-                    child: const Icon(
-                      Icons.arrow_back_ios_new_rounded,
-                      color: Color(0xFF2E96B2),
-                      size: 20,
-                    ),
-                  ),
-                ),
-              ),
 
-              const SizedBox(height: 20),
+              const SizedBox(height: 60),
+
 
               // LOGO at center
               Center(
@@ -351,14 +331,28 @@ class _SignUpPageState extends State<SignUpPage> {
     // Basic validation
     if (name.isEmpty || email.isEmpty || password.isEmpty) {
       ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(content: Text(AppLocalizations.of(context)!.translate('fill_all_fields'))),
+        SnackBar(
+          content: Text(
+            AppLocalizations.of(context)!.translate('fill_all_fields'),
+            style: const TextStyle(fontWeight: FontWeight.bold),
+          ),
+          backgroundColor: Colors.orange,
+          behavior: SnackBarBehavior.floating,
+        ),
       );
       return;
     }
 
     if (password != confirmPassword) {
       ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(content: Text(AppLocalizations.of(context)!.translate('passwords_mismatch'))),
+        SnackBar(
+          content: Text(
+            AppLocalizations.of(context)!.translate('passwords_mismatch'),
+            style: const TextStyle(fontWeight: FontWeight.bold),
+          ),
+          backgroundColor: Colors.red,
+          behavior: SnackBarBehavior.floating,
+        ),
       );
       return;
     }
@@ -366,7 +360,14 @@ class _SignUpPageState extends State<SignUpPage> {
     // Validate password strength
     if (password.length < 6) {
       ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(content: Text(AppLocalizations.of(context)!.translate('password_short'))),
+        SnackBar(
+          content: Text(
+            AppLocalizations.of(context)!.translate('password_short'),
+            style: const TextStyle(fontWeight: FontWeight.bold),
+          ),
+          backgroundColor: Colors.red,
+          behavior: SnackBarBehavior.floating,
+        ),
       );
       return;
     }
@@ -432,14 +433,34 @@ class _SignUpPageState extends State<SignUpPage> {
       }
 
       ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(content: Text(errorMessage)),
+        SnackBar(
+          content: Text(
+            errorMessage,
+            style: const TextStyle(
+              fontWeight: FontWeight.bold,
+              fontSize: 16,
+            ),
+          ),
+          backgroundColor: Colors.red,
+          behavior: SnackBarBehavior.floating,
+        ),
       );
     } catch (e) {
       // Close loading dialog if still showing
       if (Navigator.canPop(context)) Navigator.pop(context);
 
       ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(content: Text('Error: ${e.toString()}')),
+        SnackBar(
+          content: Text(
+            'Error: ${e.toString()}',
+            style: const TextStyle(
+              fontWeight: FontWeight.bold,
+              fontSize: 16,
+            ),
+          ),
+          backgroundColor: Colors.red,
+          behavior: SnackBarBehavior.floating,
+        ),
       );
     }
   }

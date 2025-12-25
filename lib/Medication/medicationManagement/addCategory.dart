@@ -61,6 +61,22 @@ class _MedCategoryPageState extends State<MedCategoryPage> {
   }
 
   void _handleSuggestedCategory() {
+    // 0. Sanitize incoming categories from previous screens
+    // If "Dietary Supplement" or similar was already added to the medication, fix it here.
+    if (widget.medication.categories.isNotEmpty) {
+       final List<String> sanitizedParams = [];
+       for (var cat in widget.medication.categories) {
+          String lowerCat = cat.toLowerCase();
+          if (lowerCat.contains('supplement') && !lowerCat.contains('vitamin')) {
+              // Convert "Dietary Supplement" -> "Supplement"
+              if (!sanitizedParams.contains('Supplement')) sanitizedParams.add('Supplement');
+          } else {
+              sanitizedParams.add(cat);
+          }
+       }
+       widget.medication.categories = sanitizedParams;
+    }
+
     // 1. First, preserve any categories already attached to the medication object
     if (widget.medication.categories.isNotEmpty) {
       for (final cat in widget.medication.categories) {
@@ -78,6 +94,14 @@ class _MedCategoryPageState extends State<MedCategoryPage> {
     if (widget.suggestedCategory != null && widget.suggestedCategory!.isNotEmpty) {
       String suggested = widget.suggestedCategory!.trim();
       String lowerSuggested = suggested.toLowerCase();
+      
+      // HARD REDIRECT: If it's a supplement (but not vitamin), force it to be "Supplement"
+      // This safeguards against "Dietary Supplement" being treated as a new category
+      if (lowerSuggested.contains('supplement') && !lowerSuggested.contains('vitamin')) {
+         suggested = 'Supplement';
+         lowerSuggested = 'supplement';
+      }
+
       bool matchFound = false;
 
       // A. Try Exact Match (Case Insensitive)
@@ -89,82 +113,137 @@ class _MedCategoryPageState extends State<MedCategoryPage> {
         }
       }
 
-      // B. Smart Synonym/Keyword Mapping
+      // B. Smart Synonym/Keyword Mapping with Priority
       if (!matchFound) {
-        final Map<String, String> synonymMap = {
-          'analgesic': 'Pain Relief',
-          'pain': 'Pain Relief',
-          'headache': 'Pain Relief',
-          'fever': 'Fever', 
-          'pyrexia': 'Fever',
-          'high blood pressure': 'Heart & BP',
-          'hypertension': 'Heart & BP',
-          'cardio': 'Heart & BP',
-          'heart': 'Heart & BP',
-          'cholesterol': 'Heart & BP',
-          'statin': 'Heart & BP',
-          'antibiotic': 'Antibiotics',
-          'bacterial': 'Antibiotics',
-          'infection': 'Infection',
-          'viral': 'Other', // Or Virus if you had it
-          'fungal': 'Antifungal',
-          'yeast': 'Antifungal',
-          'sugar': 'Diabetes',
-          'diabetic': 'Diabetes',
-          'insulin': 'Diabetes',
-          'glucose': 'Diabetes',
+        // Priority 1: Check for vitamin-specific terms first (more specific)
+        final Map<String, String> vitaminMap = {
           'vitamin': 'Vitamins',
-          'mineral': 'Supplement',
-          'dietary': 'Supplement',
-          'supplement': 'Supplement',
-          'gut': 'Gastrointestinal',
-          'stomach': 'Gastrointestinal',
-          'acid': 'Gastrointestinal',
-          'reflux': 'Gastrointestinal',
-          'digestion': 'Gastrointestinal',
-          'sleep': 'Sleep Aid',
-          'insomnia': 'Sleep Aid',
-          'skin': 'Skin Care',
-          'dermatolog': 'Skin Care',
-          'rash': 'Skin Care',
-          'itch': 'Skin Care',
-          'allergy': 'Allergy',
-          'allergic': 'Allergy',
-          'hay fever': 'Allergy',
-          'antihistamine': 'Allergy',
-          'mood': 'Mental Health',
-          'depression': 'Mental Health',
-          'anxiety': 'Mental Health',
-          'lung': 'Respiratory',
-          'breath': 'Respiratory',
-          'asthma': 'Respiratory',
-          'cough': 'Respiratory',
+          'vitamins': 'Vitamins',
+          'multivitamin': 'Vitamins',
+          'multivitamins': 'Vitamins',
+          'vitamin supplement': 'Vitamins',
+          'vitamin supplements': 'Vitamins',
+          'mineral': 'Vitamins',
+          'b-complex': 'Vitamins',
+          'vitamin a': 'Vitamins',
+          'vitamin b': 'Vitamins',
+          'vitamin c': 'Vitamins',
+          'vitamin d': 'Vitamins',
+          'vitamin e': 'Vitamins',
+          'vitamin k': 'Vitamins',
+          'folic acid': 'Vitamins',
+          'calcium': 'Vitamins',
+          'iron': 'Vitamins',
+          'zinc': 'Vitamins',
+          'magnesium': 'Vitamins',
         };
 
-        // Check synonyms
-        for (final entry in synonymMap.entries) {
-          if (lowerSuggested.contains(entry.key)) {
+        // Check vitamin-specific terms first
+        for (final entry in vitaminMap.entries) {
+          if (lowerSuggested == entry.key || lowerSuggested.contains(entry.key)) {
             final targetCat = entry.value;
             if (categories.contains(targetCat)) {
               if (!selectedCategories.contains(targetCat)) selectedCategories.add(targetCat);
               matchFound = true;
-              break; // Stop after first good match
+              break;
+            }
+          }
+        }
+
+        // Priority 2: General supplement mapping (only if not vitamin-related)
+        if (!matchFound) {
+          final Map<String, String> supplementMap = {
+            'dietary supplement': 'Supplement',
+            'nutritional supplement': 'Supplement',
+            'protein': 'Supplement',
+            'fiber': 'Supplement',
+            'omega': 'Supplement',
+            'fish oil': 'Supplement',
+            'probiotic': 'Supplement',
+            'supplement': 'Supplement',
+            'supplements': 'Supplement',
+            'dietary': 'Supplement',
+          };
+
+          for (final entry in supplementMap.entries) {
+            if (lowerSuggested == entry.key || lowerSuggested.contains(entry.key)) {
+              final targetCat = entry.value;
+              if (categories.contains(targetCat)) {
+                if (!selectedCategories.contains(targetCat)) selectedCategories.add(targetCat);
+                matchFound = true;
+                break;
+              }
+            }
+          }
+        }
+
+        // Priority 3: Other medical categories
+        if (!matchFound) {
+          final Map<String, String> medicalMap = {
+            'analgesic': 'Pain Relief',
+            'pain': 'Pain Relief',
+            'headache': 'Pain Relief',
+            'fever': 'Fever',
+            'pyrexia': 'Fever',
+            'high blood pressure': 'Heart & BP',
+            'hypertension': 'Heart & BP',
+            'cardio': 'Heart & BP',
+            'heart': 'Heart & BP',
+            'cholesterol': 'Heart & BP',
+            'statin': 'Heart & BP',
+            'antibiotic': 'Antibiotics',
+            'bacterial': 'Antibiotics',
+            'infection': 'Infection',
+            'viral': 'Other',
+            'fungal': 'Antifungal',
+            'yeast': 'Antifungal',
+            'sugar': 'Diabetes',
+            'diabetic': 'Diabetes',
+            'insulin': 'Diabetes',
+            'glucose': 'Diabetes',
+            'gut': 'Gastrointestinal',
+            'stomach': 'Gastrointestinal',
+            'acid': 'Gastrointestinal',
+            'reflux': 'Gastrointestinal',
+            'digestion': 'Gastrointestinal',
+            'sleep': 'Sleep Aid',
+            'insomnia': 'Sleep Aid',
+            'skin': 'Skin Care',
+            'dermatolog': 'Skin Care',
+            'rash': 'Skin Care',
+            'itch': 'Skin Care',
+            'allergy': 'Allergy',
+            'allergic': 'Allergy',
+            'hay fever': 'Allergy',
+            'antihistamine': 'Allergy',
+            'mood': 'Mental Health',
+            'depression': 'Mental Health',
+            'anxiety': 'Mental Health',
+            'lung': 'Respiratory',
+            'breath': 'Respiratory',
+            'asthma': 'Respiratory',
+            'cough': 'Respiratory',
+          };
+
+          for (final entry in medicalMap.entries) {
+            if (lowerSuggested == entry.key || lowerSuggested.contains(entry.key)) {
+              final targetCat = entry.value;
+              if (categories.contains(targetCat)) {
+                if (!selectedCategories.contains(targetCat)) selectedCategories.add(targetCat);
+                matchFound = true;
+                break;
+              }
             }
           }
         }
         
         // C. Check containment (e.g. "Vitamin C" contains "Vitamin" -> maps to "Vitamins")
-        // Be careful: "Anti-viral" contains "al" -> no. "Multivitamin" contains "vitamin".
         if (!matchFound) {
-           // Check if existing category name is essentially inside the suggested one
-           // e.g. Suggested: "Multivitamins", Cat: "Vitamins" -> Match
            for (var cat in categories) {
-             // Skip generic "Other"
              if (cat == 'Other') continue;
              
-             // Check if "Vitamins" related to "Vitamin C" (Singularize basic check)
              String rootCat = cat.toLowerCase();
-             if (rootCat.endsWith('s')) rootCat = rootCat.substring(0, rootCat.length - 1); // Vitamin(s)
+             if (rootCat.endsWith('s')) rootCat = rootCat.substring(0, rootCat.length - 1);
 
              if (lowerSuggested.contains(rootCat)) {
                 if (!selectedCategories.contains(cat)) selectedCategories.add(cat);
@@ -175,7 +254,26 @@ class _MedCategoryPageState extends State<MedCategoryPage> {
         }
       }
 
-      // D. Fallback: If still no match, THEN add as new category
+      // D. Fallback: Last ditch check before creating new category
+      if (!matchFound) {
+        // If it contains "supplement" but wasn't caught above, force map to 'Supplement'
+        // This handles cases like "Dietary Supplement", "Nutritional Supplement" etc.
+        if (lowerSuggested.contains('supplement') || lowerSuggested.contains('dietary')) {
+           final target = 'Supplement';
+           // Force use 'Supplement' category. If it doesn't exist/was deleted, re-add it.
+           // This prevents creating "Dietary Supplement" as a new category.
+           if (!categories.contains(target)) {
+              categories.insert(0, target);
+              filteredCategories = List.from(categories);
+           }
+           if (!selectedCategories.contains(target)) {
+             selectedCategories.add(target);
+           }
+           matchFound = true;
+        }
+      }
+
+      // E. Creation: If REALLY no match, THEN add as new category
       if (!matchFound) {
         // Just double check we didn't miss it (e.g. already in list but failed match)
         if (!categories.contains(suggested)) {
@@ -215,7 +313,26 @@ class _MedCategoryPageState extends State<MedCategoryPage> {
   }
 
   void _autoDetectFromName(String name) {
-     // Simple keyword scanner for common meds if AI category failed
+      String lowerName = name.toLowerCase();
+      
+      // 1. Check for Vitamins first (Priority 1)
+      bool isVitamin = false;
+      final vitaminTerms = [
+        'vitamin', 'multivitamin', 'mineral', 'calcium', 'iron', 
+        'zinc', 'magnesium', 'b-complex', 'folic acid'
+      ];
+      
+      for (var term in vitaminTerms) {
+        if (lowerName.contains(term)) {
+           if (categories.contains('Vitamins') && !selectedCategories.contains('Vitamins')) {
+             selectedCategories.add('Vitamins');
+           }
+           isVitamin = true;
+           break; 
+        }
+      }
+
+      // 2. Check for Medical/Other terms
       final categoryMapping = {
         'diabet': 'Diabetes',
         'insulin': 'Diabetes',
@@ -229,8 +346,6 @@ class _MedCategoryPageState extends State<MedCategoryPage> {
         'penicillin': 'Antibiotics',
         'allerg': 'Allergy',
         'antihistamine': 'Allergy',
-        'vitamin': 'Vitamins',
-        'supplement': 'Supplement',
         'pressure': 'Heart & BP',
         'hypertension': 'Heart & BP',
         'stomach': 'Gastrointestinal',
@@ -240,12 +355,27 @@ class _MedCategoryPageState extends State<MedCategoryPage> {
       };
 
       for (final entry in categoryMapping.entries) {
-        if (name.contains(entry.key)) {
+        if (lowerName.contains(entry.key)) {
           if (categories.contains(entry.value) && !selectedCategories.contains(entry.value)) {
             selectedCategories.add(entry.value);
-            // Don't break, might multiple apply
           }
         }
+      }
+      
+      // 3. Check for Supplement ONLY if not a Vitamin (Priority 2)
+      if (!isVitamin) {
+         final supplementTerms = [
+           'supplement', 'protein', 'fiber', 'probiotic', 
+           'fish oil', 'omega', 'dietary'
+         ];
+         for (var term in supplementTerms) {
+            if (lowerName.contains(term)) {
+               if (categories.contains('Supplement') && !selectedCategories.contains('Supplement')) {
+                 selectedCategories.add('Supplement');
+                 break; 
+               }
+            }
+         }
       }
   }
 
@@ -327,12 +457,16 @@ class _MedCategoryPageState extends State<MedCategoryPage> {
                     ),
                     title: Row(
                       children: [
-                        Text(
-                          'Add "$query"',
-                          style: TextStyle(
-                            fontWeight: FontWeight.bold,
-                            fontSize: 18,
-                            color: Color(0xFF2E96B2),
+                        Flexible(
+                          child: Text(
+                            'Add "$query"',
+                            style: TextStyle(
+                              fontWeight: FontWeight.bold,
+                              fontSize: 18,
+                              color: Color(0xFF2E96B2),
+                            ),
+                            overflow: TextOverflow.ellipsis,
+                            maxLines: 1,
                           ),
                         ),
                         SizedBox(width: 8),
@@ -373,11 +507,21 @@ class _MedCategoryPageState extends State<MedCategoryPage> {
           }
         }
 
-        // Adjust index for category items (offset by 1 if we showed the add option)
         final categoryIndex = hasQuery ? index - 1 : index;
         final title = filteredCategories[categoryIndex];
         final isSelected = selectedCategories.contains(title);
-        final bool isSuggested = widget.suggestedCategory == title;
+        
+        // Smart Check for "Suggested" badge
+        // Handles cases where AI suggests "Dietary Supplement" but we mapped it to "Supplement"
+        bool isSuggested = widget.suggestedCategory == title;
+        if (!isSuggested && widget.suggestedCategory != null) {
+           final lowerSuggested = widget.suggestedCategory!.toLowerCase();
+           if (title == 'Supplement' && lowerSuggested.contains('supplement') && !lowerSuggested.contains('vitamin')) {
+             isSuggested = true;
+           } else if (title == 'Vitamins' && lowerSuggested.contains('vitamin')) {
+             isSuggested = true;
+           }
+        }
 
         return InkWell(
           onTap: () => _toggleCategory(title),
@@ -402,12 +546,16 @@ class _MedCategoryPageState extends State<MedCategoryPage> {
                 ),
                 title: Row(
                   children: [
-                    Text(
-                      title,
-                      style: TextStyle(
-                        fontSize: 18,
-                        fontWeight: isSelected ? FontWeight.bold : FontWeight.normal,
-                        color: isSelected ? Color(0xFF2E96B2) : Colors.black,
+                    Flexible(
+                      child: Text(
+                        title,
+                        style: TextStyle(
+                          fontSize: 18,
+                          fontWeight: isSelected ? FontWeight.bold : FontWeight.normal,
+                          color: isSelected ? Color(0xFF2E96B2) : Colors.black,
+                        ),
+                        overflow: TextOverflow.ellipsis,
+                        maxLines: 2,
                       ),
                     ),
                     if (isSuggested) ...[
