@@ -160,52 +160,37 @@ class _NotificationsScreenState extends State<NotificationsScreen> {
           // Only show history toggle if viewing active notifications
           // If viewing history, show a button to go back to active notifications
           if (widget.showActiveOnly)
-            IconButton(
-              icon: Icon(Icons.history_outlined, color: Colors.white),
-              tooltip: AppLocalizations.of(context)!.translate('show_history') ?? 'Show history',
-              onPressed: () {
-                Navigator.of(context).pushReplacement(
-                  MaterialPageRoute(
-                    builder: (_) => NotificationsScreen(showActiveOnly: false),
-                  ),
-                );
-              },
+            Padding(
+              padding: const EdgeInsets.only(right: 15.0),
+              child: IconButton(
+                icon: Icon(Icons.history_outlined, color: Colors.white, size: 35),
+                iconSize: 28,
+                tooltip: AppLocalizations.of(context)!.translate('show_history') ?? 'Show history',
+                onPressed: () {
+                  Navigator.of(context).pushReplacement(
+                    MaterialPageRoute(
+                      builder: (_) => NotificationsScreen(showActiveOnly: false),
+                    ),
+                  );
+                },
+              ),
             )
           else
-            IconButton(
-              icon: Icon(Icons.notifications_active, color: Colors.white),
-              tooltip: AppLocalizations.of(context)!.translate('show_active_notifications') ?? 'Show active notifications',
-              onPressed: () {
-                Navigator.of(context).pushReplacement(
-                  MaterialPageRoute(
-                    builder: (_) => NotificationsScreen(showActiveOnly: true),
-                  ),
-                );
-              },
+            Padding(
+              padding: const EdgeInsets.only(right: 15.0),
+              child: IconButton(
+                icon: Icon(Icons.notifications_active, color: Colors.white, size: 35),
+                iconSize: 28,
+                tooltip: AppLocalizations.of(context)!.translate('show_active_notifications') ?? 'Show active notifications',
+                onPressed: () {
+                  Navigator.of(context).pushReplacement(
+                    MaterialPageRoute(
+                      builder: (_) => NotificationsScreen(showActiveOnly: true),
+                    ),
+                  );
+                },
+              ),
             ),
-          PopupMenuButton<String>(
-            icon: const Icon(Icons.filter_alt, color: Colors.white),
-            tooltip: 'Filter by date range',
-            onSelected: (value) {
-              setState(() {
-                _selectedRange = value;
-              });
-            },
-            itemBuilder: (context) => [
-              const PopupMenuItem(
-                value: 'all',
-                child: Text('All time'),
-              ),
-              const PopupMenuItem(
-                value: '7d',
-                child: Text('Past 7 days'),
-              ),
-              const PopupMenuItem(
-                value: '30d',
-                child: Text('Past 30 days'),
-              ),
-            ],
-          ),
         ],
       ),
       body: StreamBuilder<QuerySnapshot<Map<String, dynamic>>>(
@@ -264,7 +249,7 @@ class _NotificationsScreenState extends State<NotificationsScreen> {
                           const Icon(Icons.history, color: Color(0xFF2E96B2)),
                           const SizedBox(width: 8),
                           Text(
-                            AppLocalizations.of(context)!.translate('notification_history') ?? 'Notification History',
+                            'Notification History',
                             style: TextStyle(
                               color: Colors.grey[800],
                               fontWeight: FontWeight.w600,
@@ -299,7 +284,7 @@ class _NotificationsScreenState extends State<NotificationsScreen> {
                   const SizedBox(height: 16),
                   Text(
                     widget.showActiveOnly
-                        ? AppLocalizations.of(context)!.translate('no_unread_notifications') ?? 'No unread notifications'
+                        ? 'No Unread Notifications'
                         : AppLocalizations.of(context)!.translate('no_notifications') ?? 'No notifications',
                     style: TextStyle(
                       fontSize: 18,
@@ -310,7 +295,7 @@ class _NotificationsScreenState extends State<NotificationsScreen> {
                   const SizedBox(height: 8),
                   Text(
                     widget.showActiveOnly
-                        ? AppLocalizations.of(context)!.translate('all_caught_up') ?? 'All caught up! No unread notifications or active SOS alerts.'
+                        ? ''
                         : AppLocalizations.of(context)!.translate('no_history_notifications') ?? 'No notification history available.',
                     style: TextStyle(color: Colors.grey[500]),
                   ),
@@ -392,7 +377,8 @@ class _NotificationsScreenState extends State<NotificationsScreen> {
                     subtitle: Column(
                       crossAxisAlignment: CrossAxisAlignment.start,
                       children: [
-                        if (body.isNotEmpty)
+                        // Hide body text for all SOS alerts (both active and inactive)
+                        if (body.isNotEmpty && type != 'sos_alert')
                           Padding(
                             padding: const EdgeInsets.only(top: 4, bottom: 6),
                             child: Text(
@@ -413,29 +399,9 @@ class _NotificationsScreenState extends State<NotificationsScreen> {
                               fontSize: 12,
                             ),
                           ),
-                        // Status indicator for SOS alerts
-                        if (type == 'sos_alert' && data['sosData'] != null)
-                          Padding(
-                            padding: const EdgeInsets.only(top: 4, bottom: 4),
-                            child: Row(
-                              children: [
-                                Icon(
-                                  Icons.info_outline,
-                                  size: 14,
-                                  color: Colors.grey[600],
-                                ),
-                                const SizedBox(width: 4),
-                                Text(
-                                  '${AppLocalizations.of(context)!.translate('status_format').replaceAll('{status}', '')}${_getSOSStatusText(data['sosData'], context)}',
-                                  style: TextStyle(
-                                    fontSize: 12,
-                                    fontWeight: FontWeight.w500,
-                                    color: _getSOSStatusColor(data['sosData']),
-                                  ),
-                                ),
-                              ],
-                            ),
-                          ),
+                        // Hide status indicator for all SOS alerts (both active and inactive)
+                        // Status indicator removed for SOS alerts
+                        // Location section for SOS alerts
                         if (type == 'sos_alert' &&
                             data['sosData'] != null)
                           Builder(
@@ -547,16 +513,6 @@ class _NotificationsScreenState extends State<NotificationsScreen> {
                           ),
                       ],
                     ),
-                    trailing: isRead
-                        ? null
-                        : Container(
-                            width: 10,
-                            height: 10,
-                            decoration: const BoxDecoration(
-                              color: Colors.red,
-                              shape: BoxShape.circle,
-                            ),
-                          ),
                   ),
                 ),
               );
