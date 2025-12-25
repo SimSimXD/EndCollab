@@ -591,23 +591,20 @@ class _MedicationHomePageState extends State<MedicationHomePage> {
       ).toList();
     }
 
-    // Apply low stock filter
-    if (showLowStockOnly) {
-      meds = meds.where((med) => med.stock <= med.refillThreshold).toList();
-    }
-
-    // Apply suspended filter
+    // Apply status filter: Exclude suspended unless specifically requested
     if (showSuspendedOnly) {
       meds = meds.where((med) => med.suspended).toList();
+    } else {
+      // By default (Total view) or Low Stock view, hide suspended medications
+      meds = meds.where((med) => !med.suspended).toList();
+      if (showLowStockOnly) {
+        meds = meds.where((med) => med.stock <= med.refillThreshold).toList();
+      }
     }
 
-    // Sort: suspended first, then critical stock, then low stock
+    // Sort: critical stock first, then low stock, then alphabetical
     meds.sort((a, b) {
-      // Suspended medications first
-      if (a.suspended && !b.suspended) return 1;
-      if (!a.suspended && b.suspended) return -1;
-
-      // Then critical stock
+      // Critical stock
       final aCritical = a.stock <= (a.refillThreshold * 0.5);
       final bCritical = b.stock <= (b.refillThreshold * 0.5);
       if (aCritical && !bCritical) return -1;
@@ -619,10 +616,11 @@ class _MedicationHomePageState extends State<MedicationHomePage> {
       if (aLowStock && !bLowStock) return -1;
       if (!aLowStock && bLowStock) return 1;
 
-      return 0;
+      // Default to alphabetical
+      return a.name.toLowerCase().compareTo(b.name.toLowerCase());
     });
 
-    final totalMeds = _medications.length;
+    final totalMeds = _medications.where((m) => !m.suspended).length;
     final lowStockCount = _medications.where((m) => m.stock <= m.refillThreshold && !m.suspended).length;
     final suspendedCount = _medications.where((m) => m.suspended).length;
 

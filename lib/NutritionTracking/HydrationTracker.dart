@@ -1149,7 +1149,7 @@ class _HydrationTrackerPageState extends State<HydrationTrackerPage> with Widget
                               Icon(Icons.refresh_rounded, size: 16),
                               SizedBox(width: 5),
                               Text(
-                                "Reset Today's Intake",
+                                AppLocalizations.of(context)!.translate('reset_todays_intake'),
                                 style: TextStyle(
                                   fontSize: 13,
                                   fontWeight: FontWeight.w600,

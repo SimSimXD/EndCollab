@@ -1630,7 +1630,7 @@ class _NutritionMealPageState extends State<NutritionMealPage>
                     borderRadius: BorderRadius.circular(10),
                   ),
                   child: Text(
-                    "$todayMealCount today • $mealCount total",
+                    "$todayMealCount ${AppLocalizations.of(context)!.translate('today')} • $mealCount ${AppLocalizations.of(context)!.translate('total')}",
                     style: TextStyle(
                       color: Colors.white,
                       fontSize: 11,
