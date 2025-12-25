@@ -3,6 +3,7 @@ import 'package:firebase_auth/firebase_auth.dart';
 import 'package:cloud_firestore/cloud_firestore.dart';
 import 'Invitation.dart';
 import 'ElderlyMedicationDashboard.dart';
+import 'CaregiverMedicationDashboard.dart';
 import 'ViewProfilePage.dart';
 import '../services/app_localizations.dart';
 
@@ -45,13 +46,42 @@ class _ManageConnectionsState extends State<ManageConnections> {
           .collection('caregiverConnections')
           .get();
 
+      // For elderly connections, fetch access level from each elderly's caregiverConnections collection
+      List<Map<String, dynamic>> elderlyWithAccessLevel = [];
+      for (var doc in elderlySnapshot.docs) {
+        final data = doc.data();
+        final elderlyId = data['elderlyUserId'] ?? data['elderlyId'] ?? doc.id;
+        
+        // Fetch access level from elderly's caregiverConnections collection
+        String accessLevel = 'view'; // Default
+        try {
+          final accessDoc = await FirebaseFirestore.instance
+              .collection('users')
+              .doc(elderlyId.toString())
+              .collection('caregiverConnections')
+              .doc(user.uid)
+              .get();
+          
+          if (accessDoc.exists) {
+            final accessData = accessDoc.data();
+            if (accessData != null && accessData.containsKey('accessLevel')) {
+              accessLevel = accessData['accessLevel'] ?? 'view';
+            }
+          }
+        } catch (e) {
+          print("Error fetching access level for elderly $elderlyId: $e");
+        }
+        
+        elderlyWithAccessLevel.add({
+          ...data,
+          'id': doc.id,
+          'elderlyUserId': elderlyId.toString(), // Ensure elderlyUserId is set
+          'accessLevel': accessLevel, // Add fetched access level
+        });
+      }
+
       setState(() {
-        _elderlyConnections = elderlySnapshot.docs
-            .map((doc) => {
-          ...doc.data(),
-          'id': doc.id, // Add document ID for deletion
-        })
-            .toList();
+        _elderlyConnections = elderlyWithAccessLevel;
 
         _caregiverConnections = caregiverSnapshot.docs
             .map((doc) => {
@@ -75,25 +105,55 @@ class _ManageConnectionsState extends State<ManageConnections> {
 
       final currentUserId = user.uid;
 
-      // 1) Remove from CURRENT user's connections
-      await FirebaseFirestore.instance
-          .collection('users')
-          .doc(currentUserId)
-          .collection(collectionName)
-          .doc(connectionUserId)
-          .delete();
+      // Validate connectionUserId is not empty
+      if (connectionUserId.isEmpty) {
+        print("Error: connectionUserId is empty");
+        if (!mounted) return;
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(
+            content: Text('Failed to remove connection: Invalid user ID'),
+            backgroundColor: Colors.red,
+          ),
+        );
+        return;
+      }
 
-      // 2) Remove RECIPROCAL connection from the OTHER user
+      // Determine the reciprocal collection
+      // If current user is removing an elderly connection, the reciprocal is caregiverConnections
+      // If current user is removing a caregiver connection, the reciprocal is elderlyConnections
       final reciprocalCollection = collectionName == 'elderlyConnections'
           ? 'caregiverConnections'
           : 'elderlyConnections';
 
-      await FirebaseFirestore.instance
+      print("Removing connection:");
+      print("  Current user: $currentUserId");
+      print("  Connection user: $connectionUserId");
+      print("  Current user's collection: $collectionName");
+      print("  Reciprocal collection: $reciprocalCollection");
+
+      // Use batch write to ensure both deletions happen atomically
+      final batch = FirebaseFirestore.instance.batch();
+
+      // 1) Remove from CURRENT user's connections
+      final currentUserRef = FirebaseFirestore.instance
+          .collection('users')
+          .doc(currentUserId)
+          .collection(collectionName)
+          .doc(connectionUserId);
+      batch.delete(currentUserRef);
+
+      // 2) Remove RECIPROCAL connection from the OTHER user
+      final otherUserRef = FirebaseFirestore.instance
           .collection('users')
           .doc(connectionUserId)
           .collection(reciprocalCollection)
-          .doc(currentUserId)
-          .delete();
+          .doc(currentUserId);
+      batch.delete(otherUserRef);
+
+      // Commit both deletions atomically
+      await batch.commit();
+
+      print("Successfully removed connection from both sides");
 
       // Reload the connections for this screen
       await _loadConnections();
@@ -110,7 +170,7 @@ class _ManageConnectionsState extends State<ManageConnections> {
       if (!mounted) return;
       ScaffoldMessenger.of(context).showSnackBar(
         SnackBar(
-          content: Text('Failed to remove connection'),
+          content: Text('Failed to remove connection: ${e.toString()}'),
           backgroundColor: Colors.red,
         ),
       );
@@ -179,9 +239,10 @@ class _ManageConnectionsState extends State<ManageConnections> {
         ? connection['elderlyName'] ?? 'Unknown'
         : connection['caregiverName'] ?? 'Unknown';
 
+    // Extract userId: for elderly, use elderlyUserId or doc.id; for caregiver, use doc.id (which is the caregiver's user ID)
     final userId = type == 'elderly'
-        ? connection['elderlyUserId'] ?? ''
-        : connection['caregiverUserId'] ?? '';
+        ? (connection['elderlyUserId'] ?? connection['elderlyId'] ?? connection['id'] ?? '')
+        : (connection['caregiverUserId'] ?? connection['id'] ?? '');
 
     final status = connection['status'] ?? 'connected';
     final accessLevel = connection['accessLevel'] ?? 'view';
@@ -265,25 +326,30 @@ class _ManageConnectionsState extends State<ManageConnections> {
                       ),
                     ),
                   ),
-                  // Access level badge (for caregivers)
-                  if (type == 'caregiver')
-                    Container(
-                      padding: EdgeInsets.symmetric(horizontal: 8, vertical: 2),
-                      decoration: BoxDecoration(
-                        color: primaryColor.withOpacity(0.1),
-                        borderRadius: BorderRadius.circular(6),
-                      ),
-                      child: Text(
-                        accessLevel == 'manage' 
-                            ? AppLocalizations.of(context)!.translate('manage_access') 
-                            : AppLocalizations.of(context)!.translate('view_only'),
-                        style: TextStyle(
-                          color: primaryColor,
-                          fontSize: 10,
-                          fontWeight: FontWeight.w600,
-                        ),
+                  // Access level badge (for both caregivers and elderly)
+                  // For elderly: shows what caregiver can do with elderly's data
+                  // For caregivers: shows what elderly can do with caregiver's data
+                  Container(
+                    padding: EdgeInsets.symmetric(horizontal: 8, vertical: 2),
+                    decoration: BoxDecoration(
+                      color: primaryColor.withOpacity(0.1),
+                      borderRadius: BorderRadius.circular(6),
+                    ),
+                    child: Text(
+                      type == 'elderly'
+                          ? (accessLevel == 'manage' 
+                              ? 'Can Manage Medications' 
+                              : 'View Only Medications')
+                          : (accessLevel == 'manage' 
+                              ? 'Can Manage Medications' 
+                              : 'View Only Medications'),
+                      style: TextStyle(
+                        color: primaryColor,
+                        fontSize: 10,
+                        fontWeight: FontWeight.w600,
                       ),
                     ),
+                  ),
                 ],
               ),
             ],
@@ -294,13 +360,16 @@ class _ManageConnectionsState extends State<ManageConnections> {
           icon: Icon(Icons.more_vert, color: Colors.grey),
           onSelected: (value) => _handleMenuAction(value, userId, name, type, accessLevel),
           itemBuilder: (context) => [
+            // Show "Medication" for caregivers, "View Medication" for elderly
             PopupMenuItem(
               value: 'view_medications',
               child: Row(
                 children: [
                   Icon(Icons.medication, color: primaryColor, size: 20),
                   SizedBox(width: 8),
-                  Text(AppLocalizations.of(context)!.translate('medications')),
+                  Text(type == 'caregiver' 
+                      ? AppLocalizations.of(context)!.translate('medications')
+                      : AppLocalizations.of(context)!.translate('medications')),
                 ],
               ),
             ),
@@ -355,7 +424,7 @@ class _ManageConnectionsState extends State<ManageConnections> {
         _viewProfile(userId, name, type, accessLevel);
         break;
       case 'view_medications':
-        _viewMedications(userId, name, accessLevel);
+        _viewMedications(userId, name, accessLevel, type);
         break;
       case 'delete_connection':
         _showRemoveDialog(userId, name, type);
@@ -377,17 +446,62 @@ class _ManageConnectionsState extends State<ManageConnections> {
     );
   }
 
-  void _viewMedications(String userId, String name, String accessLevel) {
-    Navigator.push(
-      context,
-      MaterialPageRoute(
-        builder: (context) => ElderlyMedicationDashboard(
-          elderlyId: userId,
-          elderlyName: name,
-          accessLevel: accessLevel,
-        ),
-      ),
-    );
+  Future<void> _viewMedications(String userId, String name, String accessLevel, String type) async {
+    if (type == 'elderly') {
+      // For elderly connections, fetch the actual access level from the elderly's caregiverConnections collection
+      String fetchedAccessLevel = accessLevel;
+      
+      if (userId.isNotEmpty) {
+        try {
+          final currentUser = FirebaseAuth.instance.currentUser;
+          if (currentUser != null) {
+            // Path: users/{elderlyId}/caregiverConnections/{caregiverId}
+            final accessDoc = await FirebaseFirestore.instance
+                .collection('users')
+                .doc(userId)
+                .collection('caregiverConnections')
+                .doc(currentUser.uid)
+                .get();
+
+            if (accessDoc.exists) {
+              final data = accessDoc.data();
+              if (data != null && data.containsKey('accessLevel')) {
+                fetchedAccessLevel = data['accessLevel'] ?? 'view';
+              }
+            }
+          }
+        } catch (e) {
+          print("Error fetching access level: $e");
+          // Fallback to the passed accessLevel if fetch fails
+        }
+      }
+
+      if (context.mounted) {
+        Navigator.push(
+          context,
+          MaterialPageRoute(
+            builder: (context) => ElderlyMedicationDashboard(
+              elderlyId: userId,
+              elderlyName: name,
+              accessLevel: fetchedAccessLevel,
+            ),
+          ),
+        );
+      }
+    } else if (type == 'caregiver') {
+      // For caregiver connections, elderly can only view (not manage)
+      if (context.mounted) {
+        Navigator.push(
+          context,
+          MaterialPageRoute(
+            builder: (context) => CaregiverMedicationDashboard(
+              caregiverId: userId,
+              caregiverName: name,
+            ),
+          ),
+        );
+      }
+    }
   }
 
   Widget _buildConnectionList(List<Map<String, dynamic>> connections, String type) {

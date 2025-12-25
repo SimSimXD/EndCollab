@@ -23,6 +23,7 @@ import 'AccountManagement/StartPage.dart';
 import 'AccountManagement/settings.dart';
 import 'FamilyConnect/ManageConnections.dart';
 import 'FamilyConnect/ElderlyMedicationDashboard.dart';
+import 'FamilyConnect/CaregiverMedicationDashboard.dart';
 
 
 
@@ -237,7 +238,11 @@ class _HomePageState extends State<HomePage> with SingleTickerProviderStateMixin
         .listen((snapshot) {
       if (!mounted) return;
       setState(() {
-        _caregiverConnections = snapshot.docs.map((doc) => doc.data()).toList();
+        // Store both document ID and data - document ID is the caregiver's user ID
+        _caregiverConnections = snapshot.docs.map((doc) => {
+          ...doc.data(),
+          'id': doc.id, // Document ID is the caregiver's user ID
+        }).toList();
         _isLoading = false;
       });
     }, onError: (e) {
@@ -1889,9 +1894,110 @@ class _HomePageState extends State<HomePage> with SingleTickerProviderStateMixin
                       items: _caregiverConnections
                           .map((caregiver) => caregiver['caregiverName']?.toString() ?? 'Unknown')
                           .toList(),
-                      onTapItem: (item) {
-                        // Placeholder for caregiver navigation
-                        print("Tapped caregiver: $item");
+                      onTapItem: (item) async {
+                        Navigator.pop(context); // Close drawer
+
+                        // Show clear loading indicator
+                        showDialog(
+                          context: context,
+                          barrierDismissible: false,
+                          builder: (context) => Center(
+                            child: Material(
+                              type: MaterialType.transparency,
+                                child: Container(
+                                  padding: const EdgeInsets.symmetric(horizontal: 40, vertical: 30),
+                                  decoration: BoxDecoration(
+                                    color: Colors.white,
+                                    borderRadius: BorderRadius.circular(20),
+                                    boxShadow: [
+                                      BoxShadow(
+                                        color: Colors.black.withOpacity(0.05),
+                                        blurRadius: 15,
+                                        offset: const Offset(0, 5),
+                                      )
+                                    ],
+                                  ),
+                                  child: Column(
+                                    mainAxisSize: MainAxisSize.min,
+                                    children: [
+                                      const CircularProgressIndicator(color: Color(0xFF2E96B2)),
+                                      const SizedBox(height: 16),
+                                      Text(
+                                        AppLocalizations.of(context)!.translate('opening_item').replaceAll('{item}', item),
+                                        style: const TextStyle(
+                                          fontSize: 16,
+                                          color: Color(0xFF2E96B2),
+                                          fontWeight: FontWeight.bold,
+                                        ),
+                                      ),
+                                    ],
+                                  ),
+                                ),
+                            ),
+                          ),
+                        );
+
+                        // Small delay to ensure UI updates and feels responsive/deliberate
+                        await Future.delayed(const Duration(milliseconds: 800));
+
+                        try {
+                          // Robust finding logic: Case insensitive key check for name
+                          Map<String, dynamic>? foundConnection;
+                          for (var caregiver in _caregiverConnections) {
+                            final name = caregiver['caregiverName'] ?? caregiver['CaregiverName'] ?? caregiver['name'] ?? caregiver['Name'] ?? 'Unknown';
+                            if (name.toString().trim() == item.trim()) {
+                              foundConnection = caregiver;
+                              break;
+                            }
+                          }
+                          
+                          final caregiverConnection = foundConnection ?? <String, dynamic>{};
+
+                          if (caregiverConnection.isNotEmpty) {
+                            // Robust ID check - prioritize caregiverUserId (stored in document) over document ID
+                            final id = caregiverConnection['caregiverUserId'] ?? // Explicitly stored in document
+                                caregiverConnection['id'] ?? // Document ID (caregiver's user ID)
+                                caregiverConnection['caregiverId'] ??
+                                caregiverConnection['uid'] ??
+                                '';
+
+                            // Close loading dialog
+                            if (context.mounted) Navigator.of(context, rootNavigator: true).pop();
+
+                            if (id.toString().isNotEmpty) {
+                              Navigator.push(
+                                context,
+                                MaterialPageRoute(
+                                  settings: const RouteSettings(name: 'CaregiverDashboard'),
+                                  builder: (context) => CaregiverMedicationDashboard(
+                                    caregiverId: id.toString(),
+                                    caregiverName: item,
+                                  ),
+                                ),
+                              );
+                            } else {
+                              ScaffoldMessenger.of(context).showSnackBar(
+                                SnackBar(content: Text("Error: connection ID is missing for $item"), backgroundColor: Colors.red),
+                              );
+                            }
+                          } else {
+                            // Close loading dialog if connection not found
+                            if (context.mounted) Navigator.of(context, rootNavigator: true).pop();
+
+                            ScaffoldMessenger.of(context).showSnackBar(
+                              SnackBar(content: Text("Error: Could not find data for $item"), backgroundColor: Colors.red),
+                            );
+                          }
+                        } catch (e) {
+                          // Close loading dialog if open
+                          try {
+                            Navigator.of(context, rootNavigator: true).pop();
+                          } catch (_) {}
+
+                          ScaffoldMessenger.of(context).showSnackBar(
+                            SnackBar(content: Text("Navigation Error: $e"), backgroundColor: Colors.red),
+                          );
+                        }
                       },
                     ),
 
