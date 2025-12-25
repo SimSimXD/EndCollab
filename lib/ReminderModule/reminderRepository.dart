@@ -342,6 +342,30 @@ class ReminderRepository {
     }
   }
 
+  Stream<List<AdherenceLog>> getAdherenceLogsStream({DateTime? startDate, DateTime? endDate, String? userId}) {
+    final effectiveUserId = userId ?? _userId;
+    if (effectiveUserId == null) return Stream.value([]);
+
+    Query<Map<String, dynamic>> query = _firestore
+        .collection('users')
+        .doc(effectiveUserId)
+        .collection('adherenceLogs')
+        .orderBy('scheduledTime', descending: true);
+
+    if (startDate != null) {
+      query = query.where('scheduledTime', isGreaterThanOrEqualTo: Timestamp.fromDate(startDate));
+    }
+    if (endDate != null) {
+      query = query.where('scheduledTime', isLessThanOrEqualTo: Timestamp.fromDate(endDate));
+    }
+
+    return query.snapshots().map((snapshot) {
+      return snapshot.docs
+          .map((doc) => AdherenceLog.fromMap(doc.data(), doc.id))
+          .toList();
+    });
+  }
+
   // --- SCHEDULING HELPERS ---
 
   Future<void> _scheduleNotificationsForReminder(Reminder reminder) async {
@@ -391,6 +415,7 @@ class ReminderRepository {
           'type': 'reminder',
           'icon': customIconCode,
           'color': customColorValue,
+          'scheduledDate': scheduledDate.millisecondsSinceEpoch,
         };
 
         await _notificationService.scheduleReminder(

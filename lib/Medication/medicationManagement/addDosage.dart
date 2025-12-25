@@ -26,10 +26,6 @@ class _MedDosagePageState extends State<MedDosagePage> {
     'Twice a day',
     '3 times a day',
     '4 times a day',
-    'Every 4 hours',
-    'Every 6 hours',
-    'Every 8 hours',
-    'Every 12 hours',
     'Weekly',
     'As needed',
   ];
@@ -237,14 +233,6 @@ class _MedDosagePageState extends State<MedDosagePage> {
       return 'Weekly';
     } else if (lowerFreq.contains('as needed') || lowerFreq.contains('prn')) {
       return 'As needed';
-    } else if (lowerFreq.contains('every 4')) {
-      return 'Every 4 hours';
-    } else if (lowerFreq.contains('every 6')) {
-      return 'Every 6 hours';
-    } else if (lowerFreq.contains('every 8')) {
-      return 'Every 8 hours';
-    } else if (lowerFreq.contains('every 12')) {
-      return 'Every 12 hours';
     }
 
     for (var freq in frequencies) {
@@ -489,44 +477,43 @@ class _MedDosagePageState extends State<MedDosagePage> {
             textButtonTheme: TextButtonThemeData(
               style: TextButton.styleFrom(
                 textStyle: const TextStyle(
-                  fontSize: 22, // Larger "OK" and "CANCEL"
+                  fontSize: 18, // Reduced from 22
                   fontWeight: FontWeight.bold,
                 ),
-                padding: const EdgeInsets.symmetric(horizontal: 25, vertical: 12),
+                padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 10),
                 backgroundColor: Colors.grey.shade200,
                 shape: RoundedRectangleBorder(
-                  borderRadius: BorderRadius.circular(20),
+                  borderRadius: BorderRadius.circular(15),
                 ),
-                foregroundColor: const Color(0xFF2E96B2), // Text color
+                foregroundColor: const Color(0xFF2E96B2),
               ),
             ),
             datePickerTheme: const DatePickerThemeData(
               shape: RoundedRectangleBorder(
                 borderRadius: BorderRadius.all(Radius.circular(20)),
               ),
-              // We style buttons individually below, but this theme helps overall shape
-              headerHelpStyle: TextStyle(fontSize: 24, fontWeight: FontWeight.bold), // "Select date" larger
+              headerHelpStyle: TextStyle(fontSize: 14, fontWeight: FontWeight.bold), // Reduced from 24
               cancelButtonStyle: ButtonStyle(
                 foregroundColor: MaterialStatePropertyAll(Colors.red),
                 textStyle: MaterialStatePropertyAll(
-                   TextStyle(fontSize: 20, fontWeight: FontWeight.bold)
+                   TextStyle(fontSize: 16, fontWeight: FontWeight.bold) // Reduced from 20
                 )
               ),
               confirmButtonStyle: ButtonStyle(
                 backgroundColor: MaterialStatePropertyAll(Color(0xFF2E96B2)),
                 foregroundColor: MaterialStatePropertyAll(Colors.white),
                  textStyle: MaterialStatePropertyAll(
-                   TextStyle(fontSize: 20, fontWeight: FontWeight.bold)
+                   TextStyle(fontSize: 16, fontWeight: FontWeight.bold) // Reduced from 20
                 ),
-                padding: MaterialStatePropertyAll(EdgeInsets.symmetric(horizontal: 20, vertical: 10)),
+                padding: MaterialStatePropertyAll(EdgeInsets.symmetric(horizontal: 16, vertical: 8)),
                 shape: MaterialStatePropertyAll(RoundedRectangleBorder(borderRadius: BorderRadius.all(Radius.circular(10))))
               )
             ),
             textTheme: const TextTheme(
-              labelSmall: TextStyle(fontSize: 24, fontWeight: FontWeight.bold), // "Select date" larger
-              headlineMedium: TextStyle(fontSize: 26, fontWeight: FontWeight.bold), // Selected date header
-              headlineSmall: TextStyle(fontSize: 22), 
-              bodyLarge: TextStyle(fontSize: 20), // Calendar days
+              labelSmall: TextStyle(fontSize: 14, fontWeight: FontWeight.bold), // Reduced from 24
+              headlineMedium: TextStyle(fontSize: 20, fontWeight: FontWeight.bold), // Reduced from 26 - Header Date
+              headlineSmall: TextStyle(fontSize: 18), // Reduced from 22
+              bodyLarge: TextStyle(fontSize: 16), // Reduced from 20 - Calendar days
             ),
           ),
           child: child!,
@@ -744,13 +731,15 @@ class _MedDosagePageState extends State<MedDosagePage> {
                                         color: Color(0xFF2E96B2),
                                         size: 20,
                                       ),
-                                      SizedBox(width: 12),
-                                      Text(
-                                        widget.medication.dosageForm,
-                                        style: TextStyle(
-                                          fontSize: 18,
-                                          fontWeight: FontWeight.w500,
-                                          color: Color(0xFF2E96B2),
+                                      const SizedBox(width: 12),
+                                      Expanded(
+                                        child: Text(
+                                          widget.medication.dosageForm,
+                                          style: TextStyle(
+                                            fontSize: 18,
+                                            fontWeight: FontWeight.w500,
+                                            color: Color(0xFF2E96B2),
+                                          ),
                                         ),
                                       ),
                                     ],
@@ -1225,8 +1214,8 @@ class _MedDosagePageState extends State<MedDosagePage> {
     bool isIntegerInput = false,
   }) {
     return Container(
-      height: 60,
-      padding: const EdgeInsets.symmetric(horizontal: 12),
+      constraints: const BoxConstraints(minHeight: 60),
+      padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
       decoration: BoxDecoration(
         color: Colors.grey.shade100,
         borderRadius: BorderRadius.circular(12),
@@ -1246,7 +1235,7 @@ class _MedDosagePageState extends State<MedDosagePage> {
         ),
         inputFormatters: isIntegerInput
             ? [FilteringTextInputFormatter.digitsOnly]
-            : [],
+            : [FilteringTextInputFormatter.allow(RegExp(r'^\d*\.?\d{0,2}'))],
       ),
     );
   }
@@ -1322,8 +1311,8 @@ class _MedDosagePageState extends State<MedDosagePage> {
     final safeValue = items.contains(value) ? value : items.first;
 
     return Container(
-      height: 60,
-      padding: const EdgeInsets.symmetric(horizontal: 12),
+      constraints: const BoxConstraints(minHeight: 60),
+      padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 4),
       alignment: Alignment.centerLeft,
       decoration: BoxDecoration(
         color: Colors.grey.shade100,
@@ -1378,9 +1367,9 @@ class _MedDosagePageState extends State<MedDosagePage> {
     return GestureDetector(
       onTap: onTap,
       child: Container(
-        height: 60,
+        constraints: const BoxConstraints(minHeight: 60),
         alignment: Alignment.centerLeft,
-        padding: const EdgeInsets.symmetric(horizontal: 12),
+        padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 12),
         decoration: BoxDecoration(
           color: Colors.grey.shade100,
           borderRadius: BorderRadius.circular(12),
@@ -1398,7 +1387,7 @@ class _MedDosagePageState extends State<MedDosagePage> {
               child: Text(
                 date != null ? _formatDate(date) : label,
                 style: TextStyle(
-                  fontSize: 18,
+                  fontSize: 16,
                   color: date != null ? Colors.black87 : Colors.grey,
                 ),
               ),

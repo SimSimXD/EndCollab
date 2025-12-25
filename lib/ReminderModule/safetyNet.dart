@@ -3,6 +3,7 @@ import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:firebase_auth/firebase_auth.dart';
 import 'reminderModel.dart';
 import 'notificationService.dart';
+import 'package:intl/intl.dart';
 import 'reminderRepository.dart'; // REQUIRED IMPORT
 
 class SafetyNetService {
@@ -84,6 +85,8 @@ class SafetyNetService {
   Future<void> _sendPersistentNudge(QueryDocumentSnapshot doc, int newCount) async {
     final data = doc.data() as Map<String, dynamic>;
     final int notificationId = data['notificationId'];
+    final DateTime originalTime = (data['scheduledTime'] as Timestamp).toDate();
+    final String timeStr = DateFormat.jm().format(originalTime);
 
     await doc.reference.update({'retryCount': newCount});
     await _notificationService.cancel(notificationId);
@@ -99,16 +102,20 @@ class SafetyNetService {
           'id': data['reminderId'],
           'medication': data['reminderName'],
           'dosage': data['dosage'],
-          'time': 'Overdue',
+          'time': timeStr,
           'isCritical': data['isCritical'],
-          'notificationId': notificationId
+          'notificationId': notificationId,
+          'scheduledDate': originalTime.millisecondsSinceEpoch,
         }
     );
-    print("🛡️ Persistent Nudge #$newCount sent.");
+    print("🛡️ Safety Net: Persistent Nudge #$newCount sent for $timeStr.");
   }
 
   Future<void> _sendGentleFailNotification(Map<String, dynamic> data) async {
     final int notificationId = data['notificationId'];
+    final DateTime originalTime = (data['scheduledTime'] as Timestamp).toDate();
+    final String timeStr = DateFormat.jm().format(originalTime);
+
     await _notificationService.cancel(notificationId);
 
     await _notificationService.scheduleReminder(
@@ -122,11 +129,12 @@ class SafetyNetService {
           'id': data['reminderId'],
           'medication': data['reminderName'],
           'dosage': data['dosage'],
-          'time': 'Missed',
-          'notificationId': notificationId
+          'time': timeStr,
+          'notificationId': notificationId,
+          'scheduledDate': originalTime.millisecondsSinceEpoch,
         }
     );
-    print("🛡️ Sent 'Missed' notification.");
+    print("🛡️ Safety Net: Sent 'Missed' notification for $timeStr.");
   }
 
   Future<void> _triggerCaregiverAlert(QueryDocumentSnapshot doc, String userId) async {
@@ -168,11 +176,14 @@ class SafetyNetService {
 
   Future<void> _logMissedDose(QueryDocumentSnapshot doc, String userId) async {
     final data = doc.data() as Map<String, dynamic>;
+    final DateTime scheduledTime = (data['scheduledTime'] as Timestamp).toDate();
+    final String rId = data['reminderId'];
+    
     final log = AdherenceLog(
-      id: DateTime.now().millisecondsSinceEpoch.toString(),
-      reminderId: data['reminderId'],
+      id: '${rId}_${scheduledTime.millisecondsSinceEpoch}',
+      reminderId: rId,
       reminderName: data['reminderName'],
-      scheduledTime: (data['scheduledTime'] as Timestamp).toDate(),
+      scheduledTime: scheduledTime,
       status: 'Missed',
       createdAt: DateTime.now(),
       notes: 'Auto-logged by Safety Net',

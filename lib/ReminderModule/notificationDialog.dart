@@ -447,23 +447,69 @@ class _NotificationDialogState extends State<NotificationDialog> {
     }
 
     try {
-      // CRITICAL FIX: Cancel the notification FIRST before any other operations
+      // 1. Cancel notification
       final notificationId = widget.data['notificationId'] as int?;
       if (notificationId != null) {
-        // Cancel both the system alarm AND acknowledge in-app timer
-        await _notifier.cancel(notificationId); // This calls acknowledgeNotification internally
+        await _notifier.cancel(notificationId);
         print("✅ Cancelled notification ID: $notificationId");
       }
 
-      // Now handle the medication logic
-      if (status == 'Taken' && widget.data['id'] != null) {
-        // Acknowledge in safety net
-        await _safetyNet.acknowledgeNotification(widget.data['id']);
+      // 2. Prepare Adherence Data
+      final String? rId = widget.data['id'];
+      if (rId != null) {
+        // Parse scheduled time for log entry
+        DateTime scheduledDate = DateTime.now();
+        
+        // Priority 1: Use exact date from payload if available (Snoozes, Nudges, Future Alarms)
+        if (widget.data['scheduledDate'] != null) {
+          scheduledDate = DateTime.fromMillisecondsSinceEpoch(widget.data['scheduledDate']);
+        } 
+        // Priority 2: Parse from time string (Fallback for Today)
+        else {
+          final String? timeStr = widget.data['time'];
+          if (timeStr != null) {
+            try {
+              final parts = timeStr.split(RegExp(r'[:\s]'));
+              int hour = int.parse(parts[0]);
+              int minute = int.parse(parts[1]);
+              final isPM = timeStr.toLowerCase().contains('pm');
+              
+              if (isPM && hour < 12) hour += 12;
+              if (!isPM && hour == 12) hour = 0;
+              
+              scheduledDate = DateTime(
+                scheduledDate.year,
+                scheduledDate.month,
+                scheduledDate.day,
+                hour,
+                minute,
+              );
+            } catch (e) {
+              print("Time parsing failed, using now: $e");
+            }
+          }
+        }
 
-        // Decrease stock
-        await _repository.decreaseMedicationStock(widget.data['id']);
+        final log = AdherenceLog(
+          id: '${rId}_${scheduledDate.millisecondsSinceEpoch}',
+          reminderId: rId,
+          reminderName: widget.data['medication'] ?? 'Unknown',
+          scheduledTime: scheduledDate,
+          actualTime: DateTime.now(),
+          status: status, // 'Taken' or 'Skipped'
+          createdAt: DateTime.now(),
+        );
 
-        print("✅ Medication marked as taken and stock updated");
+        // 3. Save Log
+        await _repository.logAdherence(log);
+
+        // 4. Special logic for 'Taken'
+        if (status == 'Taken') {
+          await _safetyNet.acknowledgeNotification(rId);
+          await _repository.decreaseMedicationStock(rId);
+        }
+        
+        print("✅ Action $status logged for $rId");
       }
 
       if (mounted) Navigator.pop(context);

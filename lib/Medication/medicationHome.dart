@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:io';
 import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:firebase_auth/firebase_auth.dart';
@@ -36,11 +37,49 @@ class _MedicationHomePageState extends State<MedicationHomePage> {
   bool showLowStockOnly = false;
   bool showSuspendedOnly = false;
   final ReminderRepository _reminderRepo = ReminderRepository();
+  final ScrollController _scrollController = ScrollController();
+  bool _showScrollToTop = false;
+  StreamSubscription<List<Medication>>? _medicationSub;
 
   @override
   void initState() {
     super.initState();
-    _loadMedications();
+    _listenToMedications();
+    _scrollController.addListener(() {
+      if (_scrollController.offset > 400 && !_showScrollToTop) {
+        setState(() => _showScrollToTop = true);
+      } else if (_scrollController.offset <= 400 && _showScrollToTop) {
+        setState(() => _showScrollToTop = false);
+      }
+    });
+  }
+
+  @override
+  void dispose() {
+    _scrollController.dispose();
+    _medicationSub?.cancel();
+    super.dispose();
+  }
+
+  void _scrollToTop() {
+    _scrollController.animateTo(0,
+        duration: const Duration(milliseconds: 500), curve: Curves.easeInOut);
+  }
+
+  void _listenToMedications() {
+    _medicationSub?.cancel();
+    _medicationSub = FirebaseService.getMedicationsStream(userId: widget.targetUserId)
+        .listen((meds) {
+      if (mounted) {
+        setState(() {
+          _medications = meds;
+          _isLoading = false;
+        });
+      }
+    }, onError: (e) {
+      print("Error in medication stream: $e");
+      if (mounted) setState(() => _isLoading = false);
+    });
   }
 
   Future<void> _loadMedications() async {
@@ -50,7 +89,7 @@ class _MedicationHomePageState extends State<MedicationHomePage> {
       print("Loading medications for user: ${userId ?? 'Current User'}");
       final medications = await FirebaseService.getMedicationsFromFirebase(userId: userId);
       setState(() {
-        _medications = medications;
+        _medications = medications.cast<Medication>();
         _isLoading = false;
       });
     } catch (e) {
@@ -79,7 +118,7 @@ class _MedicationHomePageState extends State<MedicationHomePage> {
           .doc(medicationId)
           .delete();
 
-      await _loadMedications();
+      // await _loadMedications(); // Stream handles this
     } catch (e) {
       print("Error deleting medication: $e");
       rethrow;
@@ -106,7 +145,7 @@ class _MedicationHomePageState extends State<MedicationHomePage> {
         'suspendedDate': newSuspendedStatus ? Timestamp.now() : null,
       });
 
-      await _loadMedications();
+      // await _loadMedications(); // Stream handles this
 
       ScaffoldMessenger.of(context).showSnackBar(
         SnackBar(
@@ -592,496 +631,532 @@ class _MedicationHomePageState extends State<MedicationHomePage> {
         _medications.expand((m) => m.categories).toSet().toList();
 
     return Scaffold(
-      backgroundColor: Color(0xFFF8F9FA),
-      body: Column(
+      backgroundColor: const Color(0xFFF8F9FA),
+      body: Stack(
         children: [
-          // Header
-          Container(
-            decoration: BoxDecoration(
-              gradient: LinearGradient(
-                colors: [Color(0xFF2E96B2), Color(0xFF3AA8C6)],
-                begin: Alignment.topLeft,
-                end: Alignment.bottomRight,
-              ),
-              borderRadius: BorderRadius.only(
-                bottomLeft: Radius.circular(40),
-                bottomRight: Radius.circular(40),
-              ),
-              boxShadow: [
-                BoxShadow(
-                  color: Color(0xFF2E96B2).withOpacity(0.3),
-                  blurRadius: 20,
-                  offset: Offset(0, 10),
+          CustomScrollView(
+            controller: _scrollController,
+            physics: const ClampingScrollPhysics(),
+            slivers: [
+              // Header & Statistics
+              SliverToBoxAdapter(
+                child: Container(
+                  decoration: BoxDecoration(
+                    gradient: const LinearGradient(
+                      colors: [Color(0xFF2E96B2), Color(0xFF3AA8C6)],
+                      begin: Alignment.topLeft,
+                      end: Alignment.bottomRight,
+                    ),
+                    borderRadius: const BorderRadius.only(
+                      bottomLeft: Radius.circular(40),
+                      bottomRight: Radius.circular(40),
+                    ),
+                    boxShadow: [
+                      BoxShadow(
+                        color: const Color(0xFF2E96B2).withOpacity(0.3),
+                        blurRadius: 20,
+                        offset: const Offset(0, 10),
+                      ),
+                    ],
+                  ),
+                  child: SafeArea(
+                    bottom: false,
+                    child: Padding(
+                      padding: const EdgeInsets.fromLTRB(20, 20, 20, 30),
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          // Top Bar
+                          Row(
+                            children: [
+                              _buildModernBackButton(),
+                              Expanded(
+                                child: Padding(
+                                  padding: const EdgeInsets.symmetric(horizontal: 8.0),
+                                  child: Text(
+                                    AppLocalizations.of(context)!.translate('my_medications'),
+                                    textAlign: TextAlign.center,
+                                    overflow: TextOverflow.ellipsis,
+                                    style: const TextStyle(
+                                      color: Colors.white,
+                                      fontSize: 23,
+                                      fontWeight: FontWeight.bold,
+                                      letterSpacing: 0.5,
+                                    ),
+                                  ),
+                                ),
+                              ),
+                              _buildModernReportButton(),
+                            ],
+                          ),
+                          const SizedBox(height: 24),
+                          // Statistics Cards
+                          Row(
+                            children: [
+                              Expanded(
+                                child: _buildStatCard(
+                                  icon: Icons.medication_liquid,
+                                  count: totalMeds.toString(),
+                                  label: AppLocalizations.of(context)!.translate('total'),
+                                  color: const Color(0xFF2E7D32), // Green
+                                  isActive: !showLowStockOnly && !showSuspendedOnly,
+                                  onTap: () {
+                                    setState(() {
+                                      showLowStockOnly = false;
+                                      showSuspendedOnly = false;
+                                    });
+                                  },
+                                ),
+                              ),
+                              const SizedBox(width: 8),
+                              Expanded(
+                                child: _buildStatCard(
+                                  icon: Icons.warning_amber_rounded,
+                                  count: lowStockCount.toString(),
+                                  label: AppLocalizations.of(context)!.translate('low_stock'),
+                                  color: Colors.orange[800]!,
+                                  isActive: showLowStockOnly,
+                                  onTap: () {
+                                    setState(() {
+                                      showLowStockOnly = !showLowStockOnly;
+                                      if (showLowStockOnly) showSuspendedOnly = false;
+                                    });
+                                  },
+                                ),
+                              ),
+                              const SizedBox(width: 8),
+                              Expanded(
+                                child: _buildStatCard(
+                                  icon: Icons.pause_circle_outline_rounded,
+                                  count: suspendedCount.toString(),
+                                  label: AppLocalizations.of(context)!.translate('suspended'),
+                                  color: Colors.blueGrey[600]!,
+                                  isActive: showSuspendedOnly,
+                                  onTap: () {
+                                    setState(() {
+                                      showSuspendedOnly = !showSuspendedOnly;
+                                      if (showSuspendedOnly) showLowStockOnly = false;
+                                    });
+                                  },
+                                ),
+                              ),
+                            ],
+                          ),
+                        ],
+                      ),
+                    ),
+                  ),
                 ),
-              ],
-            ),
-            child: SafeArea(
-              child: Padding(
-                padding: const EdgeInsets.fromLTRB(20, 20, 20, 30),
+              ),
+
+              // Search Bar & Filter Section
+              SliverToBoxAdapter(
                 child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
-                    // Top Bar
-                    Row(
-                      children: [
-                        _buildModernBackButton(),
-                        Expanded(
-                          child: Padding(
-                            padding: const EdgeInsets.symmetric(horizontal: 8.0),
+                    if (_isLoading)
+                      const LinearProgressIndicator(
+                        backgroundColor: Color(0xFF2E96B2),
+                        valueColor: AlwaysStoppedAnimation<Color>(Colors.white),
+                        minHeight: 2,
+                      ),
+                    
+                    // Search Bar
+                    Container(
+                      margin: const EdgeInsets.fromLTRB(24, 16, 24, 16),
+                      padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 4),
+                      decoration: BoxDecoration(
+                        color: Colors.white,
+                        borderRadius: BorderRadius.circular(20),
+                        boxShadow: [
+                          BoxShadow(
+                            color: Colors.black.withOpacity(0.05),
+                            blurRadius: 20,
+                            offset: const Offset(0, 4),
+                          ),
+                        ],
+                      ),
+                      child: TextField(
+                        decoration: InputDecoration(
+                          hintText: AppLocalizations.of(context)!.translate('search_hint'),
+                          prefixIcon: const Icon(Icons.search_rounded, color: Color(0xFF2E96B2), size: 28),
+                          suffixIcon: searchQuery.isNotEmpty
+                              ? IconButton(
+                                  icon: Icon(Icons.clear_rounded, color: Colors.grey[400], size: 20),
+                                  onPressed: () => setState(() => searchQuery = ""),
+                                )
+                              : null,
+                          border: InputBorder.none,
+                          hintStyle: TextStyle(color: Colors.grey[400], fontSize: 16),
+                          contentPadding: const EdgeInsets.symmetric(vertical: 16),
+                        ),
+                        onChanged: (v) => setState(() => searchQuery = v),
+                      ),
+                    ),
+
+                    // Category Chips
+                    Container(
+                      height: 50,
+                      margin: const EdgeInsets.only(bottom: 16),
+                      child: ListView.builder(
+                        scrollDirection: Axis.horizontal,
+                        padding: const EdgeInsets.symmetric(horizontal: 20),
+                        itemCount: allCategories.length,
+                        itemBuilder: (context, index) {
+                          final category = allCategories[index];
+                          final isSelected = selectedCategory == category;
+
+                          return GestureDetector(
+                            onTap: () => setState(() => selectedCategory = category),
+                            child: Container(
+                              margin: const EdgeInsets.only(right: 12),
+                              padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 12),
+                              decoration: BoxDecoration(
+                                gradient: isSelected
+                                    ? const LinearGradient(colors: [Color(0xFF2E96B2), Color(0xFF3AA8C6)])
+                                    : null,
+                                color: isSelected ? null : Colors.white,
+                                borderRadius: BorderRadius.circular(16),
+                                boxShadow: [
+                                  BoxShadow(
+                                    color: isSelected
+                                        ? const Color(0xFF2E96B2).withOpacity(0.3)
+                                        : Colors.black.withOpacity(0.05),
+                                    blurRadius: 10,
+                                    offset: const Offset(0, 4),
+                                  ),
+                                ],
+                              ),
+                              child: Row(
+                                children: [
+                                  Icon(getCategoryIcon(category),
+                                      size: 20, color: isSelected ? Colors.white : const Color(0xFF2E96B2)),
+                                  const SizedBox(width: 8),
+                                  Text(category,
+                                      style: TextStyle(
+                                          color: isSelected ? Colors.white : const Color(0xFF2E96B2),
+                                          fontWeight: FontWeight.w600,
+                                          fontSize: 14)),
+                                ],
+                              ),
+                            ),
+                          );
+                        },
+                      ),
+                    ),
+
+                    // Results Count Header
+                    Padding(
+                      padding: const EdgeInsets.fromLTRB(28, 0, 28, 12),
+                      child: Row(
+                        mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                        children: [
+                          Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              Text(
+                                showLowStockOnly
+                                    ? AppLocalizations.of(context)!.translate('header_low_stock')
+                                    : showSuspendedOnly
+                                        ? AppLocalizations.of(context)!.translate('header_suspended_meds')
+                                        : selectedCategory == "All"
+                                            ? AppLocalizations.of(context)!.translate('header_all_meds')
+                                            : selectedCategory,
+                                style: TextStyle(fontSize: 20, fontWeight: FontWeight.bold, color: Colors.grey[800]),
+                              ),
+                              if (searchQuery.isNotEmpty)
+                                Padding(
+                                  padding: const EdgeInsets.only(top: 4),
+                                  child: Text('${AppLocalizations.of(context)!.translate('search_prefix')} "$searchQuery"',
+                                      style: const TextStyle(fontSize: 12, color: Color(0xFF2E96B2), fontWeight: FontWeight.w500)),
+                                ),
+                            ],
+                          ),
+                          Container(
+                            padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 8),
+                            decoration: BoxDecoration(
+                              color: const Color(0xFF2E96B2),
+                              borderRadius: BorderRadius.circular(20),
+                              boxShadow: [
+                                BoxShadow(
+                                  color: const Color(0xFF2E96B2).withOpacity(0.3),
+                                  blurRadius: 8,
+                                  offset: const Offset(0, 4),
+                                ),
+                              ],
+                            ),
                             child: Text(
-                              AppLocalizations.of(context)!.translate('my_medications'),
-                              textAlign: TextAlign.center,
-                              overflow: TextOverflow.ellipsis,
-                              style: TextStyle(
+                              "${meds.length} ${meds.length == 1 ? AppLocalizations.of(context)!.translate('item_count') : AppLocalizations.of(context)!.translate('items_count')}",
+                              style: const TextStyle(
                                 color: Colors.white,
-                                fontSize: 23,
-                                fontWeight: FontWeight.bold,
+                                fontWeight: FontWeight.w800,
+                                fontSize: 13,
                                 letterSpacing: 0.5,
                               ),
                             ),
                           ),
-                        ),
-                        Row(
-                          children: [
-                            _buildModernFilterButton(),
-                            SizedBox(width: 8),
-                            _buildModernReportButton(),
-                          ],
-                        ),
-                      ],
-                    ),
-                    SizedBox(height: 24),
-                    // Statistics Cards
-                    Row(
-                      children: [
-                        Expanded(
-                          child: _buildStatCard(
-                            icon: Icons.medication_liquid,
-                            count: totalMeds.toString(),
-                            label: AppLocalizations.of(context)!.translate('total'),
-                            color: const Color(0xFF2E96B2),
-                          ),
-                        ),
-                        SizedBox(width: 12),
-                        Expanded(
-                          child: _buildStatCard(
-                            icon: Icons.warning_amber_rounded,
-                            count: lowStockCount.toString(),
-                            label: AppLocalizations.of(context)!.translate('low_stock'),
-                            color: Colors.orange,
-                          ),
-                        ),
-                      ],
+                        ],
+                      ),
                     ),
                   ],
                 ),
               ),
-            ),
-          ),
 
-          if (_isLoading)
-            LinearProgressIndicator(
-              backgroundColor: Color(0xFF2E96B2).withOpacity(0.2),
-              valueColor: AlwaysStoppedAnimation<Color>(Color(0xFF2E96B2)),
-            ),
+              // Medication List
+              SliverPadding(
+                padding: const EdgeInsets.fromLTRB(20, 8, 20, 100),
+                sliver: meds.isEmpty && !_isLoading
+                    ? SliverFillRemaining(
+                        hasScrollBody: false,
+                        child: _buildEmptyState(),
+                      )
+                    : SliverList(
+                        delegate: SliverChildBuilderDelegate(
+                          (context, index) {
+                            final med = meds[index];
+                            final lowStock = med.stock <= med.refillThreshold;
+                            final criticalStock = med.stock <= (med.refillThreshold * 0.5);
+                            final isSuspended = med.suspended;
 
-
-
-          // SEARCH BAR
-          Container(
-            margin: EdgeInsets.fromLTRB(24, 16, 24, 16),
-            padding: EdgeInsets.symmetric(horizontal: 20, vertical: 4),
-            decoration: BoxDecoration(
-              color: Colors.white,
-              borderRadius: BorderRadius.circular(20),
-              boxShadow: [
-                BoxShadow(
-                  color: Colors.black.withOpacity(0.05),
-                  blurRadius: 20,
-                  offset: Offset(0, 4),
-                ),
-              ],
-            ),
-            child: TextField(
-              decoration: InputDecoration(
-                hintText: AppLocalizations.of(context)!.translate('search_hint'),
-                prefixIcon: Icon(Icons.search_rounded, color: Color(0xFF2E96B2), size: 28),
-                suffixIcon: searchQuery.isNotEmpty
-                    ? IconButton(
-                  icon: Icon(Icons.clear_rounded, color: Colors.grey[400], size: 20),
-                  onPressed: () => setState(() => searchQuery = ""),
-                )
-                    : null,
-                border: InputBorder.none,
-                hintStyle: TextStyle(color: Colors.grey[400], fontSize: 16),
-                contentPadding: EdgeInsets.symmetric(vertical: 16),
-              ),
-              onChanged: (v) => setState(() => searchQuery = v),
-            ),
-          ),
-
-          // CATEGORY CHIPS
-          Container(
-            height: 50,
-            margin: EdgeInsets.only(bottom: 16),
-            child: ListView.builder(
-              scrollDirection: Axis.horizontal,
-              padding: EdgeInsets.symmetric(horizontal: 20),
-              itemCount: allCategories.length,
-              itemBuilder: (context, index) {
-                final category = allCategories[index];
-                final isSelected = selectedCategory == category;
-
-                return GestureDetector(
-                  onTap: () => setState(() => selectedCategory = category),
-                  child: Container(
-                    margin: EdgeInsets.only(right: 12),
-                    padding: EdgeInsets.symmetric(horizontal: 20, vertical: 12),
-                    decoration: BoxDecoration(
-                      gradient: isSelected
-                          ? LinearGradient(colors: [Color(0xFF2E96B2), Color(0xFF3AA8C6)])
-                          : null,
-                      color: isSelected ? null : Colors.white,
-                      borderRadius: BorderRadius.circular(16),
-                      boxShadow: [
-                        BoxShadow(
-                          color: isSelected
-                              ? Color(0xFF2E96B2).withOpacity(0.3)
-                              : Colors.black.withOpacity(0.05),
-                          blurRadius: 10,
-                          offset: Offset(0, 4),
-                        ),
-                      ],
-                    ),
-                    child: Row(
-                      children: [
-                        Icon(getCategoryIcon(category), size: 20, color: isSelected ? Colors.white : Color(0xFF2E96B2)),
-                        SizedBox(width: 8),
-                        Text(category, style: TextStyle(color: isSelected ? Colors.white : Color(0xFF2E96B2), fontWeight: FontWeight.w600, fontSize: 14)),
-                      ],
-                    ),
-                  ),
-                );
-              },
-            ),
-          ),
-
-          // RESULTS COUNT
-          Padding(
-            padding: const EdgeInsets.fromLTRB(28, 0, 28, 12),
-            child: Row(
-              mainAxisAlignment: MainAxisAlignment.spaceBetween,
-              children: [
-                Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Text(
-                      showLowStockOnly
-                          ? AppLocalizations.of(context)!.translate('header_low_stock')
-                          : showSuspendedOnly
-                          ? AppLocalizations.of(context)!.translate('header_suspended_meds')
-                          : selectedCategory == "All"
-                          ? AppLocalizations.of(context)!.translate('header_all_meds')
-                          : selectedCategory,
-                      style: TextStyle(fontSize: 20, fontWeight: FontWeight.bold, color: Colors.grey[800]),
-                    ),
-                    if (searchQuery.isNotEmpty)
-                      Padding(
-                        padding: const EdgeInsets.only(top: 4),
-                        child: Text('${AppLocalizations.of(context)!.translate('search_prefix')} "$searchQuery"', style: TextStyle(fontSize: 12, color: Color(0xFF2E96B2), fontWeight: FontWeight.w500)),
-                      ),
-                    if (showSuspendedOnly && meds.isNotEmpty)
-                      Padding(
-                        padding: const EdgeInsets.only(top: 4),
-                        child: Text(
-                          '${meds.length} ${AppLocalizations.of(context)!.translate('suspended_count_msg')}',
-                          style: TextStyle(fontSize: 12, color: Colors.grey[600], fontWeight: FontWeight.w500),
-                        ),
-                      ),
-                  ],
-                ),
-                Container(
-                  padding: EdgeInsets.symmetric(horizontal: 12, vertical: 6),
-                  decoration: BoxDecoration(color: Color(0xFF2E96B2).withOpacity(0.1), borderRadius: BorderRadius.circular(12)),
-                  child: Text("${meds.length} ${meds.length == 1 ? AppLocalizations.of(context)!.translate('item_count') : AppLocalizations.of(context)!.translate('items_count')}", style: TextStyle(color: Color(0xFF2E96B2), fontWeight: FontWeight.w600, fontSize: 14)),
-                ),
-              ],
-            ),
-          ),
-
-          // MEDICATION LIST
-          Expanded(
-            child: _isLoading
-                ? _buildLoadingState()
-                : meds.isEmpty
-                ? _buildEmptyState()
-                : ListView.builder(
-              padding: EdgeInsets.fromLTRB(20, 8, 20, 100),
-              itemCount: meds.length,
-              itemBuilder: (context, index) {
-                final med = meds[index];
-                final lowStock = med.stock <= med.refillThreshold;
-                final criticalStock = med.stock <= (med.refillThreshold * 0.5);
-                final isSuspended = med.suspended;
-
-                return Container(
-                  margin: const EdgeInsets.only(bottom: 20),
-                  decoration: BoxDecoration(
-                    color: Colors.white,
-                    borderRadius: BorderRadius.circular(24),
-                    boxShadow: [
-                      BoxShadow(
-                        color: Colors.black.withOpacity(0.06),
-                        blurRadius: 16,
-                        offset: const Offset(0, 8),
-                      ),
-                    ],
-                  ),
-                  child: Material(
-                    color: Colors.transparent,
-                    borderRadius: BorderRadius.circular(24),
-                    child: InkWell(
-                      onTap: () {
-                        Navigator.push(
-                          context,
-                          MaterialPageRoute(
-                            builder: (_) => MedicationDetailPage(
-                              medication: med,
-                              onMedicationUpdated: _loadMedications,
-                              accessLevel: widget.accessLevel,
-                              targetUserId: widget.targetUserId,
-                            ),
-                          ),
-                        );
-                      },
-                      borderRadius: BorderRadius.circular(24),
-                      child: ClipRRect(
-                        borderRadius: BorderRadius.circular(24),
-                        child: IntrinsicHeight(
-                          child: Row(
-                            children: [
-                              // Status Strip
-                              if (isSuspended || criticalStock || lowStock)
-                                Container(
-                                  width: 8,
-                                  decoration: BoxDecoration(
-                                    color: isSuspended
-                                        ? Colors.grey[400]
-                                        : criticalStock
-                                            ? const Color(0xFFFF5252) // More vibrant red
-                                            : Colors.orangeAccent,
+                            return Container(
+                              margin: const EdgeInsets.only(bottom: 20),
+                              decoration: BoxDecoration(
+                                color: Colors.white,
+                                borderRadius: BorderRadius.circular(24),
+                                boxShadow: [
+                                  BoxShadow(
+                                    color: Colors.black.withOpacity(0.06),
+                                    blurRadius: 16,
+                                    offset: const Offset(0, 8),
                                   ),
-                                ),
-
-                              Expanded(
-                                child: Padding(
-                                  padding: const EdgeInsets.fromLTRB(16, 20, 16, 20),
-                                  child: Row(
-                                    crossAxisAlignment: CrossAxisAlignment.center,
-                                    children: [
-                                      // Image/Icon Container with Shadow
-                                      Container(
-                                        decoration: BoxDecoration(
-                                          boxShadow: [
-                                            BoxShadow(
-                                              color: Colors.black.withOpacity(0.08),
-                                              blurRadius: 10,
-                                              offset: const Offset(0, 4),
-                                            ),
-                                          ],
+                                ],
+                              ),
+                              child: Material(
+                                color: Colors.transparent,
+                                borderRadius: BorderRadius.circular(24),
+                                child: InkWell(
+                                  onTap: () {
+                                    Navigator.push(
+                                      context,
+                                      MaterialPageRoute(
+                                        builder: (_) => MedicationDetailPage(
+                                          medication: med,
+                                          onMedicationUpdated: _loadMedications,
+                                          accessLevel: widget.accessLevel,
+                                          targetUserId: widget.targetUserId,
                                         ),
-                                        child: _buildMedicationImage(med, isSuspended),
                                       ),
-                                      
-                                      const SizedBox(width: 18),
-                                      
-                                      // Detail Column
-                                      Expanded(
-                                        child: Column(
-                                          crossAxisAlignment: CrossAxisAlignment.start,
-                                          children: [
-                                            // Name and Badge Row
-                                            Row(
-                                              mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                                              crossAxisAlignment: CrossAxisAlignment.start,
-                                              children: [
-                                                Expanded(
-                                                  child: Text(
-                                                    med.name,
-                                                    style: TextStyle(
-                                                      fontWeight: FontWeight.w800,
-                                                      fontSize: 19,
-                                                      height: 1.2,
-                                                      color: isSuspended ? Colors.grey[600] : const Color(0xFF1A1A1A),
-                                                      letterSpacing: -0.5,
-                                                    ),
-                                                  ),
-                                                ),
-                                              ],
+                                    );
+                                  },
+                                  borderRadius: BorderRadius.circular(24),
+                                  child: ClipRRect(
+                                    borderRadius: BorderRadius.circular(24),
+                                    child: IntrinsicHeight(
+                                      child: Row(
+                                        children: [
+                                          // Status Strip
+                                          Container(
+                                            width: 8,
+                                            decoration: BoxDecoration(
+                                              color: isSuspended
+                                                  ? Colors.grey[400]
+                                                  : criticalStock
+                                                      ? const Color(0xFFFF5252)
+                                                      : lowStock
+                                                          ? Colors.orangeAccent
+                                                          : const Color(0xFF43A047), // Green for Normal stock
                                             ),
-                                            
-                                            const SizedBox(height: 10),
-                                            
-                                            // Stock Indicator
-                                            Container(
-                                              padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
-                                              decoration: BoxDecoration(
-                                                color: criticalStock
-                                                    ? Colors.red.withOpacity(0.08)
-                                                    : lowStock
-                                                        ? Colors.orange.withOpacity(0.08)
-                                                        : const Color(0xFF2E96B2).withOpacity(0.06),
-                                                borderRadius: BorderRadius.circular(10),
-                                              ),
+                                          ),
+
+                                          Expanded(
+                                            child: Padding(
+                                              padding: const EdgeInsets.fromLTRB(16, 20, 16, 20),
                                               child: Row(
-                                                mainAxisSize: MainAxisSize.min,
+                                                crossAxisAlignment: CrossAxisAlignment.center,
                                                 children: [
-                                                  Icon(
-                                                    criticalStock 
-                                                        ? Icons.error_outline_rounded 
-                                                        : lowStock 
-                                                            ? Icons.warning_amber_rounded
-                                                            : Icons.inventory_2_outlined,
-                                                    size: 14,
-                                                    color: criticalStock
-                                                        ? Colors.redAccent
-                                                        : lowStock
-                                                            ? Colors.orange
-                                                            : const Color(0xFF2E96B2),
+                                                  Container(
+                                                    decoration: BoxDecoration(
+                                                      boxShadow: [
+                                                        BoxShadow(
+                                                          color: Colors.black.withOpacity(0.08),
+                                                          blurRadius: 10,
+                                                          offset: const Offset(0, 4),
+                                                        ),
+                                                      ],
+                                                    ),
+                                                    child: _buildMedicationImage(med, isSuspended),
                                                   ),
-                                                  const SizedBox(width: 6),
-                                                  Text(
-                                                    "${_formatStockWithBottles(med)} ${AppLocalizations.of(context)!.translate('left')}",
-                                                    style: TextStyle(
-                                                      color: criticalStock
-                                                          ? Colors.red[700]
-                                                          : lowStock
-                                                              ? Colors.orange[800]
-                                                              : const Color(0xFF2E96B2), // Consistent brand color
-                                                      fontWeight: FontWeight.w700,
-                                                      fontSize: 13,
+                                                  const SizedBox(width: 18),
+                                                  Expanded(
+                                                    child: Column(
+                                                      crossAxisAlignment: CrossAxisAlignment.start,
+                                                      children: [
+                                                        Text(
+                                                          med.name,
+                                                          style: TextStyle(
+                                                            fontWeight: FontWeight.w800,
+                                                            fontSize: 19,
+                                                            height: 1.2,
+                                                            color: isSuspended ? Colors.grey[600] : const Color(0xFF1A1A1A),
+                                                            letterSpacing: -0.5,
+                                                          ),
+                                                        ),
+                                                        const SizedBox(height: 10),
+                                                        Container(
+                                                          padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
+                                                          decoration: BoxDecoration(
+                                                            color: isSuspended
+                                                                ? Colors.grey.withOpacity(0.12)
+                                                                : criticalStock
+                                                                    ? Colors.red.withOpacity(0.08)
+                                                                    : lowStock
+                                                                        ? Colors.orange.withOpacity(0.08)
+                                                                        : Colors.green.withOpacity(0.08),
+                                                            borderRadius: BorderRadius.circular(10),
+                                                          ),
+                                                          child: Text(
+                                                            "${AppLocalizations.of(context)!.translate('stock')}: ${_formatStockWithBottles(med)}",
+                                                            style: TextStyle(
+                                                              color: isSuspended
+                                                                  ? Colors.grey[700]
+                                                                  : criticalStock
+                                                                      ? Colors.red[700]
+                                                                      : lowStock
+                                                                          ? Colors.orange[800]
+                                                                          : const Color(0xFF2E7D32),
+                                                              fontWeight: FontWeight.w700,
+                                                              fontSize: 13,
+                                                            ),
+                                                          ),
+                                                        ),
+                                                        const SizedBox(height: 12),
+                                                        Wrap(
+                                                          spacing: 6,
+                                                          runSpacing: 6,
+                                                          children: med.categories.take(3).map((c) => Container(
+                                                                padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
+                                                                decoration: BoxDecoration(
+                                                                  color: Colors.grey[100],
+                                                                  borderRadius: BorderRadius.circular(8),
+                                                                  border: Border.all(color: Colors.grey[200]!),
+                                                                ),
+                                                                child: Text(
+                                                                  c,
+                                                                  style: TextStyle(
+                                                                    color: Colors.grey[600],
+                                                                    fontSize: 11,
+                                                                    fontWeight: FontWeight.w600,
+                                                                  ),
+                                                                ),
+                                                              )).toList(),
+                                                        ),
+                                                      ],
                                                     ),
                                                   ),
                                                 ],
                                               ),
                                             ),
-                                            
-                                            const SizedBox(height: 12),
-                    
-                                            // Categories and Suspended Badge
-                                            Row(
-                                              children: [
-                                                Expanded(
-                                                  child: Wrap(
-                                                    spacing: 6,
-                                                    runSpacing: 6,
-                                                    children: med.categories.take(3).map((c) => Container(
-                                                          padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
-                                                          decoration: BoxDecoration(
-                                                              color: Colors.grey[100],
-                                                              borderRadius: BorderRadius.circular(8),
-                                                              border: Border.all(color: Colors.grey[200]!),
-                                                          ),
-                                                          child: Text(
-                                                            c,
-                                                            style: TextStyle(
-                                                                color: Colors.grey[600],
-                                                                fontSize: 11,
-                                                                fontWeight: FontWeight.w600,
-                                                            ),
-                                                          ),
-                                                        )).toList(),
-                                                  ),
-                                                ),
-                                                if (isSuspended)
-                                                  Container(
-                                                    margin: const EdgeInsets.only(left: 8),
-                                                    padding: const EdgeInsets.fromLTRB(8, 4, 8, 4),
-                                                    decoration: BoxDecoration(
-                                                      color: Colors.grey[200],
-                                                      borderRadius: BorderRadius.circular(8),
-                                                    ),
-                                                    child: Row(
-                                                      mainAxisSize: MainAxisSize.min,
-                                                      children: [
-                                                        const Icon(Icons.pause_circle_filled_rounded, 
-                                                            size: 14, color: Colors.grey),
-                                                        const SizedBox(width: 4),
-                                                        Text(
-                                                          AppLocalizations.of(context)!.translate('suspended_status'),
-                                                          style: const TextStyle(
-                                                              color: Colors.grey,
-                                                              fontWeight: FontWeight.bold,
-                                                              fontSize: 11),
-                                                        ),
-                                                      ],
-                                                    ),
-                                                  ),
-                                              ],
-                                            ),
-                                          ],
-                                        ),
-                                      ),
-                                      if (widget.accessLevel == 'manage')
-                                        Padding(
-                                          padding: const EdgeInsets.only(left: 12),
-                                          child: InkWell(
-                                            onTap: () => _showDeleteDialog(med),
-                                            borderRadius: BorderRadius.circular(12),
-                                            child: Container(
-                                              padding: const EdgeInsets.all(10),
-                                              decoration: BoxDecoration(
-                                                color: Colors.red.withOpacity(0.05),
-                                                borderRadius: BorderRadius.circular(12),
-                                              ),
-                                              child: Icon(Icons.delete_outline_rounded,
-                                                color: Colors.red[300], size: 28),
-                                            ),
                                           ),
-                                        ),
-                                    ],
+                                          if (widget.accessLevel == 'manage' || isSuspended)
+                                            Padding(
+                                              padding: const EdgeInsets.only(left: 12, right: 16),
+                                              child: Column(
+                                                mainAxisAlignment: MainAxisAlignment.center,
+                                                children: [
+                                                  if (isSuspended)
+                                                    Padding(
+                                                      padding: const EdgeInsets.only(bottom: 6),
+                                                      child: Container(
+                                                        padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
+                                                        decoration: BoxDecoration(
+                                                          color: Colors.grey[200],
+                                                          borderRadius: BorderRadius.circular(6),
+                                                        ),
+                                                        child: Text(
+                                                          AppLocalizations.of(context)!.translate('suspended_status').toUpperCase(),
+                                                          style: TextStyle(
+                                                            color: Colors.grey[600],
+                                                            fontWeight: FontWeight.w900,
+                                                            fontSize: 9,
+                                                            letterSpacing: 0.5,
+                                                          ),
+                                                        ),
+                                                      ),
+                                                    ),
+                                                  if (widget.accessLevel == 'manage')
+                                                    InkWell(
+                                                      onTap: () => _showDeleteDialog(med),
+                                                      borderRadius: BorderRadius.circular(12),
+                                                      child: Container(
+                                                        padding: const EdgeInsets.all(10),
+                                                        decoration: BoxDecoration(
+                                                          color: Colors.red.withOpacity(0.05),
+                                                          borderRadius: BorderRadius.circular(12),
+                                                        ),
+                                                        child: Icon(Icons.delete_outline_rounded,
+                                                            color: Colors.red[300], size: 28),
+                                                      ),
+                                                    ),
+                                                ],
+                                              ),
+                                            ),
+                                        ],
+                                      ),
+                                    ),
                                   ),
                                 ),
                               ),
-                            ],
-                          ),
+                            );
+                          },
+                          childCount: meds.length,
                         ),
                       ),
-                    ),
-                  ),
-                );
-              },
+              ),
+            ],
+          ),
+
+          // Scroll to Top Button
+          Positioned(
+            bottom: 24,
+            right: 24,
+            child: AnimatedOpacity(
+              opacity: _showScrollToTop ? 1.0 : 0.0,
+              duration: const Duration(milliseconds: 300),
+              child: FloatingActionButton(
+                onPressed: _scrollToTop,
+                backgroundColor: const Color(0xFF2E96B2),
+                child: const Icon(Icons.arrow_upward, color: Colors.white),
+              ),
             ),
           ),
 
+          // Add Medication Button
+          if (widget.accessLevel == 'manage')
+            Positioned(
+              bottom: 24,
+              right: _showScrollToTop ? 96 : 24, // Move if scroll button is visible
+              child: FloatingActionButton.extended(
+                elevation: 4,
+                onPressed: () async {
+                  await Navigator.push(
+                    context,
+                    MaterialPageRoute(
+                      builder: (context) => AddMedicationNamePage(
+                        targetUserId: widget.targetUserId,
+                      ),
+                    ),
+                  );
+                  // await _loadMedications(); // No longer needed with Stream
+                },
+                backgroundColor: const Color(0xFF2E96B2).withOpacity(0.95),
+                icon: const Icon(Icons.add_rounded, color: Colors.white, size: 28),
+                label: Text(
+                  AppLocalizations.of(context)!.translate('add'),
+                  style: const TextStyle(color: Colors.white, fontWeight: FontWeight.bold, fontSize: 16),
+                ),
+              ),
+            ),
         ],
       ),
-      floatingActionButton: widget.accessLevel == 'manage' ? Container(
-        width: 68,
-        height: 68,
-        decoration: BoxDecoration(
-          gradient: LinearGradient(colors: [Color(0xFF2E96B2), Color(0xFF3AA8C6)], begin: Alignment.topLeft, end: Alignment.bottomRight),
-          borderRadius: BorderRadius.circular(34),
-          boxShadow: [BoxShadow(color: Color(0xFF2E96B2).withOpacity(0.4), blurRadius: 20, offset: Offset(0, 8))],
-        ),
-        child: Material(
-          color: Colors.transparent,
-          child: InkWell(
-            borderRadius: BorderRadius.circular(34),
-            onTap: () async {
-              await Navigator.push(
-                  context,
-                  MaterialPageRoute(
-                      builder: (_) => AddMedicationNamePage(
-                            targetUserId: widget.targetUserId,
-                          )));
-              await _loadMedications();
-            },
-            child: Icon(Icons.add_rounded, size: 36, color: Colors.white),
-          ),
-        ),
-      ) : null,
-      floatingActionButtonLocation: FloatingActionButtonLocation.endFloat,
     );
   }
 
@@ -1127,58 +1202,6 @@ class _MedicationHomePageState extends State<MedicationHomePage> {
     );
   }
 
-  // Modern Filter Button Widget
-  Widget _buildModernFilterButton() {
-    final hasActiveFilters = showLowStockOnly || showSuspendedOnly;
-
-    return Stack(
-      children: [
-        Material(
-          color: Colors.transparent,
-          child: InkWell(
-            onTap: _showFilterMenu,
-            borderRadius: BorderRadius.circular(14),
-            child: Container(
-              width: 50,
-              height: 50,
-              decoration: BoxDecoration(
-                color: Colors.white.withOpacity(0.9),
-                borderRadius: BorderRadius.circular(14),
-                boxShadow: [
-                  BoxShadow(
-                    color: Colors.black.withOpacity(0.05),
-                    blurRadius: 10,
-                    offset: const Offset(0, 4),
-                  ),
-                ],
-              ),
-              child: Center(
-                child: Icon(
-                  Icons.filter_alt_rounded,
-                  color: hasActiveFilters ? Colors.orange : Color(0xFF2E96B2),
-                  size: 26,
-                ),
-              ),
-            ),
-          ),
-        ),
-        if (hasActiveFilters)
-          Positioned(
-            top: 0,
-            right: 0,
-            child: Container(
-              width: 12,
-              height: 12,
-              decoration: BoxDecoration(
-                color: Colors.orange,
-                shape: BoxShape.circle,
-                border: Border.all(color: Colors.white, width: 1.5),
-              ),
-            ),
-          ),
-      ],
-    );
-  }
 
   // Modern Report Button Widget
   Widget _buildModernReportButton() {
@@ -1225,58 +1248,82 @@ class _MedicationHomePageState extends State<MedicationHomePage> {
     required String count,
     required String label,
     required Color color,
+    VoidCallback? onTap,
+    bool isActive = false,
   }) {
-    return Container(
-      padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 16),
-      decoration: BoxDecoration(
-        color: Colors.white,
-        borderRadius: BorderRadius.circular(22),
-        boxShadow: [
-          BoxShadow(
-            color: Colors.black.withOpacity(0.04),
-            blurRadius: 10,
-            offset: const Offset(0, 4),
-          )
-        ],
-      ),
-      child: Row(
-        children: [
-          Container(
-            padding: const EdgeInsets.all(10),
-            decoration: BoxDecoration(
-              color: color.withOpacity(0.1),
-              shape: BoxShape.circle,
+    // Optimized for 3-card layout
+    return Material(
+      color: Colors.transparent,
+      child: InkWell(
+        onTap: onTap,
+        borderRadius: BorderRadius.circular(20),
+        child: AnimatedContainer(
+          duration: const Duration(milliseconds: 250),
+          padding: const EdgeInsets.symmetric(vertical: 14, horizontal: 8),
+          decoration: BoxDecoration(
+            color: isActive ? Colors.white : Colors.white.withOpacity(0.6),
+            borderRadius: BorderRadius.circular(20),
+            border: Border.all(
+              color: isActive ? color : Colors.grey.withOpacity(0.15),
+              width: isActive ? 2.5 : 1,
             ),
-            child: Icon(icon, color: color, size: 24),
+            boxShadow: isActive
+                ? [
+                    BoxShadow(
+                      color: color.withOpacity(0.2),
+                      blurRadius: 15,
+                      offset: const Offset(0, 8),
+                    )
+                  ]
+                : [
+                    BoxShadow(
+                      color: Colors.black.withOpacity(0.03),
+                      blurRadius: 5,
+                      offset: const Offset(0, 2),
+                    )
+                  ],
           ),
-          const SizedBox(width: 12),
-          Expanded(
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                Text(
-                  count,
-                  style: TextStyle(
-                    fontSize: 28,
-                    fontWeight: FontWeight.w900,
-                    color: color,
-                    height: 1.1,
-                  ),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            mainAxisAlignment: MainAxisAlignment.center,
+            children: [
+              Container(
+                padding: const EdgeInsets.all(8),
+                decoration: BoxDecoration(
+                  color: isActive ? color.withOpacity(0.12) : Colors.grey.withOpacity(0.08),
+                  shape: BoxShape.circle,
                 ),
-                Text(
-                  label,
-                  style: TextStyle(
-                    fontSize: 15,
-                    color: Colors.grey[700],
-                    fontWeight: FontWeight.bold,
-                  ),
-                  overflow: TextOverflow.ellipsis,
+                child: Icon(
+                  icon,
+                  color: isActive ? color : Colors.grey[400],
+                  size: 20,
                 ),
-              ],
-            ),
+              ),
+              const SizedBox(height: 10),
+              Text(
+                count,
+                style: TextStyle(
+                  fontSize: 22,
+                  fontWeight: FontWeight.w900,
+                  color: isActive ? Colors.black87 : Colors.grey[500],
+                  height: 1,
+                ),
+              ),
+              const SizedBox(height: 4),
+              Text(
+                label,
+                style: TextStyle(
+                  fontSize: 12,
+                  color: isActive ? color.withOpacity(0.8) : Colors.grey[400],
+                  fontWeight: FontWeight.w700,
+                  letterSpacing: -0.2,
+                ),
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+              ),
+            ],
           ),
-        ],
+        ),
       ),
     );
   }
@@ -1303,100 +1350,104 @@ class _MedicationHomePageState extends State<MedicationHomePage> {
   }
 
   Widget _buildEmptyState() {
-    return SingleChildScrollView(
-      child: Padding(
-        padding: EdgeInsets.only(
-          top: MediaQuery.of(context).size.height * 0.065,
-          bottom: 20,
-        ),
-        child: Center(
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              Container(
-                width: 120,
-                height: 120,
-                decoration: BoxDecoration(
-                  color: Color(0xFF2E96B2).withOpacity(0.1),
-                  shape: BoxShape.circle,
-                ),
-                child: Icon(
-                  showLowStockOnly
-                      ? Icons.warning_amber_outlined
-                      : showSuspendedOnly
-                      ? Icons.pause_circle_outline
-                      : Icons.medication_outlined,
-                  size: 60,
-                  color: Color(0xFF2E96B2).withOpacity(0.5),
-                ),
+    return Padding(
+      padding: const EdgeInsets.symmetric(horizontal: 32, vertical: 40),
+      child: Center(
+        child: Column(
+          mainAxisAlignment: MainAxisAlignment.center,
+          children: [
+            Container(
+              width: 140,
+              height: 140,
+              decoration: BoxDecoration(
+                color: const Color(0xFF2E96B2).withOpacity(0.1),
+                shape: BoxShape.circle,
+                border: Border.all(color: const Color(0xFF2E96B2).withOpacity(0.2), width: 2),
               ),
-              SizedBox(height: 24),
-              Padding(
-                padding: const EdgeInsets.symmetric(horizontal: 24),
-                child: Text(
-                  showLowStockOnly
-                      ? AppLocalizations.of(context)!.translate('no_low_stock_medications')
-                      : showSuspendedOnly
+              child: Icon(
+                showLowStockOnly
+                    ? Icons.inventory_2_outlined
+                    : showSuspendedOnly
+                        ? Icons.pause_circle_outline_rounded
+                        : (searchQuery.isNotEmpty || selectedCategory != "All")
+                            ? Icons.search_off_rounded
+                            : Icons.medication_outlined,
+                size: 70,
+                color: const Color(0xFF2E96B2).withOpacity(0.6),
+              ),
+            ),
+            const SizedBox(height: 32),
+            Text(
+              showLowStockOnly
+                  ? AppLocalizations.of(context)!.translate('no_low_stock_medications')
+                  : showSuspendedOnly
                       ? AppLocalizations.of(context)!.translate('no_suspended_medications')
                       : searchQuery.isNotEmpty || selectedCategory != "All"
-                      ? AppLocalizations.of(context)!.translate('no_medications_found')
-                      : AppLocalizations.of(context)!.translate('no_medications_yet'),
-                  style: TextStyle(
-                    fontSize: 20,
-                    color: Colors.grey[700],
-                    fontWeight: FontWeight.w600,
-                  ),
-                  textAlign: TextAlign.center,
-                ),
+                          ? AppLocalizations.of(context)!.translate('no_medications_found')
+                          : AppLocalizations.of(context)!.translate('no_medications_yet'),
+              style: TextStyle(
+                fontSize: 22,
+                color: Colors.grey[800],
+                fontWeight: FontWeight.w800,
+                letterSpacing: -0.5,
               ),
-              SizedBox(height: 8),
-              Padding(
-                padding: const EdgeInsets.symmetric(horizontal: 32),
-                child: Text(
-                  showLowStockOnly
-                      ? AppLocalizations.of(context)!.translate('all_stock_sufficient')
-                      : showSuspendedOnly
+              textAlign: TextAlign.center,
+            ),
+            const SizedBox(height: 12),
+            Text(
+              showLowStockOnly
+                  ? AppLocalizations.of(context)!.translate('all_stock_sufficient')
+                  : showSuspendedOnly
                       ? AppLocalizations.of(context)!.translate('all_active')
                       : searchQuery.isNotEmpty || selectedCategory != "All"
-                      ? AppLocalizations.of(context)!.translate('no_matching_medications_desc')
-                      : AppLocalizations.of(context)!.translate('tap_to_add'),
-                  style: TextStyle(
-                    color: Colors.grey[500],
-                    fontSize: 14,
-                  ),
-                  textAlign: TextAlign.center,
-                ),
+                          ? AppLocalizations.of(context)!.translate('no_matching_medications_desc')
+                          : AppLocalizations.of(context)!.translate('tap_to_add'),
+              style: TextStyle(
+                color: Colors.grey[500],
+                fontSize: 16,
+                height: 1.5,
               ),
-              if (searchQuery.isNotEmpty || selectedCategory != "All" || showLowStockOnly || showSuspendedOnly)
-                Padding(
-                  padding: const EdgeInsets.only(top: 16),
-                  child: TextButton.icon(
-                    onPressed: () {
+              textAlign: TextAlign.center,
+            ),
+            if (searchQuery.isNotEmpty || selectedCategory != "All" || showLowStockOnly || showSuspendedOnly)
+              Padding(
+                padding: const EdgeInsets.only(top: 32),
+                child: Material(
+                  color: const Color(0xFF2E96B2).withOpacity(0.1),
+                  borderRadius: BorderRadius.circular(16),
+                  child: InkWell(
+                    onTap: () {
                       setState(() {
                         searchQuery = "";
                         selectedCategory = "All";
                         showLowStockOnly = false;
                         showSuspendedOnly = false;
                       });
-                      // Dismiss keyboard when clearing filters
                       FocusScope.of(context).unfocus();
                     },
-                    icon: Icon(Icons.clear_all, color: Color(0xFF2E96B2)),
-                    label: Text(
-                      AppLocalizations.of(context)!.translate('clear_filters'),
-                      style: TextStyle(color: Color(0xFF2E96B2)),
-                    ),
-                    style: TextButton.styleFrom(
-                      backgroundColor: Color(0xFF2E96B2).withOpacity(0.1),
-                      padding: EdgeInsets.symmetric(horizontal: 20, vertical: 12),
-                      shape: RoundedRectangleBorder(
-                        borderRadius: BorderRadius.circular(12),
+                    borderRadius: BorderRadius.circular(16),
+                    child: Padding(
+                      padding: const EdgeInsets.symmetric(horizontal: 24, vertical: 14),
+                      child: Row(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          const Icon(Icons.refresh_rounded, color: Color(0xFF2E96B2), size: 20),
+                          const SizedBox(width: 10),
+                          Text(
+                            AppLocalizations.of(context)!.translate('clear_all'),
+                            style: const TextStyle(
+                              color: Color(0xFF2E96B2),
+                              fontWeight: FontWeight.bold,
+                              fontSize: 16,
+                            ),
+                          ),
+                        ],
                       ),
                     ),
                   ),
                 ),
-            ],
-          ),
+              ),
+          ],
         ),
       ),
     );
