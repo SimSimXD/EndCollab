@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'dart:io';
 import 'package:image_picker/image_picker.dart';
 import '../../services/app_localizations.dart';
@@ -139,7 +140,8 @@ class _MedDescriptionPageState extends State<MedDescriptionPage> {
   }
 
   void saveToMedication() {
-    widget.medication.description = descriptionCtrl.text;
+    final trimmedDesc = descriptionCtrl.text.trim();
+    widget.medication.description = trimmedDesc.isEmpty ? null : trimmedDesc;
     widget.medication.icon = selectedIcon?.codePoint;
     widget.medication.color = selectedColor?.value;
 
@@ -346,6 +348,9 @@ class _MedDescriptionPageState extends State<MedDescriptionPage> {
                                   controller: descriptionCtrl,
                                   maxLines: 4,
                                   style: const TextStyle(fontSize: 18),
+                                  inputFormatters: [
+                                    FilteringTextInputFormatter.deny(RegExp(r'^\s+')),
+                                  ],
                                   decoration: InputDecoration(
                                     hintText: AppLocalizations.of(context)!.translate('description_hint_optional'),
                                     border: InputBorder.none,

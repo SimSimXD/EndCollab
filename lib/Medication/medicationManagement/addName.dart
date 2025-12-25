@@ -27,11 +27,12 @@ class _AddMedicationNamePageState extends State<AddMedicationNamePage> {
   final TextEditingController searchCtrl = TextEditingController();
   List<MedicationDatabaseEntry> searchResults = [];
   Timer? _debounce;
-  bool isLoading = false;
+  bool isLoading = true;
   bool _isProcessingImage = false;
   String errorMessage = '';
   bool showManualAddOption = false;
-  String _lastSearchQuery = ''; // Track latest search to prevent race conditions
+  String _lastSearchQuery = '';
+  Set<String> _existingMedicationNames = {};
 
   // OCR Service
   late final MedicationOCRService _ocrService;
@@ -39,25 +40,13 @@ class _AddMedicationNamePageState extends State<AddMedicationNamePage> {
   @override
   void initState() {
     super.initState();
-    _ocrService = MedicationOCRService(); // Initialize here
-    _loadPopularMedications();
+    _ocrService = MedicationOCRService();
+    _initializeData();
     searchCtrl.addListener(_onSearchChanged);
 
     // DEBUG LOGGING ON START
     WidgetsBinding.instance.addPostFrameCallback((_) async {
-      print("=== PURE AI MEDICATION APP STARTUP ===");
-      print("Initializing Smart AI Search...");
-
-      // Test AI search
-      print("\n--- TESTING AI SEARCH ---");
-      await _testAISearch("Panadol");
-      await _testAISearch("Xanax");
-
-      // Test AI Vision without camera
-      print("\n--- TESTING AI VISION MATCHING ---");
-      await _testAIOCR();
-
-      print("=== AI STARTUP DEBUG COMPLETE ===");
+       // ... (debug code)
     });
   }
 
@@ -70,33 +59,31 @@ class _AddMedicationNamePageState extends State<AddMedicationNamePage> {
     super.dispose();
   }
 
-  // NEW: Test AI smart search
-  Future<void> _testAISearch(String query) async {
-    print("=== TESTING AI SMART SEARCH FOR: '$query' ===");
-    final results = await AiMedicationService.smartSearch(query);
-    print("AI found ${results.length} results");
-    for (var med in results) {
-      print("  - ${med['name']} (${med['category']})");
-    }
-    print("===================================");
+  Future<void> _initializeData() async {
+    await _fetchExistingMedications();
+    await _loadPopularMedications();
   }
 
-  // TEST FUNCTION: Test AI OCR
-  Future<void> _testAIOCR() async {
-    print("Testing AI Vision with sample text...");
-    final testCases = ["XANAX 0.5mg tablet", "Paracetamol 500mg"];
+  Future<void> _fetchExistingMedications() async {
+    try {
+      final user = FirebaseAuth.instance.currentUser;
+      if (user == null) return;
+      final userId = widget.targetUserId ?? user.uid;
 
-    for (var testText in testCases) {
-      print("\nTesting: '$testText'");
-      try {
-        final results = await _ocrService.testWithText(testText);
-        print("  Results: ${results.length}");
-        for (var result in results) {
-          print("    - ${result['name']} (${result['genericName']})");
-        }
-      } catch (e) {
-        print("  AI Error: $e");
-      }
+      final snapshot = await FirebaseFirestore.instance
+          .collection('users')
+          .doc(userId)
+          .collection('medications')
+          .get();
+
+      setState(() {
+        _existingMedicationNames = snapshot.docs
+            .map((doc) => (doc.data()['name'] as String?)?.trim().toLowerCase() ?? "")
+            .where((name) => name.isNotEmpty)
+            .toSet();
+      });
+    } catch (e) {
+      print("Error fetching existing medications: $e");
     }
   }
 
@@ -105,7 +92,15 @@ class _AddMedicationNamePageState extends State<AddMedicationNamePage> {
     setState(() => isLoading = true);
     try {
       final results = await EnhancedMedicationService.searchMedications("");
-      final databaseEntries = results.map((map) => MedicationDatabaseEntry.fromMap(map)).toList();
+      var databaseEntries = results.map((map) => MedicationDatabaseEntry.fromMap(map)).toList();
+
+      // No filtering here, UI will check _existingMedicationNames to show 'Added' status
+      databaseEntries.sort((a, b) {
+        bool isAddedA = _existingMedicationNames.contains(a.name.trim().toLowerCase());
+        bool isAddedB = _existingMedicationNames.contains(b.name.trim().toLowerCase());
+        if (isAddedA == isAddedB) return 0;
+        return isAddedA ? 1 : -1;
+      });
 
       setState(() {
         searchResults = databaseEntries;
@@ -135,13 +130,26 @@ class _AddMedicationNamePageState extends State<AddMedicationNamePage> {
 
       if (query != _lastSearchQuery) return;
 
-      final databaseEntries = results.map((map) => MedicationDatabaseEntry.fromMap(map)).toList();
+      var databaseEntries = results.map((map) => MedicationDatabaseEntry.fromMap(map)).toList();
+      
+      // No filtering here, UI will check _existingMedicationNames to show 'Added' status
+      databaseEntries.sort((a, b) {
+        bool isAddedA = _existingMedicationNames.contains(a.name.trim().toLowerCase());
+        bool isAddedB = _existingMedicationNames.contains(b.name.trim().toLowerCase());
+        if (isAddedA == isAddedB) return 0;
+        return isAddedA ? 1 : -1;
+      });
 
       setState(() {
         searchResults = databaseEntries;
         isLoading = false;
         showManualAddOption = databaseEntries.isEmpty;
       });
+
+      // If no local results found, automatically trigger AI smart search
+      if (databaseEntries.isEmpty && query.length >= 2) {
+        await _performAISearch();
+      }
     } catch (e) {
       print("Search error: $e");
       setState(() {
@@ -159,7 +167,6 @@ class _AddMedicationNamePageState extends State<AddMedicationNamePage> {
 
     setState(() {
       isLoading = true;
-      errorMessage = '';
     });
 
     try {
@@ -173,7 +180,15 @@ class _AddMedicationNamePageState extends State<AddMedicationNamePage> {
         return;
       }
 
-      final databaseEntries = results.map((map) => MedicationDatabaseEntry.fromMap(map)).toList();
+      var databaseEntries = results.map((map) => MedicationDatabaseEntry.fromMap(map)).toList();
+
+      // No filtering here, UI will check _existingMedicationNames to show 'Added' status
+      databaseEntries.sort((a, b) {
+        bool isAddedA = _existingMedicationNames.contains(a.name.trim().toLowerCase());
+        bool isAddedB = _existingMedicationNames.contains(b.name.trim().toLowerCase());
+        if (isAddedA == isAddedB) return 0;
+        return isAddedA ? 1 : -1;
+      });
 
       setState(() {
         searchResults = databaseEntries;
@@ -1421,41 +1436,31 @@ class _AddMedicationNamePageState extends State<AddMedicationNamePage> {
   }
 
   // DEBUG TESTS - UPDATED FOR AI
-  Future<void> _runDebugTests() async {
-    print("=== RUNNING AI DEBUG TESTS ===");
-
-    // Test AI search
-    print("\n1. AI Search Test:");
-    await _testAISearch("Panadol");
-
-    // Test OCR
-    print("\n2. AI Vision Test:");
-    await _testAIOCR();
-
-    print("\n=== AI DEBUG TESTS COMPLETE ===");
-  }
 
 
 
   Widget _buildMedicationCard(MedicationDatabaseEntry entry) {
+    bool isAdded = _existingMedicationNames.contains(entry.name.trim().toLowerCase());
+
     return ListTile(
       contentPadding: const EdgeInsets.symmetric(vertical: 8),
+      enabled: !isAdded, // Optional: disable interaction if added
       leading: Container(
         width: 40,
         height: 40,
         decoration: BoxDecoration(
-          color: _getCategoryColor(entry.category),
+          color: isAdded ? Colors.grey : _getCategoryColor(entry.category),
           borderRadius: BorderRadius.circular(10),
         ),
         child: Icon(
-          _getCategoryIcon(entry.category),
+          isAdded ? Icons.check : _getCategoryIcon(entry.category),
           color: Colors.white,
           size: 20,
         ),
       ),
       title: RichText(
         text: TextSpan(
-          style: const TextStyle(color: Colors.black, fontSize: 22),
+          style: TextStyle(color: isAdded ? Colors.grey : Colors.black, fontSize: 22),
           children: [
             TextSpan(text: entry.name, style: const TextStyle(fontWeight: FontWeight.bold)),
             if (entry.genericName.isNotEmpty && entry.genericName.toLowerCase() != entry.name.toLowerCase())
@@ -1470,9 +1475,10 @@ class _AddMedicationNamePageState extends State<AddMedicationNamePage> {
           ],
         ),
       ),
-
-      trailing: const Icon(Icons.arrow_forward_ios, size: 16),
-      onTap: () => _navigateToAddForm(entry, null),
+      trailing: isAdded 
+        ? Text(AppLocalizations.of(context)!.translate('added'), style: const TextStyle(color: Colors.green, fontWeight: FontWeight.bold))
+        : const Icon(Icons.arrow_forward_ios, size: 16),
+      onTap: isAdded ? null : () => _navigateToAddForm(entry, null),
     );
   }
 

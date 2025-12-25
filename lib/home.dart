@@ -68,9 +68,10 @@ class _HomePageState extends State<HomePage> with SingleTickerProviderStateMixin
    StreamSubscription<List<Reminder>>? _reminderSubscription;
    bool _loadingReminders = true;
 
-  // Log Data
-  List<AdherenceLog> _dailyLogs = [];
-  bool _loadingLogs = true;
+   // Log Data
+   List<AdherenceLog> _dailyLogs = [];
+   StreamSubscription<List<AdherenceLog>>? _adherenceSubscription;
+   bool _loadingLogs = true;
 
   @override
   void initState() {
@@ -89,54 +90,94 @@ class _HomePageState extends State<HomePage> with SingleTickerProviderStateMixin
     );
     fetchUserName();
     _listenToConnections(); // live updates
-    _fetchReminders();
-    _fetchAdherenceLogs();
+    _listenToReminders(); // Real-time reminders
+    _listenToAdherenceLogs(); // Real-time adherence
     _ensureFCMTokenSaved(); // Ensure FCM token is saved after login
   }
 
-  Future<void> _fetchAdherenceLogs() async {
-    if (!mounted) return;
+  void _listenToReminders() {
+    _reminderSubscription?.cancel();
+    
+    _reminderSubscription = _reminderRepo.getRemindersStream(
+      activeOnly: true,
+      userId: widget.targetUserId,
+    ).listen((reminders) async {
+      if (!mounted) return;
+
+      // Hydrate with Medication Images
+      final effectiveUserId = widget.targetUserId ?? FirebaseAuth.instance.currentUser?.uid;
+      if (effectiveUserId != null) {
+        try {
+          final medsSnapshot = await FirebaseFirestore.instance
+              .collection('users')
+              .doc(effectiveUserId)
+              .collection('medications')
+              .get();
+
+          final Map<String, String> medImages = {};
+          final Map<String, String> medNamesToImages = {};
+
+          for (var doc in medsSnapshot.docs) {
+            final data = doc.data();
+            final path = data['imagePath']?.toString();
+            if (path != null && path.isNotEmpty) {
+              medImages[doc.id] = path;
+              if (data['name'] != null) {
+                medNamesToImages[data['name'].toString().toLowerCase()] = path;
+              }
+            }
+          }
+
+          for (var r in reminders) {
+            if (r.medicationId != null && medImages.containsKey(r.medicationId)) {
+              r.imagePath = medImages[r.medicationId];
+            } else if ((r.imagePath == null || r.imagePath!.isEmpty)) {
+              final lowerName = r.name.toLowerCase();
+              if (medNamesToImages.containsKey(lowerName)) {
+                r.imagePath = medNamesToImages[lowerName];
+              }
+            }
+          }
+        } catch (e) {
+          print("Error hydrating images: $e");
+        }
+      }
+
+      if (mounted) {
+        setState(() {
+          _allReminders = reminders;
+          _loadingReminders = false;
+        });
+      }
+    }, onError: (e) {
+      print("Error in reminder stream: $e");
+      if (mounted) setState(() => _loadingReminders = false);
+    });
+  }
+
+  void _listenToAdherenceLogs() {
+    _adherenceSubscription?.cancel();
+    
+    final startOfDay = DateTime(_selectedDate.year, _selectedDate.month, _selectedDate.day);
+    final endOfDay = startOfDay.add(const Duration(days: 1));
+
     setState(() => _loadingLogs = true);
 
-    try {
-      final startOfDay = DateTime(_selectedDate.year, _selectedDate.month, _selectedDate.day);
-      final endOfDay = startOfDay.add(const Duration(days: 1));
-
-      List<AdherenceLog> logs = [];
-
-      // A. Target User - Manual Fetch (Direct Firestore)
-      if (widget.targetUserId != null) {
-        final snapshot = await FirebaseFirestore.instance
-            .collection('users')
-            .doc(widget.targetUserId)
-            .collection('adherenceLogs')
-            .where('createdAt', isGreaterThanOrEqualTo: startOfDay)
-            .where('createdAt', isLessThan: endOfDay)
-            .get();
-        logs = snapshot.docs.map((d) => AdherenceLog.fromMap(d.data(), d.id)).toList();
-      }
-      // B. Self - Use Repository (Fetch all from start date, filter end date locally)
-      else {
-        // ERROR FIX: Removed 'endDate' and 'userId' arguments
-        final allLogs = await _reminderRepo.getAdherenceLogs(startDate: startOfDay);
-
-        // Manual filter for end date
-        logs = allLogs.where((l) =>
-        l.scheduledTime.isBefore(endOfDay) &&
-            l.scheduledTime.isAfter(startOfDay.subtract(const Duration(seconds: 1)))
-        ).toList();
-      }
-
+    _adherenceSubscription = _reminderRepo.getAdherenceLogsStream(
+      startDate: startOfDay,
+      endDate: endOfDay,
+      userId: widget.targetUserId,
+    ).listen((logs) {
       if (mounted) {
         setState(() {
           _dailyLogs = logs;
           _loadingLogs = false;
         });
       }
-    } catch (e) {
-      print("Error fetching logs: $e");
+    }, onError: (e) {
+      print("Error in adherence stream: $e");
       if (mounted) setState(() => _loadingLogs = false);
-    }
+    });
   }
 
   // Ensure FCM token is saved when user lands on home page
@@ -162,6 +203,7 @@ class _HomePageState extends State<HomePage> with SingleTickerProviderStateMixin
     _elderlySub?.cancel();
     _caregiverSub?.cancel();
     _reminderSubscription?.cancel();
+    _adherenceSubscription?.cancel();
     super.dispose();
   }
 
@@ -248,68 +290,6 @@ class _HomePageState extends State<HomePage> with SingleTickerProviderStateMixin
     });
   }
 
-  Future<void> _fetchReminders() async {
-    try {
-      final reminders = await _reminderRepo.getReminders(
-        activeOnly: true,
-        userId: widget.targetUserId,
-      );
-
-      // Hydrate with Medication Images
-      final effectiveUserId = widget.targetUserId ?? FirebaseAuth.instance.currentUser?.uid;
-      if (effectiveUserId != null) {
-        try {
-          // Fetch all medications to map images
-          final medsSnapshot = await FirebaseFirestore.instance
-              .collection('users')
-              .doc(effectiveUserId)
-              .collection('medications')
-              .get();
-
-          final Map<String, String> medImages = {};
-          final Map<String, String> medNamesToImages = {}; // Map names to images as fallback
-
-          for (var doc in medsSnapshot.docs) {
-            final data = doc.data();
-            final path = data['imagePath']?.toString();
-            if (path != null && path.isNotEmpty) {
-              medImages[doc.id] = path;
-              if (data['name'] != null) {
-                medNamesToImages[data['name'].toString().toLowerCase()] = path;
-              }
-            }
-          }
-
-          // Update reminders with found images
-          for (var r in reminders) {
-            // 1. Try to match by Medication ID
-            if (r.medicationId != null && medImages.containsKey(r.medicationId)) {
-              r.imagePath = medImages[r.medicationId];
-            }
-            // 2. Fallback: Match by Name if image is still missing
-            else if ((r.imagePath == null || r.imagePath!.isEmpty)) {
-              final lowerName = r.name.toLowerCase();
-              if (medNamesToImages.containsKey(lowerName)) {
-                r.imagePath = medNamesToImages[lowerName];
-              }
-            }
-          }
-        } catch (e) {
-          print("Error hydrating images: $e");
-        }
-      }
-
-      if (mounted) {
-        setState(() {
-          _allReminders = reminders;
-          _loadingReminders = false;
-        });
-      }
-    } catch (e) {
-      print("Error fetching reminders: $e");
-      if (mounted) setState(() => _loadingReminders = false);
-    }
-  }
 
   DateTime _parseTimeString(String timeStr) {
     try {
@@ -902,7 +882,7 @@ class _HomePageState extends State<HomePage> with SingleTickerProviderStateMixin
                   setState(() {
                     _selectedDate = _today.add(Duration(days: (page - 1000) * 7));
                   });
-                  _fetchAdherenceLogs();
+                  _listenToAdherenceLogs();
                 },
                 itemBuilder: (context, pageIndex) {
                   final referenceDate = _today.add(
@@ -941,7 +921,7 @@ class _HomePageState extends State<HomePage> with SingleTickerProviderStateMixin
                               child: GestureDetector(
                                 onTap: () {
                                   setState(() => _selectedDate = date);
-                                  _fetchAdherenceLogs();
+                                    _listenToAdherenceLogs();
                                 },
                                 child: Column(
                                   children: [
@@ -1102,13 +1082,22 @@ class _HomePageState extends State<HomePage> with SingleTickerProviderStateMixin
     bool isTodayWithRemaining = false;
 
     if (DateUtils.isSameDay(_selectedDate, DateTime.now())) {
-      final now = DateTime.now();
       schedule.forEach((timeStr, reminders) {
         final t = _parseTimeString(timeStr);
-        final scheduleTime = DateTime(now.year, now.month, now.day, t.hour, t.minute);
-        if (scheduleTime.isAfter(now)) {
-          remaining += reminders.length;
-        }
+        final scheduleTime = DateTime(_selectedDate.year, _selectedDate.month, _selectedDate.day, t.hour, t.minute);
+        
+        // Only count medications that haven't been marked as Taken or Skipped
+        final notTakenCount = reminders.where((r) {
+          final hasLog = _dailyLogs.any((l) => 
+            l.reminderId == r.id && 
+            l.scheduledTime.hour == scheduleTime.hour &&
+            l.scheduledTime.minute == scheduleTime.minute &&
+            (l.status.toLowerCase() == 'taken' || l.status.toLowerCase() == 'skipped')
+          );
+          return !hasLog;
+        }).length;
+        
+        remaining += notTakenCount;
       });
       if(remaining > 0) isTodayWithRemaining = true;
     }

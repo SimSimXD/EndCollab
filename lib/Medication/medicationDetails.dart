@@ -45,10 +45,6 @@ class _MedicationDetailPageState extends State<MedicationDetailPage> {
     'Twice a day',
     '3 times a day',
     '4 times a day',
-    'Every 4 hours',
-    'Every 6 hours',
-    'Every 8 hours',
-    'Every 12 hours',
     'Weekly',
     'As needed',
   ];
@@ -521,10 +517,6 @@ class _MedicationDetailPageState extends State<MedicationDetailPage> {
     else if (text == 'Twice a day') key = 'freq_twice_day';
     else if (text == '3 times a day') key = 'freq_3_times_day';
     else if (text == '4 times a day') key = 'freq_4_times_day';
-    else if (text == 'Every 4 hours') key = 'freq_every_4_hours';
-    else if (text == 'Every 6 hours') key = 'freq_every_6_hours';
-    else if (text == 'Every 8 hours') key = 'freq_every_8_hours';
-    else if (text == 'Every 12 hours') key = 'freq_every_12_hours';
     else if (text == 'Weekly') key = 'freq_weekly';
     else if (text == 'As needed') key = 'freq_as_needed';
     
@@ -666,14 +658,6 @@ class _MedicationDetailPageState extends State<MedicationDetailPage> {
       return 'Weekly';
     } else if (lowerFreq.contains('as needed') || lowerFreq.contains('prn')) {
       return 'As needed';
-    } else if (lowerFreq.contains('every 4')) {
-      return 'Every 4 hours';
-    } else if (lowerFreq.contains('every 6')) {
-      return 'Every 6 hours';
-    } else if (lowerFreq.contains('every 8')) {
-      return 'Every 8 hours';
-    } else if (lowerFreq.contains('every 12')) {
-      return 'Every 12 hours';
     }
 
     for (var freq in frequencyOptions) {
@@ -755,7 +739,15 @@ class _MedicationDetailPageState extends State<MedicationDetailPage> {
   }
 
   String _formatValue(double value) {
-    return value % 1 == 0 ? value.toInt().toString() : value.toString();
+    if (value % 1 == 0) return value.toInt().toString();
+    String formatted = value.toStringAsFixed(2);
+    if (formatted.endsWith('.00')) {
+      return formatted.substring(0, formatted.length - 3);
+    } else if (formatted.endsWith('0')) {
+      return formatted.substring(0, formatted.length - 1);
+    } else {
+      return formatted;
+    }
   }
 
   String _getMonthAbbreviation(int month) {
@@ -858,7 +850,7 @@ class _MedicationDetailPageState extends State<MedicationDetailPage> {
     return AppLocalizations.of(context)!.translate('pack_bottle');
   }
 
-  Widget _buildCompactTextField(TextEditingController ctrl, String hint, IconData icon, {String? errorText, Function(String)? onChanged, bool isInteger = false}) {
+  Widget _buildCompactTextField(TextEditingController ctrl, String hint, IconData icon, {String? errorText, Function(String)? onChanged, bool isInteger = false, bool enabled = true}) {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
@@ -866,7 +858,7 @@ class _MedicationDetailPageState extends State<MedicationDetailPage> {
           height: 48,
           padding: const EdgeInsets.symmetric(horizontal: 10),
           decoration: BoxDecoration(
-            color: Colors.white,
+            color: enabled ? Colors.white : Colors.grey.shade200,
             borderRadius: BorderRadius.circular(10),
             border: Border.all(
               color: errorText != null ? Colors.red : Colors.grey.shade300,
@@ -874,15 +866,18 @@ class _MedicationDetailPageState extends State<MedicationDetailPage> {
           ),
           child: Row(
             children: [
-              Icon(icon, size: 20, color: errorText != null ? Colors.red : Colors.grey[600]),
+              Icon(icon, size: 20, color: errorText != null ? Colors.red : (enabled ? Colors.grey[600] : Colors.grey[400])),
               const SizedBox(width: 8),
               Expanded(
                 child: TextField(
                   controller: ctrl,
+                  enabled: enabled,
                   keyboardType: TextInputType.numberWithOptions(decimal: !isInteger),
-                  inputFormatters: isInteger ? [FilteringTextInputFormatter.digitsOnly] : [],
+                  inputFormatters: isInteger 
+                      ? [FilteringTextInputFormatter.digitsOnly] 
+                      : [FilteringTextInputFormatter.allow(RegExp(r'^\d*\.?\d{0,2}'))],
                   onChanged: onChanged,
-                  style: const TextStyle(fontSize: 16),
+                  style: TextStyle(fontSize: 16, color: enabled ? Colors.black : Colors.grey[600]),
                   decoration: InputDecoration(
                     border: InputBorder.none,
                     hintText: hint,
@@ -2237,54 +2232,148 @@ class _MedicationDetailPageState extends State<MedicationDetailPage> {
 
   void _showNameEditDialog(BuildContext context) {
     final nameController = TextEditingController(text: _medication.name);
+    String? nameError;
 
     showDialog(
       context: context,
-      builder: (context) => AlertDialog(
-        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(20)),
-        title: Row(
-          children: [
-            Icon(Icons.medication_rounded, color: const Color(0xFF2E96B2)),
-            const SizedBox(width: 12),
-            Text(AppLocalizations.of(context)!.translate('edit_name'), style: TextStyle(fontWeight: FontWeight.bold)),
+      builder: (context) => StatefulBuilder(
+        builder: (context, setDialogState) => AlertDialog(
+          shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(20)),
+          title: Row(
+            children: [
+              Icon(Icons.medication_rounded, color: const Color(0xFF2E96B2)),
+              const SizedBox(width: 12),
+              Text(AppLocalizations.of(context)!.translate('edit_name'), style: TextStyle(fontWeight: FontWeight.bold)),
+            ],
+          ),
+          content: TextField(
+            controller: nameController,
+            autofocus: true,
+            decoration: InputDecoration(
+              labelText: AppLocalizations.of(context)!.translate('name_label'),
+              border: OutlineInputBorder(),
+              contentPadding: EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+              errorText: nameError,
+            ),
+            style: const TextStyle(fontSize: 16),
+            onChanged: (val) {
+              setDialogState(() {
+                if (val.trim().isEmpty) {
+                  nameError = AppLocalizations.of(context)!.translate('field_required') ?? 'Required';
+                } else {
+                  nameError = null;
+                }
+              });
+            },
+          ),
+          actions: [
+            _buildCancelButton(context),
+            _buildConfirmButton(
+              context,
+              label: AppLocalizations.of(context)!.translate('save'),
+              onPressed: nameController.text.trim().isNotEmpty 
+                  ? () async {
+                      setState(() {
+                        _medication.name = nameController.text.trim();
+                      });
+                      try {
+                        if (!_isEditing) {
+                          await _updateMedicationInFirebase();
+                        }
+                        final successMsg = "${AppLocalizations.of(context)!.translate('name_updated_msg')} ${nameController.text}";
+                        Navigator.pop(context);
+                        _showSuccessSnackbar(successMsg);
+                      } catch (e) {
+                        _showErrorSnackbar("${AppLocalizations.of(context)!.translate('error_saving_medication')} $e");
+                      }
+                    } 
+                  : null,
+            ),
           ],
         ),
-        content: TextField(
-          controller: nameController,
-          autofocus: true,
-          decoration: InputDecoration(
-            labelText: AppLocalizations.of(context)!.translate('name_label'),
-            border: OutlineInputBorder(),
-            contentPadding: EdgeInsets.symmetric(horizontal: 12, vertical: 8),
-          ),
-          style: const TextStyle(fontSize: 16),
+      ),
+    );
+  }
+
+  Future<bool> _showHighDosageWarning(double quantity, String unit) async {
+    return await showDialog<bool>(
+      context: context,
+      builder: (context) => AlertDialog(
+        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(20)),
+        title: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Container(
+              padding: const EdgeInsets.all(16),
+              decoration: BoxDecoration(
+                color: Colors.orange.withOpacity(0.1),
+                shape: BoxShape.circle,
+              ),
+              child: const Icon(
+                Icons.warning_amber_rounded,
+                color: Colors.orange,
+                size: 40,
+              ),
+            ),
+            const SizedBox(height: 16),
+            Text(
+              AppLocalizations.of(context)!.translate('high_dosage_warning'),
+              textAlign: TextAlign.center,
+              style: const TextStyle(
+                fontSize: 20,
+                fontWeight: FontWeight.bold,
+                height: 1.2,
+              ),
+            ),
+          ],
         ),
+        content: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Text(
+              AppLocalizations.of(context)!.translate('error_unusually_high_dosage')
+                  .replaceAll('{value}', _formatValue(quantity))
+                  .replaceAll('{unit}', _getLocalizedUnit(unit)),
+              textAlign: TextAlign.center,
+              style: TextStyle(
+                fontSize: 16,
+                color: Colors.grey[700],
+                height: 1.4,
+              ),
+            ),
+          ],
+        ),
+        actionsAlignment: MainAxisAlignment.spaceEvenly,
+        actionsPadding: const EdgeInsets.fromLTRB(20, 0, 20, 20),
         actions: [
-          _buildCancelButton(context),
-          _buildConfirmButton(
-            context,
-            label: AppLocalizations.of(context)!.translate('save'),
-            onPressed: () async {
-              if (nameController.text.trim().isNotEmpty) {
-                setState(() {
-                  _medication.name = nameController.text.trim();
-                });
-                try {
-                  if (!_isEditing) {
-                    await _updateMedicationInFirebase();
-                  }
-                  final successMsg = "${AppLocalizations.of(context)!.translate('name_updated_msg')} ${nameController.text}";
-                  Navigator.pop(context);
-                  _showSuccessSnackbar(successMsg);
-                } catch (e) {
-                  _showErrorSnackbar("${AppLocalizations.of(context)!.translate('error_saving_medication')} $e");
-                }
-              }
-            },
+          OutlinedButton(
+            onPressed: () => Navigator.pop(context, false),
+            style: OutlinedButton.styleFrom(
+              padding: const EdgeInsets.symmetric(horizontal: 24, vertical: 12),
+              side: BorderSide(color: Colors.grey.shade300),
+              shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
+            ),
+            child: Text(
+              AppLocalizations.of(context)!.translate('cancel'),
+              style: TextStyle(color: Colors.grey[700], fontSize: 16),
+            ),
+          ),
+          ElevatedButton(
+            onPressed: () => Navigator.pop(context, true),
+            style: ElevatedButton.styleFrom(
+              backgroundColor: Colors.orange,
+              padding: const EdgeInsets.symmetric(horizontal: 24, vertical: 12),
+              elevation: 0,
+              shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
+            ),
+            child: Text(
+              AppLocalizations.of(context)!.translate('yes_continue'),
+              style: const TextStyle(color: Colors.white, fontSize: 16, fontWeight: FontWeight.bold),
+            ),
           ),
         ],
       ),
-    );
+    ) ?? false;
   }
 
   void _showDosageEditDialog(BuildContext context) {
@@ -2354,9 +2443,8 @@ class _MedicationDetailPageState extends State<MedicationDetailPage> {
               }
 
               if (val > maxLimit) {
-                dosageQuantityError = AppLocalizations.of(context)!.translate('max_quantity_error')
-                    .replaceAll('{maxLimit}', maxLimit.toStringAsFixed(0))
-                    .replaceAll('{unit}', _getLocalizedUnit(currentUnit));
+                // Allow it here, but we will check it on Save
+                dosageQuantityError = null;
               } else {
                 dosageQuantityError = null;
               }
@@ -2389,6 +2477,14 @@ class _MedicationDetailPageState extends State<MedicationDetailPage> {
                       currentUnit.toLowerCase().contains('piece')
                       ? TextInputType.number
                       : TextInputType.numberWithOptions(decimal: true),
+                  inputFormatters: currentUnit.toLowerCase().contains('tablet') ||
+                      currentUnit.toLowerCase().contains('capsule') ||
+                      currentUnit.toLowerCase().contains('pill') ||
+                      currentUnit.toLowerCase().contains('patch') ||
+                      currentUnit.toLowerCase().contains('suppository') ||
+                      currentUnit.toLowerCase().contains('piece')
+                      ? [FilteringTextInputFormatter.digitsOnly]
+                      : [FilteringTextInputFormatter.allow(RegExp(r'^\d*\.?\d{0,2}'))],
                   decoration: InputDecoration(
                     labelText: "${AppLocalizations.of(context)!.translate('dosage_quantity')} *",
                     errorText: dosageQuantityError,
@@ -2470,8 +2566,38 @@ class _MedicationDetailPageState extends State<MedicationDetailPage> {
                 label: AppLocalizations.of(context)!.translate('save'),
                 onPressed: dosageQuantityError == null &&
                     dosageQuantityController.text.isNotEmpty
-                    ? () {
-                  // Parse based on unit type
+                    ? () async {
+                  final val = double.tryParse(dosageQuantityController.text) ?? 0;
+                  
+                  // Limit Validation
+                  double maxLimit = 10.0;
+                  final unit = currentUnit.toLowerCase();
+                  if (unit.contains('tablet') || unit.contains('capsule') ||
+                      unit.contains('pill') || unit.contains('patch') ||
+                      unit.contains('suppository') || unit.contains('sachet')) {
+                    maxLimit = 5.0;
+                  } else if (unit == 'mg' || unit == 'units' || unit == 'iu') {
+                    maxLimit = 2000.0;
+                  } else if (unit == 'ml') {
+                    maxLimit = 100.0;
+                  } else if (unit == 'g') {
+                    maxLimit = 50.0;
+                  } else if (unit.contains('drop')) {
+                    maxLimit = 30.0;
+                  } else if (unit.contains('puff') || unit.contains('spray') || unit.contains('inhalation')) {
+                    maxLimit = 10.0;
+                  } else if (unit == 'tsp') {
+                    maxLimit = 10.0;
+                  } else if (unit == 'tbsp') {
+                    maxLimit = 5.0;
+                  }
+
+                  if (val > maxLimit) {
+                     bool confirmed = await _showHighDosageWarning(val, currentUnit);
+                     if (!confirmed) return;
+                  }
+
+                  // Proceed with save
                   final unitLower = currentUnit.toLowerCase();
                   final isCountable = unitLower.contains('tablet') ||
                       unitLower.contains('capsule') ||
@@ -2484,26 +2610,25 @@ class _MedicationDetailPageState extends State<MedicationDetailPage> {
                     if (isCountable) {
                       _medication.dosageQuantity = int.parse(dosageQuantityController.text).toDouble();
                     } else {
-                      _medication.dosageQuantity = double.parse(dosageQuantityController.text);
+                      _medication.dosageQuantity = val;
                     }
                     _medication.dosageUnit = currentUnit;
                   });
 
-                  // Handle async update
-                  (() async {
-                    try {
-                      if (!_isEditing) {
-                        await _updateMedicationInFirebase();
-                      }
-                      final successMsg = AppLocalizations.of(context)!.translate('dosage_updated_msg')
-                          .replaceAll('{dosage}', dosageQuantityController.text)
-                          .replaceAll('{unit}', _getLocalizedUnit(currentUnit));
+                  try {
+                    if (!_isEditing) {
+                      await _updateMedicationInFirebase();
+                    }
+                    final successMsg = AppLocalizations.of(context)!.translate('dosage_updated_msg')
+                        .replaceAll('{dosage}', dosageQuantityController.text)
+                        .replaceAll('{unit}', _getLocalizedUnit(currentUnit));
+                    if (mounted) {
                       Navigator.pop(context);
                       _showSuccessSnackbar(successMsg);
-                    } catch (e) {
-                      _showErrorSnackbar("Error updating dosage: $e");
                     }
-                  })();
+                  } catch (e) {
+                    if (mounted) _showErrorSnackbar("Error updating dosage: $e");
+                  }
                 }
                     : null,
               ),
@@ -2714,16 +2839,18 @@ class _MedicationDetailPageState extends State<MedicationDetailPage> {
             final count = double.tryParse(containerCountCtrl.text);
             if (size != null && count != null && size > 0) {
               final total = size * count;
-              refillController.text = total % 1 == 0 ? total.toInt().toString() : total.toString();
+              refillController.text = _formatValue(total);
               setDialogState(() {
-                refillError = null;
-                // Check for mismatch with current stored size
-                if (_medication.packageSize != null && _medication.packageSize! > 0 && size != _medication.packageSize) {
-                  sizeError = AppLocalizations.of(context)!.translate('package_size_mismatch')
-                      .replaceAll('{size1}', (size % 1 == 0 ? size.toInt().toString() : size.toString()))
-                      .replaceAll('{size2}', (_medication.packageSize! % 1 == 0 ? _medication.packageSize!.toInt().toString() : _medication.packageSize!.toString()));
+                if ((_medication.dosageUnit.toLowerCase().contains('tablet') ||
+                        _medication.dosageUnit.toLowerCase().contains('capsule') ||
+                        _medication.dosageUnit.toLowerCase().contains('pill') ||
+                        _medication.dosageUnit.toLowerCase().contains('patch') ||
+                        _medication.dosageUnit.toLowerCase().contains('suppository') ||
+                        _medication.dosageUnit.toLowerCase().contains('piece')) &&
+                    _formatValue(total).contains('.')) {
+                  refillError = AppLocalizations.of(context)!.translate('whole_numbers_only');
                 } else {
-                  sizeError = null;
+                  refillError = null;
                 }
               });
             } else {
@@ -2803,6 +2930,7 @@ class _MedicationDetailPageState extends State<MedicationDetailPage> {
                     TextField(
                       controller: refillController,
                       keyboardType: const TextInputType.numberWithOptions(decimal: true),
+                      inputFormatters: [FilteringTextInputFormatter.allow(RegExp(r'^\d*\.?\d{0,2}'))],
                       autofocus: true,
                       decoration: InputDecoration(
                         hintText: "e.g., 10",
@@ -2821,7 +2949,13 @@ class _MedicationDetailPageState extends State<MedicationDetailPage> {
                           final val = double.tryParse(value);
                           if (val == null && value.isNotEmpty) {
                             refillError = AppLocalizations.of(context)!.translate('enter_valid_number');
-                          } else if (_isIntegerUnit() && value.contains('.')) {
+                          } else if ((_medication.dosageUnit.toLowerCase().contains('tablet') ||
+                                  _medication.dosageUnit.toLowerCase().contains('capsule') ||
+                                  _medication.dosageUnit.toLowerCase().contains('pill') ||
+                                  _medication.dosageUnit.toLowerCase().contains('patch') ||
+                                  _medication.dosageUnit.toLowerCase().contains('suppository') ||
+                                  _medication.dosageUnit.toLowerCase().contains('piece')) &&
+                              value.contains('.')) {
                             refillError = AppLocalizations.of(context)!.translate('whole_numbers_only');
                           } else {
                             refillError = null;
@@ -2865,6 +2999,7 @@ class _MedicationDetailPageState extends State<MedicationDetailPage> {
                                 child: _buildCompactTextField(
                                   containerSizeCtrl, "e.g. 30", Icons.fullscreen,
                                   errorText: sizeError,
+                                  enabled: _medication.packageSize == null || _medication.packageSize! <= 0,
                                   onChanged: (val) {
                                     setDialogState(() {
                                       final isInt = _isIntegerUnit();
@@ -2947,7 +3082,7 @@ class _MedicationDetailPageState extends State<MedicationDetailPage> {
                         double newVal = double.parse(refillController.text);
                         setState(() {
                           _medication.refillThreshold = newVal;
-                          if (showCalculator && containerSizeCtrl.text.isNotEmpty) {
+                          if (containerSizeCtrl.text.isNotEmpty) {
                             _medication.packageSize = double.tryParse(containerSizeCtrl.text);
                           }
                         });
@@ -3654,6 +3789,7 @@ class _MedicationDetailPageState extends State<MedicationDetailPage> {
     );
     final containerCountCtrl = TextEditingController();
     
+    final bool canEditPackageSize = _medication.packageSize == null || _medication.packageSize! <= 0;
     bool showCalculator = false;
     String? stockError;
     String? sizeError;
@@ -3668,16 +3804,18 @@ class _MedicationDetailPageState extends State<MedicationDetailPage> {
             final count = double.tryParse(containerCountCtrl.text);
             if (size != null && count != null && size > 0) {
               final total = size * count;
-              stockController.text = total % 1 == 0 ? total.toInt().toString() : total.toString();
+              stockController.text = _formatValue(total);
               setDialogState(() {
-                stockError = null;
-                // Check for mismatch with current stored size
-                if (_medication.packageSize != null && _medication.packageSize! > 0 && size != _medication.packageSize) {
-                  sizeError = AppLocalizations.of(context)!.translate('package_size_mismatch')
-                      .replaceAll('{size1}', (size % 1 == 0 ? size.toInt().toString() : size.toString()))
-                      .replaceAll('{size2}', (_medication.packageSize! % 1 == 0 ? _medication.packageSize!.toInt().toString() : _medication.packageSize!.toString()));
+                if ((_medication.dosageUnit.toLowerCase().contains('tablet') ||
+                        _medication.dosageUnit.toLowerCase().contains('capsule') ||
+                        _medication.dosageUnit.toLowerCase().contains('pill') ||
+                        _medication.dosageUnit.toLowerCase().contains('patch') ||
+                        _medication.dosageUnit.toLowerCase().contains('suppository') ||
+                        _medication.dosageUnit.toLowerCase().contains('piece')) &&
+                    _formatValue(total).contains('.')) {
+                  stockError = AppLocalizations.of(context)!.translate('whole_numbers_only');
                 } else {
-                  sizeError = null;
+                  stockError = null;
                 }
               });
             } else {
@@ -3757,6 +3895,7 @@ class _MedicationDetailPageState extends State<MedicationDetailPage> {
                     TextField(
                       controller: stockController,
                       keyboardType: const TextInputType.numberWithOptions(decimal: true),
+                      inputFormatters: [FilteringTextInputFormatter.allow(RegExp(r'^\d*\.?\d{0,2}'))],
                       autofocus: true,
                       decoration: InputDecoration(
                         hintText: "e.g., 60",
@@ -3775,7 +3914,13 @@ class _MedicationDetailPageState extends State<MedicationDetailPage> {
                           final val = double.tryParse(value);
                           if (val == null && value.isNotEmpty) {
                             stockError = AppLocalizations.of(context)!.translate('enter_valid_number');
-                          } else if (_isIntegerUnit() && value.contains('.')) {
+                          } else if ((_medication.dosageUnit.toLowerCase().contains('tablet') ||
+                                  _medication.dosageUnit.toLowerCase().contains('capsule') ||
+                                  _medication.dosageUnit.toLowerCase().contains('pill') ||
+                                  _medication.dosageUnit.toLowerCase().contains('patch') ||
+                                  _medication.dosageUnit.toLowerCase().contains('suppository') ||
+                                  _medication.dosageUnit.toLowerCase().contains('piece')) &&
+                              value.contains('.')) {
                             stockError = AppLocalizations.of(context)!.translate('whole_numbers_only');
                           } else {
                             stockError = null;
@@ -3818,6 +3963,7 @@ class _MedicationDetailPageState extends State<MedicationDetailPage> {
                               Expanded(
                                 child: _buildCompactTextField(
                                   containerSizeCtrl, "e.g. 30", Icons.fullscreen,
+                                  enabled: _medication.packageSize == null || _medication.packageSize! <= 0,
                                   errorText: sizeError,
                                   onChanged: (val) {
                                     setDialogState(() {
@@ -3899,7 +4045,7 @@ class _MedicationDetailPageState extends State<MedicationDetailPage> {
                 onPressed: (stockError == null && stockController.text.isNotEmpty && (showCalculator ? (sizeError == null && qtyError == null && containerCountCtrl.text.isNotEmpty) : true))
                     ? () async {
                         final newStock = double.parse(stockController.text);
-                        if (showCalculator && containerSizeCtrl.text.isNotEmpty) {
+                        if (containerSizeCtrl.text.isNotEmpty) {
                            _medication.packageSize = double.tryParse(containerSizeCtrl.text);
                         }
                         final successMsg = AppLocalizations.of(context)!.translate('stock_updated_msg')
@@ -3966,16 +4112,18 @@ class _MedicationDetailPageState extends State<MedicationDetailPage> {
             final count = double.tryParse(containerCountCtrl.text);
             if (size != null && count != null && size > 0) {
               final total = size * count;
-              stockController.text = total % 1 == 0 ? total.toInt().toString() : total.toString();
+              stockController.text = _formatValue(total);
               setDialogState(() {
-                stockError = null;
-                // Check for mismatch with current stored size
-                if (_medication.packageSize != null && _medication.packageSize! > 0 && size != _medication.packageSize) {
-                  sizeError = AppLocalizations.of(context)!.translate('package_size_mismatch')
-                      .replaceAll('{size1}', (size % 1 == 0 ? size.toInt().toString() : size.toString()))
-                      .replaceAll('{size2}', (_medication.packageSize! % 1 == 0 ? _medication.packageSize!.toInt().toString() : _medication.packageSize!.toString()));
+                if ((_medication.dosageUnit.toLowerCase().contains('tablet') ||
+                        _medication.dosageUnit.toLowerCase().contains('capsule') ||
+                        _medication.dosageUnit.toLowerCase().contains('pill') ||
+                        _medication.dosageUnit.toLowerCase().contains('patch') ||
+                        _medication.dosageUnit.toLowerCase().contains('suppository') ||
+                        _medication.dosageUnit.toLowerCase().contains('piece')) &&
+                    _formatValue(total).contains('.')) {
+                  stockError = AppLocalizations.of(context)!.translate('whole_numbers_only');
                 } else {
-                  sizeError = null;
+                  stockError = null;
                 }
               });
             } else {
@@ -4103,6 +4251,7 @@ class _MedicationDetailPageState extends State<MedicationDetailPage> {
                     TextField(
                       controller: stockController,
                       keyboardType: const TextInputType.numberWithOptions(decimal: true),
+                      inputFormatters: [FilteringTextInputFormatter.allow(RegExp(r'^\d*\.?\d{0,2}'))],
                       autofocus: true,
                       decoration: InputDecoration(
                         hintText: "e.g., 20",
@@ -4133,7 +4282,13 @@ class _MedicationDetailPageState extends State<MedicationDetailPage> {
                             stockError = AppLocalizations.of(context)!.translate('enter_valid_number');
                           } else if (val != null && val <= 0) {
                             stockError = AppLocalizations.of(context)!.translate('must_be_positive');
-                          } else if (_isIntegerUnit() && value.contains('.')) {
+                          } else if ((_medication.dosageUnit.toLowerCase().contains('tablet') ||
+                                  _medication.dosageUnit.toLowerCase().contains('capsule') ||
+                                  _medication.dosageUnit.toLowerCase().contains('pill') ||
+                                  _medication.dosageUnit.toLowerCase().contains('patch') ||
+                                  _medication.dosageUnit.toLowerCase().contains('suppository') ||
+                                  _medication.dosageUnit.toLowerCase().contains('piece')) &&
+                              value.contains('.')) {
                             stockError = AppLocalizations.of(context)!.translate('whole_numbers_only');
                           } else {
                             stockError = null;
@@ -4177,6 +4332,7 @@ class _MedicationDetailPageState extends State<MedicationDetailPage> {
                               Expanded(
                                 child: _buildCompactTextField(
                                   containerSizeCtrl, "e.g. 30", Icons.fullscreen,
+                                  enabled: _medication.packageSize == null || _medication.packageSize! <= 0,
                                   errorText: sizeError,
                                   onChanged: (val) {
                                     setDialogState(() {
@@ -4280,7 +4436,7 @@ class _MedicationDetailPageState extends State<MedicationDetailPage> {
                                   ),
                                   if (effectivePackageSize > 0)
                                     Text(
-                                      "≈ ${(_medication.stock / effectivePackageSize).toStringAsFixed(2).replaceAll(RegExp(r'([.]*0)(?!.*\d)'), '')} ${AppLocalizations.of(context)!.translate('bottle')}${AppLocalizations.of(context)!.locale.languageCode == 'zh' ? '' : '(s)'}",
+                                      "≈ ${_formatValue(_medication.stock / effectivePackageSize)} ${AppLocalizations.of(context)!.translate('bottle')}${AppLocalizations.of(context)!.locale.languageCode == 'zh' ? '' : '(s)'}",
                                       style: TextStyle(color: Colors.grey[600], fontSize: 13),
                                     ),
                                 ],
@@ -4305,7 +4461,7 @@ class _MedicationDetailPageState extends State<MedicationDetailPage> {
                                   ),
                                   if (effectivePackageSize > 0)
                                     Text(
-                                      "≈ ${(previewStock / effectivePackageSize).toStringAsFixed(2).replaceAll(RegExp(r'([.]*0)(?!.*\d)'), '')} ${AppLocalizations.of(context)!.translate('bottle')}${AppLocalizations.of(context)!.locale.languageCode == 'zh' ? '' : '(s)'}",
+                                      "≈ ${_formatValue(previewStock / effectivePackageSize)} ${AppLocalizations.of(context)!.translate('bottle')}${AppLocalizations.of(context)!.locale.languageCode == 'zh' ? '' : '(s)'}",
                                       style: TextStyle(color: accentColor.withOpacity(0.7), fontSize: 13),
                                     ),
                                 ],
@@ -4383,7 +4539,7 @@ class _MedicationDetailPageState extends State<MedicationDetailPage> {
                 onPressed: (stockError == null && stockController.text.isNotEmpty && (showCalculator ? (sizeError == null && qtyError == null && containerCountCtrl.text.isNotEmpty) : true))
                     ? () async {
                         setState(() {
-                           if (showCalculator && containerSizeCtrl.text.isNotEmpty) {
+                           if (containerSizeCtrl.text.isNotEmpty) {
                                _medication.packageSize = double.tryParse(containerSizeCtrl.text);
                            }
                         });
@@ -4485,6 +4641,7 @@ class _MedicationDetailPageState extends State<MedicationDetailPage> {
                 TextField(
                   controller: sizeController,
                   keyboardType: const TextInputType.numberWithOptions(decimal: true),
+                  inputFormatters: [FilteringTextInputFormatter.allow(RegExp(r'^\d*\.?\d{0,2}'))],
                   decoration: InputDecoration(
                     labelText: AppLocalizations.of(context)!.translate('size_per_bottle_pack'),
                     hintText: "e.g., 100",
@@ -4848,48 +5005,46 @@ class _MedicationDetailPageState extends State<MedicationDetailPage> {
     TextStyle? style,
     TextAlign? textAlign,
   }) {
-    return Stack(
-      alignment: Alignment.center,
-      children: [
-        if (isEditing)
-          TextField(
-            controller: TextEditingController(text: value),
-            onChanged: onChanged,
-            textAlign: textAlign ?? TextAlign.center,
-            style: style,
-            decoration: InputDecoration(
-              hintText: hintText,
-              border: InputBorder.none,
-              contentPadding: const EdgeInsets.symmetric(horizontal: 8),
-            ),
-          )
-        else
-          Text(value, style: style, textAlign: textAlign),
-
-        if (isEditing)
-          Positioned(
-            right: 0,
+    if (isEditing) {
+      return Row(
+        mainAxisAlignment: MainAxisAlignment.center,
+        crossAxisAlignment: CrossAxisAlignment.center,
+        children: [
+          Expanded(
             child: GestureDetector(
               onTap: () => _showNameEditDialog(context),
-              child: Container(
-                padding: const EdgeInsets.all(8),
-                decoration: BoxDecoration(
-                  color: Colors.white,
-                  shape: BoxShape.circle,
-                  boxShadow: [
-                    BoxShadow(
-                      color: Colors.black.withOpacity(0.1),
-                      blurRadius: 4,
-                      offset: const Offset(0, 2),
-                    ),
-                  ],
-                ),
-                child: const Icon(Icons.edit, size: 26, color: Color(0xFF2E96B2)),
+              child: Text(
+                value.isEmpty ? (hintText ?? '') : value,
+                style: style?.copyWith(
+                    color: value.isEmpty ? Colors.grey : style.color),
+                textAlign: textAlign ?? TextAlign.center,
               ),
             ),
           ),
-      ],
-    );
+          const SizedBox(width: 8),
+          GestureDetector(
+            onTap: () => _showNameEditDialog(context),
+            child: Container(
+              padding: const EdgeInsets.all(8),
+              decoration: BoxDecoration(
+                color: Colors.white,
+                shape: BoxShape.circle,
+                boxShadow: [
+                  BoxShadow(
+                    color: Colors.black.withOpacity(0.1),
+                    blurRadius: 4,
+                    offset: const Offset(0, 2),
+                  ),
+                ],
+              ),
+              child: const Icon(Icons.edit, size: 26, color: Color(0xFF2E96B2)),
+            ),
+          ),
+        ],
+      );
+    } else {
+      return Text(value, style: style, textAlign: textAlign);
+    }
   }
 
   Widget _buildEditableChip({

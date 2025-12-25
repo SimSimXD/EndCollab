@@ -1,11 +1,11 @@
 import 'dart:convert';
+import 'package:flutter_dotenv/flutter_dotenv.dart';
 import 'package:google_generative_ai/google_generative_ai.dart';
 import 'package:flutter/foundation.dart';
 
 class AiMedicationService {
-  // IMPORTANT: The user should provide their own API key here
-  static const String _apiKey = 'AIzaSyCPD6KfyTrwf6UCY8KiBxHl2lanPMhIEzk';
-  
+  static String get _apiKey => dotenv.env['GEMINI_API_KEY'] ?? '';
+
   static final _model = GenerativeModel(
     model: 'gemini-2.5-flash', // Using stable 1.5 flash for high reliability
     apiKey: _apiKey,
