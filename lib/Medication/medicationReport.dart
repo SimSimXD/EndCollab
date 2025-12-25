@@ -65,13 +65,21 @@ class _MedicationReportPageState extends State<MedicationReportPage> with Single
         // Status Filter
         bool statusCondition = true;
         if (_stockStatusFilter == 'Critical') {
-            statusCondition = med.stock <= (med.refillThreshold * 0.5) && med.stock > 0;
+            statusCondition = med.stock <= (med.refillThreshold * 0.5) && med.stock > 0 && !med.suspended;
         } else if (_stockStatusFilter == 'Low') {
-            statusCondition = med.stock <= med.refillThreshold && med.stock > (med.refillThreshold * 0.5);
+            statusCondition = med.stock <= med.refillThreshold && med.stock > (med.refillThreshold * 0.5) && !med.suspended;
         } else if (_stockStatusFilter == 'Good') {
-            statusCondition = med.stock > med.refillThreshold;
+            statusCondition = med.stock > med.refillThreshold && !med.suspended;
         } else if (_stockStatusFilter == 'Out of Stock') {
-            statusCondition = med.stock == 0;
+            statusCondition = med.stock == 0 && !med.suspended;
+        } else if (_stockStatusFilter == 'Suspended') {
+            statusCondition = med.suspended;
+        } else {
+            // Default (All): Hide suspended unless specifically filtrating for them? 
+            // Usually "All" includes everything, but user said "filtering total, low, and suspended".
+            // If we have a suspended filter, then All should probably mean All Active?
+            // Let's stick to showing active only in All if they want a separate suspended filter.
+            statusCondition = !med.suspended;
         }
 
         // Form Filter
@@ -115,11 +123,12 @@ class _MedicationReportPageState extends State<MedicationReportPage> with Single
   @override
   Widget build(BuildContext context) {
     final totalMeds = widget.medications.length;
-    final lowStockCount = widget.medications
-        .where((m) => m.stock <= m.refillThreshold && m.stock > 0)
-        .length;
-    final outOfStockCount = widget.medications.where((m) => m.stock == 0).length;
-    final goodStockCount = totalMeds - lowStockCount - outOfStockCount;
+    final activeMedsCount = widget.medications.where((m) => !m.suspended).length;
+    final suspendedCount = widget.medications.where((m) => m.suspended).length;
+    final criticalStockCount = widget.medications.where((m) => m.stock <= (m.refillThreshold * 0.5) && m.stock > 0 && !m.suspended).length;
+    final lowStockCount = widget.medications.where((m) => m.stock <= m.refillThreshold && m.stock > (m.refillThreshold * 0.5) && !m.suspended).length;
+    final outOfStockCount = widget.medications.where((m) => m.stock == 0 && !m.suspended).length;
+    final goodStockCount = activeMedsCount - criticalStockCount - lowStockCount - outOfStockCount;
 
     // Category distribution - calculate from ALL medications for a stable chart baseline
     final categoryCounts = <String, int>{};
@@ -273,7 +282,7 @@ class _MedicationReportPageState extends State<MedicationReportPage> with Single
                       children: [
                         _buildDashboard(totalMeds, lowStockCount, outOfStockCount),
                         const SizedBox(height: 24),
-                        _buildAnalyticsSection(totalMeds, lowStockCount, outOfStockCount, goodStockCount, categoryCounts),
+                        _buildAnalyticsSection(totalMeds, lowStockCount, outOfStockCount, goodStockCount, criticalStockCount, suspendedCount, categoryCounts),
                       ],
                     ),
                   ),
@@ -292,6 +301,8 @@ class _MedicationReportPageState extends State<MedicationReportPage> with Single
     int lowStockCount,
     int outOfStockCount,
     int goodStockCount,
+    int criticalStockCount,
+    int suspendedCount,
     Map<String, int> categoryCounts,
   ) {
     return Column(
@@ -312,7 +323,7 @@ class _MedicationReportPageState extends State<MedicationReportPage> with Single
           ),
         ),
         const SizedBox(height: 16),
-        _buildStockStatusCard(goodStockCount, lowStockCount, outOfStockCount, totalMeds),
+        _buildStockStatusCard(goodStockCount, lowStockCount, criticalStockCount, outOfStockCount, suspendedCount, widget.medications.length),
         const SizedBox(height: 16),
         _buildCategoryChartCard(categoryCounts),
         const SizedBox(height: 32),
@@ -331,7 +342,7 @@ class _MedicationReportPageState extends State<MedicationReportPage> with Single
   }
 
   Widget _buildAttentionList() {
-    final attentionMeds = widget.medications.where((m) => m.stock <= m.refillThreshold).toList();
+    final attentionMeds = widget.medications.where((m) => m.stock <= m.refillThreshold && !m.suspended).toList();
     attentionMeds.sort((a, b) => (a.stock / a.refillThreshold).compareTo(b.stock / b.refillThreshold));
 
     return Column(
@@ -409,7 +420,7 @@ class _MedicationReportPageState extends State<MedicationReportPage> with Single
     );
   }
 
-  Widget _buildStockStatusCard(int good, int low, int critical, int total) {
+  Widget _buildStockStatusCard(int good, int low, int critical, int outOfStock, int suspended, int total) {
     return Container(
       padding: EdgeInsets.all(16),
       decoration: BoxDecoration(
@@ -464,7 +475,7 @@ class _MedicationReportPageState extends State<MedicationReportPage> with Single
                 PieSeries<ChartData, String>(
                   onPointTap: (ChartPointDetails details) {
                     if (details.pointIndex != null) {
-                      final statusFilters = ['Good', 'Low', 'Critical'];
+                      final statusFilters = ['Good', 'Low', 'Critical', 'Out of Stock', 'Suspended'];
                       setState(() {
                         _stockStatusFilter = statusFilters[details.pointIndex!];
                         _selectedCategory = 'All'; // Clear category filter to avoid mixing
@@ -478,6 +489,8 @@ class _MedicationReportPageState extends State<MedicationReportPage> with Single
                     ChartData(AppLocalizations.of(context)!.translate('status_good'), good, Color(0xFF10B981)),
                     ChartData(AppLocalizations.of(context)!.translate('status_low'), low, Color(0xFFF59E0B)),
                     ChartData(AppLocalizations.of(context)!.translate('status_critical'), critical, Color(0xFFEF4444)),
+                    ChartData(AppLocalizations.of(context)!.translate('out_of_stock'), outOfStock, Colors.grey[800]!),
+                    ChartData(AppLocalizations.of(context)!.translate('suspended'), suspended, Colors.blueGrey[400]!),
                   ],
                   xValueMapper: (ChartData data, _) => data.x,
                   yValueMapper: (ChartData data, _) => data.y,
@@ -669,6 +682,8 @@ class _MedicationReportPageState extends State<MedicationReportPage> with Single
       if (_stockStatusFilter == 'Critical') statusLoc = AppLocalizations.of(context)!.translate('status_critical');
       else if (_stockStatusFilter == 'Low') statusLoc = AppLocalizations.of(context)!.translate('status_low');
       else if (_stockStatusFilter == 'Good') statusLoc = AppLocalizations.of(context)!.translate('status_good');
+      else if (_stockStatusFilter == 'Out of Stock') statusLoc = AppLocalizations.of(context)!.translate('out_of_stock');
+      else if (_stockStatusFilter == 'Suspended') statusLoc = AppLocalizations.of(context)!.translate('suspended');
       
       filters.add(AppLocalizations.of(context)!.translate('filter_description_status').replaceAll('{status}', statusLoc));
     }
@@ -824,7 +839,7 @@ class _MedicationReportPageState extends State<MedicationReportPage> with Single
                       Wrap(
                         spacing: 8,
                         runSpacing: 8,
-                        children: ['All', 'Good', 'Low', 'Critical', 'Out of Stock'].map((status) {
+                        children: ['All', 'Good', 'Low', 'Critical', 'Out of Stock', 'Suspended'].map((status) {
                           final isSelected = tempStockFilter == status;
                           String display = status;
                           if (status == 'All') display = AppLocalizations.of(context)!.translate('all_medication');
@@ -832,6 +847,7 @@ class _MedicationReportPageState extends State<MedicationReportPage> with Single
                           else if (status == 'Low') display = AppLocalizations.of(context)!.translate('status_low');
                           else if (status == 'Critical') display = AppLocalizations.of(context)!.translate('status_critical');
                           else if (status == 'Out of Stock') display = AppLocalizations.of(context)!.translate('out_of_stock');
+                          else if (status == 'Suspended') display = AppLocalizations.of(context)!.translate('suspended');
 
                           return ChoiceChip(
                             label: Text(display),
