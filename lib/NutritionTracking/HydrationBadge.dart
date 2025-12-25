@@ -794,7 +794,7 @@ class _HydrationBadgePageState extends State<HydrationBadgePage> {
             ),
             child: SafeArea(
               child: Padding(
-                padding: const EdgeInsets.fromLTRB(20, 20, 20, 30),
+                padding: const EdgeInsets.fromLTRB(16, 12, 16, 10),
                 child: Column(
                   children: [
                     // Back Button and Title
@@ -857,7 +857,6 @@ class _HydrationBadgePageState extends State<HydrationBadgePage> {
                     ),
                     SizedBox(height: 8),
 
-                    // Debug Info (you can remove this after testing)
                     Padding(
                       padding: const EdgeInsets.only(bottom: 8),
                       child: Text(
