@@ -685,64 +685,7 @@ class _MedicationHomePageState extends State<MedicationHomePage> {
               valueColor: AlwaysStoppedAnimation<Color>(Color(0xFF2E96B2)),
             ),
 
-          // ACTIVE FILTERS INDICATOR
-          if (showLowStockOnly || showSuspendedOnly)
-            Container(
-              margin: EdgeInsets.fromLTRB(24, 16, 24, 8),
-              padding: EdgeInsets.symmetric(horizontal: 16, vertical: 12),
-              decoration: BoxDecoration(
-                color: Colors.white,
-                borderRadius: BorderRadius.circular(16),
-                boxShadow: [
-                  BoxShadow(
-                    color: Colors.black.withOpacity(0.05),
-                    blurRadius: 10,
-                    offset: Offset(0, 4),
-                  ),
-                ],
-              ),
-              child: Row(
-                children: [
-                  Icon(
-                    Icons.filter_alt_rounded,
-                    color: Color(0xFF2E96B2),
-                    size: 20,
-                  ),
-                  SizedBox(width: 8),
-                  Expanded(
-                    child: Text(
-                      showLowStockOnly
-                          ? AppLocalizations.of(context)!.translate('active_filter_low_stock')
-                          : AppLocalizations.of(context)!.translate('active_filter_suspended'),
-                      style: TextStyle(
-                        color: Colors.grey[700],
-                        fontSize: 14,
-                      ),
-                    ),
-                  ),
-                  GestureDetector(
-                    onTap: () {
-                      setState(() {
-                        showLowStockOnly = false;
-                        showSuspendedOnly = false;
-                      });
-                    },
-                    child: Container(
-                      padding: EdgeInsets.all(4),
-                      decoration: BoxDecoration(
-                        color: Color(0xFF2E96B2).withOpacity(0.1),
-                        borderRadius: BorderRadius.circular(8),
-                      ),
-                      child: Icon(
-                        Icons.close_rounded,
-                        size: 16,
-                        color: Color(0xFF2E96B2),
-                      ),
-                    ),
-                  ),
-                ],
-              ),
-            ),
+
 
           // SEARCH BAR
           Container(

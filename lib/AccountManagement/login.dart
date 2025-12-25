@@ -48,27 +48,9 @@ class _LoginPageState extends State<LoginPage> {
             children: [
               const SizedBox(height: 40),
 
-              // Back Button
-              Align(
-                alignment: Alignment.centerLeft,
-                child: GestureDetector(
-                  onTap: () => Navigator.pop(context),
-                  child: Container(
-                    padding: const EdgeInsets.all(8),
-                    decoration: BoxDecoration(
-                      color: Colors.grey[100],
-                      borderRadius: BorderRadius.circular(10),
-                    ),
-                    child: const Icon(
-                      Icons.arrow_back_ios_new_rounded,
-                      color: Color(0xFF2E96B2),
-                      size: 20,
-                    ),
-                  ),
-                ),
-              ),
 
-              const SizedBox(height: 20),
+              const SizedBox(height: 60),
+
 
               // Logo
               Center(
@@ -311,8 +293,30 @@ class _LoginPageState extends State<LoginPage> {
         );
       }
     } on FirebaseAuthException catch (e) {
+      String errorMessage = AppLocalizations.of(context)!.translate('login_failed');
+      
+      if (e.code == 'user-not-found' || e.code == 'wrong-password' || e.code == 'invalid-credential') {
+        errorMessage = AppLocalizations.of(context)!.translate('login_failed');
+      } else if (e.code == 'invalid-email') {
+        errorMessage = AppLocalizations.of(context)!.translate('invalid_email');
+      } else if (e.code == 'user-disabled') {
+        errorMessage = AppLocalizations.of(context)!.translate('operation_not_allowed');
+      } else if (e.code == 'too-many-requests') {
+        errorMessage = AppLocalizations.of(context)!.translate('error_occurred');
+      }
+
       ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(content: Text(e.message ?? AppLocalizations.of(context)!.translate('login_failed'))),
+        SnackBar(
+          content: Text(
+            errorMessage,
+            style: const TextStyle(
+              fontWeight: FontWeight.bold,
+              fontSize: 16,
+            ),
+          ),
+          backgroundColor: Colors.red,
+          behavior: SnackBarBehavior.floating,
+        ),
       );
     }
 
@@ -322,7 +326,13 @@ class _LoginPageState extends State<LoginPage> {
   void _forgotPassword() async {
     if (_emailController.text.isEmpty) {
       ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(content: Text(AppLocalizations.of(context)!.translate('enter_email'))),
+        SnackBar(
+          content: Text(
+            AppLocalizations.of(context)!.translate('enter_email'),
+            style: const TextStyle(fontWeight: FontWeight.bold),
+          ),
+          behavior: SnackBarBehavior.floating,
+        ),
       );
       return;
     }
@@ -333,11 +343,25 @@ class _LoginPageState extends State<LoginPage> {
       );
 
       ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(content: Text(AppLocalizations.of(context)!.translate('reset_email_sent'))),
+        SnackBar(
+          content: Text(
+            AppLocalizations.of(context)!.translate('reset_email_sent'),
+            style: const TextStyle(fontWeight: FontWeight.bold),
+          ),
+          backgroundColor: Colors.green,
+          behavior: SnackBarBehavior.floating,
+        ),
       );
     } catch (e) {
       ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(content: Text(AppLocalizations.of(context)!.translate('failed_reset_email'))),
+        SnackBar(
+          content: Text(
+            AppLocalizations.of(context)!.translate('failed_reset_email'),
+            style: const TextStyle(fontWeight: FontWeight.bold),
+          ),
+          backgroundColor: Colors.red,
+          behavior: SnackBarBehavior.floating,
+        ),
       );
     }
   }

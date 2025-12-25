@@ -155,12 +155,16 @@ class _MedFormPageState extends State<MedFormPage> {
               ),
               title: Row(
                 children: [
-                  Text(
-                    form,
-                    style: TextStyle(
-                      fontSize: 18,
-                      fontWeight: isAutoSelected ? FontWeight.bold : FontWeight.normal,
-                      color: isAutoSelected ? Color(0xFF2E96B2) : Colors.black,
+                  Flexible(
+                    child: Text(
+                      form,
+                      style: TextStyle(
+                        fontSize: 18,
+                        fontWeight: isAutoSelected ? FontWeight.bold : FontWeight.normal,
+                        color: isAutoSelected ? Color(0xFF2E96B2) : Colors.black,
+                      ),
+                      overflow: TextOverflow.ellipsis,
+                      maxLines: 2,
                     ),
                   ),
                   SizedBox(width: 8),
