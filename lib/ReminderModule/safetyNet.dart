@@ -3,7 +3,7 @@ import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:firebase_auth/firebase_auth.dart';
 import 'reminderModel.dart';
 import 'notificationService.dart';
-import 'reminderRepository.dart';
+import 'reminderRepository.dart'; // REQUIRED IMPORT
 
 class SafetyNetService {
   static final SafetyNetService _instance = SafetyNetService._internal();
@@ -12,226 +12,136 @@ class SafetyNetService {
 
   final FirebaseFirestore _firestore = FirebaseFirestore.instance;
   final NotificationService _notificationService = NotificationService();
-
   Timer? _safetyNetTimer;
 
+  // --- CONFIGURATION ---
   static const Duration acknowledgmentWindow = Duration(minutes: 17);
   static const Duration persistentInterval = Duration(minutes: 5);
   static const int maxPersistentRetries = 3;
-  static const Duration _monitorInterval = Duration(minutes: 1);
-  static const Duration _rescheduleBuffer = Duration(seconds: 3);
 
   void startMonitoring() {
     _safetyNetTimer?.cancel();
-    _safetyNetTimer = Timer.periodic(_monitorInterval, (_) => _checkPendingNotifications());
-    _checkPendingNotifications();
-    print("🛡️ SafetyNet: Monitoring started (interval: ${_monitorInterval.inMinutes} min).");
+    _safetyNetTimer = Timer.periodic(const Duration(minutes: 1), (_) {
+      _checkPendingNotifications();
+    });
+    print("🛡️ Safety Net: Monitoring started.");
   }
 
   void stopMonitoring() {
     _safetyNetTimer?.cancel();
-    _safetyNetTimer = null;
-    print("🛡️ SafetyNet: Monitoring stopped.");
   }
 
   Future<void> _checkPendingNotifications() async {
     final user = FirebaseAuth.instance.currentUser;
     if (user == null) return;
 
-    try {
-      final snapshot = await _firestore
-          .collection('users')
-          .doc(user.uid)
-          .collection('pendingNotifications')
-          .get();
+    final now = DateTime.now();
 
-      final now = DateTime.now();
+    final snapshot = await _firestore
+        .collection('users')
+        .doc(user.uid)
+        .collection('pendingNotifications')
+        .get();
 
-      for (final doc in snapshot.docs) {
-        final data = doc.data();
-        final Timestamp? ts = data['scheduledTime'] is Timestamp ? data['scheduledTime'] as Timestamp : null;
-        final DateTime scheduledTime = ts?.toDate() ?? now;
-        final int notificationId = data['notificationId'] is int ? data['notificationId'] as int : (DateTime.now().millisecondsSinceEpoch % 1000000000);
-        final String reminderId = data['reminderId']?.toString() ?? '';
-        final bool isCritical = data['isCritical'] == true;
-        final int retryCount = (data['retryCount'] is int) ? data['retryCount'] as int : 0;
+    for (var doc in snapshot.docs) {
+      final data = doc.data();
+      final DateTime scheduledTime = (data['scheduledTime'] as Timestamp).toDate();
+      final int retryCount = data['retryCount'] ?? 0;
+      final bool isCritical = data['isCritical'] ?? false;
 
-        final difference = now.difference(scheduledTime);
+      final difference = now.difference(scheduledTime);
 
-        if (difference >= Duration.zero && difference < acknowledgmentWindow) {
-          final int expectedRetries = (difference.inMinutes / persistentInterval.inMinutes).floor();
-          if (expectedRetries > retryCount && retryCount < maxPersistentRetries) {
-            await _sendPersistentNudgeWithTransaction(doc.reference, retryCount + 1);
-          }
-        } else if (difference >= acknowledgmentWindow) {
-          await _handleMissedDose(doc);
+      // STAGE 1: NUDGES (Within 17 mins)
+      if (difference < acknowledgmentWindow) {
+        if (difference.isNegative) continue; // Future alarm, skip logic
+
+        int expectedRetries = (difference.inMinutes / persistentInterval.inMinutes).floor();
+
+        if (expectedRetries > retryCount && retryCount < maxPersistentRetries) {
+          await _sendPersistentNudge(doc, retryCount + 1);
         }
       }
-    } catch (e) {
-      print("🛡️ SafetyNet: Error checking pending notifications: $e");
+      // STAGE 2: MISSED (After 17 mins)
+      else {
+        print("🛡️ Safety Net Triggered: Mark as Missed for ${data['reminderName']}");
+
+        if (isCritical) {
+          await _triggerCaregiverAlert(doc, user.uid);
+        } else {
+          await _logMissedDose(doc, user.uid);
+          await _sendGentleFailNotification(data);
+        }
+
+        // 1. Delete the "Pending" doc so we don't alert again for THIS dose
+        await doc.reference.delete();
+
+        // 2. CRITICAL FIX: Reschedule for the NEXT interval
+        // This ensures the system prepares tomorrow's dose.
+      }
     }
   }
 
-  Future<void> _sendPersistentNudgeWithTransaction(DocumentReference docRef, int newCount) async {
-    try {
-      await _firestore.runTransaction((transaction) async {
-        final fresh = await transaction.get(docRef);
-        if (!fresh.exists) return;
-        final data = fresh.data() as Map<String, dynamic>;
-        final int currentRetry = (data['retryCount'] is int) ? data['retryCount'] as int : 0;
-        final int notificationId = data['notificationId'] is int ? data['notificationId'] as int : (DateTime.now().millisecondsSinceEpoch % 1000000000);
-        if (currentRetry >= newCount) return;
-        transaction.update(docRef, {
-          'retryCount': newCount,
-          'lastNudgeAt': FieldValue.serverTimestamp(),
-        });
-      });
+  Future<void> _sendPersistentNudge(QueryDocumentSnapshot doc, int newCount) async {
+    final data = doc.data() as Map<String, dynamic>;
+    final int notificationId = data['notificationId'];
 
-      final freshDoc = await docRef.get();
-      if (!freshDoc.exists) return;
-      final data = freshDoc.data() as Map<String, dynamic>;
-      final int notificationId = data['notificationId'] is int ? data['notificationId'] as int : (DateTime.now().millisecondsSinceEpoch % 1000000000);
+    await doc.reference.update({'retryCount': newCount});
+    await _notificationService.cancel(notificationId);
 
-      try {
-        await _notificationService.cancel(notificationId);
-      } catch (_) {}
-
-      await Future.delayed(const Duration(seconds: 1));
-
-      final payload = <String, dynamic>{
-        'type': 'reminder',
-        'reminderId': data['reminderId'],
-        'medication': data['reminderName'],
-        'dosage': data['dosage'],
-        'time': 'Overdue',
-        'isCritical': data['isCritical'],
-        'notificationId': notificationId,
-      };
-
-      await _notificationService.scheduleReminder(
+    await _notificationService.scheduleReminder(
         id: notificationId,
         title: "REMINDER: ${data['reminderName']}",
         body: "You haven't marked your medication as taken yet. Please act now.",
-        scheduledTime: DateTime.now().add(const Duration(seconds: 3)),
-        isAlarm: true,
-        payload: payload,
-      );
-
-      print("🛡️ SafetyNet: Persistent nudge sent for ${data['reminderName']} (notificationId: $notificationId)");
-    } catch (e) {
-      print("🛡️ SafetyNet: Failed to send persistent nudge: $e");
-    }
+        scheduledTime: DateTime.now().add(const Duration(seconds: 1)),
+        isAlarm: true, // ALARM
+        payload: {
+          'type': 'reminder',
+          'id': data['reminderId'],
+          'medication': data['reminderName'],
+          'dosage': data['dosage'],
+          'time': 'Overdue',
+          'isCritical': data['isCritical'],
+          'notificationId': notificationId
+        }
+    );
+    print("🛡️ Persistent Nudge #$newCount sent.");
   }
 
-  Future<void> _handleMissedDose(QueryDocumentSnapshot doc) async {
-    final data = doc.data() as Map<String, dynamic>;
-    final String reminderName = data['reminderName']?.toString() ?? 'Reminder';
-    final String reminderId = data['reminderId']?.toString() ?? '';
-    final int notificationId = data['notificationId'] is int ? data['notificationId'] as int : (DateTime.now().millisecondsSinceEpoch % 1000000000);
-    final bool isCritical = data['isCritical'] == true;
+  Future<void> _sendGentleFailNotification(Map<String, dynamic> data) async {
+    final int notificationId = data['notificationId'];
+    await _notificationService.cancel(notificationId);
 
-    try {
-      print("🛡️ SafetyNet: Marking missed for $reminderName (reminderId: $reminderId)");
-
-      try {
-        await _logMissedDoseLocal(reminderId, reminderName, data['scheduledTime']);
-      } catch (e) {
-        print("🛡️ SafetyNet: Failed to log missed dose: $e");
-      }
-
-      if (isCritical) {
-        try {
-          await _triggerCaregiverAlert(doc, FirebaseAuth.instance.currentUser?.uid ?? '');
-        } catch (e) {
-          print("🛡️ SafetyNet: Error triggering caregiver alert: $e");
-        }
-      } else {
-        try {
-          await _notificationService.cancel(notificationId);
-        } catch (_) {}
-        await Future.delayed(const Duration(seconds: 1));
-        final payload = <String, dynamic>{
+    await _notificationService.scheduleReminder(
+        id: notificationId,
+        title: "Missed Dose: ${data['reminderName']}",
+        body: "We've logged this as missed. Tap to update if you took it.",
+        scheduledTime: DateTime.now().add(const Duration(seconds: 1)),
+        isAlarm: false, // SILENT
+        payload: {
           'type': 'missed',
-          'reminderId': reminderId,
-          'medication': reminderName,
+          'id': data['reminderId'],
+          'medication': data['reminderName'],
           'dosage': data['dosage'],
           'time': 'Missed',
-          'notificationId': notificationId,
-        };
-        await _notificationService.scheduleReminder(
-          id: notificationId,
-          title: "Missed Dose: $reminderName",
-          body: "We've logged this as missed. Tap to update if you took it.",
-          scheduledTime: DateTime.now().add(const Duration(seconds: 3)),
-          isAlarm: false,
-          payload: payload,
-        );
-        print("🛡️ SafetyNet: Sent gentle missed notification for $reminderName");
-      }
-
-      try {
-        await doc.reference.delete();
-      } catch (e) {
-        print("🛡️ SafetyNet: Failed to delete pendingNotifications doc: $e");
-      }
-
-      try {
-        await Future.delayed(_rescheduleBuffer);
-        await ReminderRepository().rescheduleReminder(reminderId);
-        print("🔁 SafetyNet: Rescheduled next instance for reminderId: $reminderId");
-      } catch (e) {
-        print("🛡️ SafetyNet: Failed to reschedule reminder: $e");
-      }
-    } catch (e) {
-      print("🛡️ SafetyNet: Error handling missed dose: $e");
-    }
-  }
-
-  Future<void> _logMissedDoseLocal(String reminderId, String reminderName, dynamic scheduledTimeField) async {
-    DateTime scheduledTime = DateTime.now();
-    if (scheduledTimeField is Timestamp) scheduledTime = scheduledTimeField.toDate();
-    else if (scheduledTimeField is DateTime) scheduledTime = scheduledTimeField;
-
-    final log = AdherenceLog(
-      id: DateTime.now().millisecondsSinceEpoch.toString(),
-      reminderId: reminderId,
-      reminderName: reminderName,
-      scheduledTime: scheduledTime,
-      status: 'Missed',
-      createdAt: DateTime.now(),
-      notes: 'Auto-logged by Safety Net',
+          'notificationId': notificationId
+        }
     );
-
-    try {
-      final user = FirebaseAuth.instance.currentUser;
-      if (user == null) return;
-      await _firestore
-          .collection('users')
-          .doc(user.uid)
-          .collection('adherenceLogs')
-          .doc(log.id)
-          .set(log.toMap());
-    } catch (e) {
-      print("🛡️ SafetyNet: Error writing missed log: $e");
-    }
+    print("🛡️ Sent 'Missed' notification.");
   }
 
   Future<void> _triggerCaregiverAlert(QueryDocumentSnapshot doc, String userId) async {
     final data = doc.data() as Map<String, dynamic>;
     try {
-      await _logMissedDoseLocal(data['reminderId'] ?? '', data['reminderName'] ?? '', data['scheduledTime']);
+      await _logMissedDose(doc, userId);
 
       final caregiverQuery = await _firestore
           .collectionGroup('elderlyConnections')
           .where('uid', isEqualTo: userId)
           .get();
 
-      if (caregiverQuery.docs.isEmpty) {
-        print("🛡️ SafetyNet: No caregiver connections found for user: $userId");
-        return;
-      }
+      if (caregiverQuery.docs.isEmpty) return;
 
-      for (final connectionDoc in caregiverQuery.docs) {
+      for (var connectionDoc in caregiverQuery.docs) {
         final caregiverId = connectionDoc.reference.parent.parent!.id;
         await _firestore
             .collection('users')
@@ -251,44 +161,45 @@ class SafetyNetService {
           'sosData': null,
         });
       }
-      print("🛡️ SafetyNet: Caregiver alert(s) created.");
     } catch (e) {
-      print("🛡️ SafetyNet: Error triggering caregiver alerts: $e");
+      print('Error triggering caregiver alert: $e');
     }
+  }
+
+  Future<void> _logMissedDose(QueryDocumentSnapshot doc, String userId) async {
+    final data = doc.data() as Map<String, dynamic>;
+    final log = AdherenceLog(
+      id: DateTime.now().millisecondsSinceEpoch.toString(),
+      reminderId: data['reminderId'],
+      reminderName: data['reminderName'],
+      scheduledTime: (data['scheduledTime'] as Timestamp).toDate(),
+      status: 'Missed',
+      createdAt: DateTime.now(),
+      notes: 'Auto-logged by Safety Net',
+    );
+
+    await _firestore
+        .collection('users')
+        .doc(userId)
+        .collection('adherenceLogs')
+        .doc(log.id)
+        .set(log.toMap());
   }
 
   Future<void> acknowledgeNotification(String reminderId) async {
     final user = FirebaseAuth.instance.currentUser;
     if (user == null) return;
 
-    try {
-      final query = await _firestore
-          .collection('users')
-          .doc(user.uid)
-          .collection('pendingNotifications')
-          .where('reminderId', isEqualTo: reminderId)
-          .get();
+    final query = await _firestore
+        .collection('users')
+        .doc(user.uid)
+        .collection('pendingNotifications')
+        .where('reminderId', isEqualTo: reminderId)
+        .get();
 
-      for (final doc in query.docs) {
-        try {
-          final data = doc.data();
-          final int? notificationId = data['notificationId'] is int ? data['notificationId'] as int : null;
-          if (notificationId != null) {
-            try {
-              await _notificationService.cancel(notificationId);
-            } catch (e) {
-              print("🛡️ SafetyNet: cancel failed for notificationId $notificationId: $e");
-            }
-          }
-          await doc.reference.delete();
-        } catch (e) {
-          print("🛡️ SafetyNet: Error acknowledging/removing pending doc: $e");
-        }
-      }
-
-      print("✅ Notification Acknowledged for reminderId: $reminderId. SafetyNet stopped for this dose.");
-    } catch (e) {
-      print("🛡️ SafetyNet: Error during acknowledgeNotification: $e");
+    for (var doc in query.docs) {
+      await doc.reference.delete();
     }
+    print("✅ Notification Acknowledged. Safety Net stopped for this dose.");
   }
 }

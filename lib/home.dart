@@ -67,7 +67,7 @@ class _HomePageState extends State<HomePage> with SingleTickerProviderStateMixin
    List<Reminder> _allReminders = [];
    StreamSubscription<List<Reminder>>? _reminderSubscription;
    bool _loadingReminders = true;
-  
+
   // Log Data
   List<AdherenceLog> _dailyLogs = [];
   bool _loadingLogs = true;
@@ -90,21 +90,43 @@ class _HomePageState extends State<HomePage> with SingleTickerProviderStateMixin
     fetchUserName();
     _listenToConnections(); // live updates
     _fetchReminders();
-    _setupReminderListener();
     _fetchAdherenceLogs();
     _ensureFCMTokenSaved(); // Ensure FCM token is saved after login
   }
 
   Future<void> _fetchAdherenceLogs() async {
-    try {
-      final start = DateTime(_selectedDate.year, _selectedDate.month, _selectedDate.day);
-      final end = start.add(Duration(days: 1)).subtract(Duration(milliseconds: 1));
+    if (!mounted) return;
+    setState(() => _loadingLogs = true);
 
-      final logs = await _reminderRepo.getAdherenceLogs(
-        startDate: start, 
-        endDate: end,
-        userId: widget.targetUserId,
-      );
+    try {
+      final startOfDay = DateTime(_selectedDate.year, _selectedDate.month, _selectedDate.day);
+      final endOfDay = startOfDay.add(const Duration(days: 1));
+
+      List<AdherenceLog> logs = [];
+
+      // A. Target User - Manual Fetch (Direct Firestore)
+      if (widget.targetUserId != null) {
+        final snapshot = await FirebaseFirestore.instance
+            .collection('users')
+            .doc(widget.targetUserId)
+            .collection('adherenceLogs')
+            .where('createdAt', isGreaterThanOrEqualTo: startOfDay)
+            .where('createdAt', isLessThan: endOfDay)
+            .get();
+        logs = snapshot.docs.map((d) => AdherenceLog.fromMap(d.data(), d.id)).toList();
+      }
+      // B. Self - Use Repository (Fetch all from start date, filter end date locally)
+      else {
+        // ERROR FIX: Removed 'endDate' and 'userId' arguments
+        final allLogs = await _reminderRepo.getAdherenceLogs(startDate: startOfDay);
+
+        // Manual filter for end date
+        logs = allLogs.where((l) =>
+        l.scheduledTime.isBefore(endOfDay) &&
+            l.scheduledTime.isAfter(startOfDay.subtract(const Duration(seconds: 1)))
+        ).toList();
+      }
+
       if (mounted) {
         setState(() {
           _dailyLogs = logs;
@@ -112,7 +134,7 @@ class _HomePageState extends State<HomePage> with SingleTickerProviderStateMixin
         });
       }
     } catch (e) {
-      print("Error fetching adherence logs: $e");
+      print("Error fetching logs: $e");
       if (mounted) setState(() => _loadingLogs = false);
     }
   }
@@ -222,60 +244,6 @@ class _HomePageState extends State<HomePage> with SingleTickerProviderStateMixin
       print("Error listening to caregiverConnections: $e");
       if (mounted) {
         setState(() => _isLoading = false);
-      }
-    });
-  }
-
-  void _setupReminderListener() {
-    _reminderSubscription = _reminderRepo.getRemindersStream(
-      activeOnly: true,
-      userId: widget.targetUserId,
-    ).listen((reminders) async {
-      // Hydrate with Medication Images
-      final effectiveUserId = widget.targetUserId ?? FirebaseAuth.instance.currentUser?.uid;
-      if (effectiveUserId != null) {
-        try {
-          // Fetch all medications to map images
-          final medsSnapshot = await FirebaseFirestore.instance
-              .collection('users')
-              .doc(effectiveUserId)
-              .collection('medications')
-              .get();
-
-          final Map<String, String> medImages = {};
-          final Map<String, String> medNamesToImages = {};
-
-          for (var doc in medsSnapshot.docs) {
-            final data = doc.data();
-            final path = data['imagePath']?.toString();
-            if (path != null && path.isNotEmpty) {
-              medImages[doc.id] = path;
-              if (data['name'] != null) {
-                medNamesToImages[data['name'].toString().toLowerCase()] = path;
-              }
-            }
-          }
-
-          for (var r in reminders) {
-            if (r.medicationId != null && medImages.containsKey(r.medicationId)) {
-              r.imagePath = medImages[r.medicationId];
-            } else if ((r.imagePath == null || r.imagePath!.isEmpty)) {
-              final lowerName = r.name.toLowerCase();
-              if (medNamesToImages.containsKey(lowerName)) {
-                r.imagePath = medNamesToImages[lowerName];
-              }
-            }
-          }
-        } catch (e) {
-          print("Error hydrating images in stream: $e");
-        }
-      }
-
-      if (mounted) {
-        setState(() {
-          _allReminders = reminders;
-          _loadingReminders = false;
-        });
       }
     });
   }
