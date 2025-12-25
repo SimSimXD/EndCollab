@@ -990,7 +990,7 @@ class _NutritionMealPageState extends State<NutritionMealPage>
                   ),
                 ),
                 SizedBox(height: 20),
-                
+
                 // Title
                 Text(
                   AppLocalizations.of(context)!.translate('logout'),
@@ -1001,7 +1001,7 @@ class _NutritionMealPageState extends State<NutritionMealPage>
                   ),
                 ),
                 SizedBox(height: 12),
-                
+
                 // Message
                 Text(
                   AppLocalizations.of(context)!.translate('logout_confirmation'),
@@ -1013,7 +1013,7 @@ class _NutritionMealPageState extends State<NutritionMealPage>
                   ),
                 ),
                 SizedBox(height: 24),
-                
+
                 // Buttons
                 Row(
                   children: [
@@ -1510,10 +1510,10 @@ class _NutritionMealPageState extends State<NutritionMealPage>
     required Color color,
   }) {
     return Container(
-      padding: EdgeInsets.all(12), // Reduced padding
+      padding: EdgeInsets.all(12),
       decoration: BoxDecoration(
         color: color,
-        borderRadius: BorderRadius.circular(16), // Smaller radius
+        borderRadius: BorderRadius.circular(16),
         boxShadow: [
           BoxShadow(
             color: Colors.black.withOpacity(0.05),
@@ -1684,6 +1684,15 @@ class _NutritionMealPageState extends State<NutritionMealPage>
       }
     }
 
+    // Initialize form state if there's an existing meal
+    if (existingMeal != null) {
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (_formKey.currentState != null) {
+          _formKey.currentState!.validate();
+        }
+      });
+    }
+
     return showDialog<void>(
       context: context,
       builder: (context) {
@@ -1699,18 +1708,19 @@ class _NutritionMealPageState extends State<NutritionMealPage>
                 ),
                 child: Form(
                   key: _formKey,
+                  autovalidateMode: existingMeal != null ? AutovalidateMode.always : AutovalidateMode.disabled,
                   child: Padding(
-                    padding: const EdgeInsets.all(16.0), // Reduced padding
+                    padding: const EdgeInsets.all(16.0),
                     child: Column(
                       mainAxisSize: MainAxisSize.min,
                       children: [
                         Row(
                           children: [
                             Container(
-                              padding: EdgeInsets.all(6), // Reduced padding
+                              padding: EdgeInsets.all(6),
                               decoration: BoxDecoration(
                                 color: Color(0xFF2E96B2).withOpacity(0.1),
-                                borderRadius: BorderRadius.circular(10), // Smaller radius
+                                borderRadius: BorderRadius.circular(10),
                               ),
                               child: Icon(
                                 Icons.restaurant_menu_rounded,
@@ -1744,7 +1754,7 @@ class _NutritionMealPageState extends State<NutritionMealPage>
                                     labelText: "${AppLocalizations.of(context)!.translate('food_name')} *",
                                     hintText: AppLocalizations.of(context)!.translate('type_food_name'),
                                     border: OutlineInputBorder(
-                                      borderRadius: BorderRadius.circular(12), // Smaller radius
+                                      borderRadius: BorderRadius.circular(12),
                                       borderSide: BorderSide(color: Colors.grey[300]!),
                                     ),
                                     focusedBorder: OutlineInputBorder(
@@ -1757,7 +1767,7 @@ class _NutritionMealPageState extends State<NutritionMealPage>
                                     ),
                                     prefixIcon: Icon(Icons.search_rounded, color: Colors.grey[500], size: 20), // Smaller icon
                                   ),
-                                  style: TextStyle(fontSize: 14), // Smaller font
+                                  style: TextStyle(fontSize: 14),
                                   validator: (value) {
                                     if (value == null || value.trim().isEmpty) {
                                       return AppLocalizations.of(context)!.translate('enter_food_name');
@@ -1778,6 +1788,11 @@ class _NutritionMealPageState extends State<NutritionMealPage>
                                             .toList();
                                       }
                                       updateNutrition();
+
+                                      // Re-validate the form when text changes
+                                      if (_formKey.currentState != null) {
+                                        _formKey.currentState!.validate();
+                                      }
                                     });
                                   },
                                 ),
@@ -1810,6 +1825,11 @@ class _NutritionMealPageState extends State<NutritionMealPage>
                                                   item[0].toUpperCase() + item.substring(1);
                                               suggestions.clear();
                                               updateNutrition();
+
+                                              // Re-validate the form when a suggestion is selected
+                                              if (_formKey.currentState != null) {
+                                                _formKey.currentState!.validate();
+                                              }
                                             });
                                           },
                                         );
@@ -1900,7 +1920,7 @@ class _NutritionMealPageState extends State<NutritionMealPage>
                                             calories > 0 ? "Nutrition Information" : "Food Not Found",
                                             style: TextStyle(
                                               fontWeight: FontWeight.bold,
-                                              fontSize: 14, // Smaller font
+                                              fontSize: 14,
                                               color: calories > 0 ? Colors.green : Colors.red,
                                             ),
                                           ),
@@ -2142,7 +2162,7 @@ class _NutritionMealPageState extends State<NutritionMealPage>
                               },
                               child: Text(
                                 existingMeal == null ? "Add Meal" : "Save Changes",
-                                style: TextStyle(fontSize: 14), // Smaller font
+                                style: TextStyle(fontSize: 14),
                               ),
                             ),
                           ],
@@ -2473,7 +2493,7 @@ class _DailySummaryPageState extends State<DailySummaryPage> {
 
   Widget _buildFilterSection() {
     return Container(
-      padding: const EdgeInsets.all(12), // Reduced padding
+      padding: const EdgeInsets.all(12),
       color: Colors.white,
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
@@ -2521,7 +2541,7 @@ class _DailySummaryPageState extends State<DailySummaryPage> {
 
           // Filter Chips
           SizedBox(
-            height: 70, // Smaller height
+            height: 70,
             child: SingleChildScrollView(
               scrollDirection: Axis.horizontal,
               child: Row(
@@ -2681,7 +2701,7 @@ class _DailySummaryPageState extends State<DailySummaryPage> {
             Text(
               "No meals found",
               style: TextStyle(
-                fontSize: 20, // Slightly larger
+                fontSize: 20,
                 color: Colors.grey[700],
                 fontWeight: FontWeight.w600,
               ),
@@ -2800,10 +2820,10 @@ class _DailySummaryPageState extends State<DailySummaryPage> {
           }
 
           return Container(
-            margin: const EdgeInsets.only(bottom: 12), // Reduced margin
+            margin: const EdgeInsets.only(bottom: 12),
             decoration: BoxDecoration(
               color: Colors.white,
-              borderRadius: BorderRadius.circular(16), // Smaller radius
+              borderRadius: BorderRadius.circular(16),
               boxShadow: [
                 BoxShadow(
                   color: Colors.black.withOpacity(0.05),
@@ -3495,7 +3515,7 @@ class _DailySummaryPageState extends State<DailySummaryPage> {
                   Text(
                     "Viewing:",
                     style: TextStyle(
-                      fontSize: 14, // Smaller font
+                      fontSize: 14,
                       color: Colors.grey[600],
                     ),
                   ),
@@ -3537,7 +3557,7 @@ class _DailySummaryPageState extends State<DailySummaryPage> {
                 child: Text(
                   "MEALS",
                   style: TextStyle(
-                    fontSize: 13, // Smaller font
+                    fontSize: 13,
                     color: Colors.grey[500],
                     fontWeight: FontWeight.w600,
                   ),
@@ -3881,7 +3901,7 @@ class _DailySummaryPageState extends State<DailySummaryPage> {
                 Text(
                   "$calories kcal",
                   style: TextStyle(
-                    fontSize: 10, // Smaller font
+                    fontSize: 10,
                     fontWeight: FontWeight.bold,
                     color: Colors.red.shade700,
                   ),
@@ -4102,7 +4122,7 @@ class _DailySummaryPageState extends State<DailySummaryPage> {
                     children: [
                       Text(
                         "🥑",
-                        style: TextStyle(fontSize: 12), // Smaller emoji
+                        style: TextStyle(fontSize: 12),
                       ),
                       const SizedBox(height: 2),
                       Text(
@@ -4352,7 +4372,9 @@ class _AddCustomFoodPageState extends State<AddCustomFoodPage> {
                       ),
                       style: TextStyle(fontSize: 14),
                       validator: (value) {
-                        if (value == null || value.trim().isEmpty) {
+                        if (value == null || value
+                            .trim()
+                            .isEmpty) {
                           return 'Please enter a food name';
                         }
                         return null;
@@ -4380,7 +4402,9 @@ class _AddCustomFoodPageState extends State<AddCustomFoodPage> {
                       ),
                       style: TextStyle(fontSize: 14),
                       validator: (value) {
-                        if (value == null || value.trim().isEmpty) {
+                        if (value == null || value
+                            .trim()
+                            .isEmpty) {
                           return 'Please enter calories';
                         }
                         final calories = int.tryParse(value);
@@ -4418,7 +4442,9 @@ class _AddCustomFoodPageState extends State<AddCustomFoodPage> {
                       ),
                       style: TextStyle(fontSize: 14),
                       validator: (value) {
-                        if (value == null || value.trim().isEmpty) {
+                        if (value == null || value
+                            .trim()
+                            .isEmpty) {
                           return 'Please enter protein amount';
                         }
                         final protein = double.tryParse(value);
@@ -4456,7 +4482,9 @@ class _AddCustomFoodPageState extends State<AddCustomFoodPage> {
                       ),
                       style: TextStyle(fontSize: 14),
                       validator: (value) {
-                        if (value == null || value.trim().isEmpty) {
+                        if (value == null || value
+                            .trim()
+                            .isEmpty) {
                           return 'Please enter carbs amount';
                         }
                         final carbs = double.tryParse(value);
@@ -4494,7 +4522,9 @@ class _AddCustomFoodPageState extends State<AddCustomFoodPage> {
                       ),
                       style: TextStyle(fontSize: 14),
                       validator: (value) {
-                        if (value == null || value.trim().isEmpty) {
+                        if (value == null || value
+                            .trim()
+                            .isEmpty) {
                           return 'Please enter fat amount';
                         }
                         final fat = double.tryParse(value);
@@ -4516,16 +4546,17 @@ class _AddCustomFoodPageState extends State<AddCustomFoodPage> {
                     DropdownButtonFormField(
                       value: portionSize,
                       items: ["Small", "Medium", "Large"]
-                          .map((p) => DropdownMenuItem(
-                        value: p,
-                        child: Text(
-                          p,
-                          style: TextStyle(
-                            fontSize: 14,
-                            color: Colors.grey[800],
-                          ),
-                        ),
-                      ))
+                          .map((p) =>
+                          DropdownMenuItem(
+                            value: p,
+                            child: Text(
+                              p,
+                              style: TextStyle(
+                                fontSize: 14,
+                                color: Colors.grey[800],
+                              ),
+                            ),
+                          ))
                           .toList(),
                       onChanged: (v) => setState(() => portionSize = v!),
                       decoration: InputDecoration(
@@ -4546,7 +4577,9 @@ class _AddCustomFoodPageState extends State<AddCustomFoodPage> {
                         color: Colors.grey[800],
                       ),
                       validator: (value) {
-                        if (value == null || value.toString().isEmpty) {
+                        if (value == null || value
+                            .toString()
+                            .isEmpty) {
                           return 'Please select a portion size';
                         }
                         return null;
@@ -4564,7 +4597,8 @@ class _AddCustomFoodPageState extends State<AddCustomFoodPage> {
                       ),
                       child: Row(
                         children: [
-                          Icon(Icons.info_outline, color: Colors.blue, size: 18),
+                          Icon(Icons.info_outline, color: Colors.blue,
+                              size: 18),
                           SizedBox(width: 6),
                           Expanded(
                             child: Text(
@@ -4598,9 +4632,12 @@ class _AddCustomFoodPageState extends State<AddCustomFoodPage> {
                           }
 
                           String name = nameController.text.trim();
-                          int calories = int.tryParse(caloriesController.text) ?? 0;
-                          double protein = double.tryParse(proteinController.text) ?? 0;
-                          double carbs = double.tryParse(carbsController.text) ?? 0;
+                          int calories = int.tryParse(
+                              caloriesController.text) ?? 0;
+                          double protein = double.tryParse(
+                              proteinController.text) ?? 0;
+                          double carbs = double.tryParse(
+                              carbsController.text) ?? 0;
                           double fat = double.tryParse(fatController.text) ?? 0;
 
                           double portion = portionSize == "Small"
@@ -4609,7 +4646,8 @@ class _AddCustomFoodPageState extends State<AddCustomFoodPage> {
                               ? 1.0
                               : 1.5;
 
-                          widget.onSave(name, calories, protein, carbs, fat, portion);
+                          widget.onSave(name, calories, protein, carbs, fat,
+                              portion);
                         },
                         child: const Text(
                           "Save Food",
