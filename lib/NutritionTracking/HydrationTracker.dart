@@ -120,7 +120,7 @@ class _HydrationTrackerPageState extends State<HydrationTrackerPage> with Widget
         final loggedDay = DateTime(logDate.year, logDate.month, logDate.day);
 
         if (loggedDay.isAtSameMomentAs(today)) {
-          // Log is for today - update if needed
+          // Log is for today
           final logIntake = data['intake'] as int? ?? 0;
           if (logIntake != currentIntake) {
             // Update current intake if different
@@ -165,7 +165,40 @@ class _HydrationTrackerPageState extends State<HydrationTrackerPage> with Widget
       }
 
       if (shouldReset) {
-        // New day - reset daily intake in users collection
+        // Check if user met goal yesterday
+        final yesterday = now.subtract(Duration(days: 1));
+        final yesterdayStr = DateFormat('yyyy-MM-dd').format(yesterday);
+
+        final lastGoalMet = data['lastGoalMet'] as String?;
+        final goalMetToday = data['goalMetToday'] as bool? ?? false;
+        final currentStreak = data['currentStreak'] as int? ?? 0;
+
+        print("🔍 Streak check:");
+        print("  - yesterdayStr: $yesterdayStr");
+        print("  - lastGoalMet: $lastGoalMet");
+        print("  - goalMetToday: $goalMetToday");
+        print("  - currentStreak: $currentStreak");
+
+        // If user didn't meet goal yesterday, reset streak to 0
+        if (lastGoalMet != yesterdayStr && !goalMetToday && currentStreak > 0) {
+          await _firestore.collection('users').doc(userId).update({
+            'currentStreak': 0,
+            'lastGoalMet': null,
+          });
+
+          if (mounted) {
+            setState(() {
+              _hydrationStreak = 0;
+            });
+          }
+          print("🔄 Streak reset to 0 - goal not met yesterday");
+        } else if (lastGoalMet == yesterdayStr) {
+          print("✅ Streak maintained - goal met yesterday");
+        } else if (goalMetToday) {
+          print("✅ Streak maintained - goal met today");
+        }
+
+        // Reset daily intake regardless
         await _firestore.collection('users').doc(userId).update({
           'currentIntake': 0,
           'goalMetToday': false,
@@ -836,7 +869,8 @@ class _HydrationTrackerPageState extends State<HydrationTrackerPage> with Widget
                                     ),
                                     SizedBox(height: 6),
                                     Text(
-                                      "${AppLocalizations.of(context)!.translate('of')} $dailyGoal ml",
+                                      "${AppLocalizations.of(context)!
+                                          .translate('of')} $dailyGoal ml",
                                       style: TextStyle(
                                         fontSize: 18,
                                         color: Colors.grey.shade600,
@@ -1000,7 +1034,8 @@ class _HydrationTrackerPageState extends State<HydrationTrackerPage> with Widget
                                   crossAxisAlignment: CrossAxisAlignment.start,
                                   children: [
                                     Text(
-                                      AppLocalizations.of(context)!.translate('hydration_champion'),
+                                      AppLocalizations.of(context)!.translate(
+                                          'hydration_champion'),
                                       style: TextStyle(
                                         fontSize: 16,
                                         fontWeight: FontWeight.bold,
@@ -1009,7 +1044,8 @@ class _HydrationTrackerPageState extends State<HydrationTrackerPage> with Widget
                                     ),
                                     SizedBox(height: 4),
                                     Text(
-                                      AppLocalizations.of(context)!.translate('reached_daily_goal'),
+                                      AppLocalizations.of(context)!.translate(
+                                          'reached_daily_goal'),
                                       style: TextStyle(
                                         fontSize: 13,
                                         color: Colors.orange.shade800,
@@ -1044,7 +1080,8 @@ class _HydrationTrackerPageState extends State<HydrationTrackerPage> with Widget
                           crossAxisAlignment: CrossAxisAlignment.start,
                           children: [
                             Text(
-                              AppLocalizations.of(context)!.translate('add_water_intake'),
+                              AppLocalizations.of(context)!.translate(
+                                  'add_water_intake'),
                               style: TextStyle(
                                 fontSize: 16,
                                 fontWeight: FontWeight.bold,
@@ -1059,7 +1096,8 @@ class _HydrationTrackerPageState extends State<HydrationTrackerPage> with Widget
                                 Expanded(
                                   child: _buildCompactWaterButton(
                                     amount: glassSize,
-                                    label: AppLocalizations.of(context)!.translate('one_glass'),
+                                    label: AppLocalizations.of(context)!
+                                        .translate('one_glass'),
                                     subtitle: "250ml",
                                     icon: Icons.water_drop_rounded,
                                     color: Color(0xFF2E96B2),
@@ -1069,7 +1107,8 @@ class _HydrationTrackerPageState extends State<HydrationTrackerPage> with Widget
                                 Expanded(
                                   child: _buildCompactWaterButton(
                                     amount: 500,
-                                    label: AppLocalizations.of(context)!.translate('bottle'),
+                                    label: AppLocalizations.of(context)!
+                                        .translate('bottle'),
                                     subtitle: "500ml",
                                     icon: Icons.local_drink_rounded,
                                     color: Color(0xFF4ECDC4),
@@ -1617,81 +1656,48 @@ class _HydrationTrackerPageState extends State<HydrationTrackerPage> with Widget
                     final User? user = _auth.currentUser;
                     if (user == null) return;
 
-                    // Store old state for comparison
-                    final oldIntake = currentIntake;
-                    final wasGoalMet = _goalMetToday;
-
                     // Update local state immediately
                     setState(() {
                       currentIntake = 0;
                       _showCelebration = false;
                     });
 
-                    final userDoc = await _firestore.collection('users').doc(
-                        user.uid).get();
-                    final data = userDoc.data() ?? {};
-
                     final now = DateTime.now();
                     final todayStr = DateFormat('yyyy-MM-dd').format(now);
 
-                    if (wasGoalMet && oldIntake >= dailyGoal) {
-                      final lastGoalMet = data['lastGoalMet'] as String?;
-                      final currentStreak = data['currentStreak'] as int? ?? 0;
+                    // Important: Do NOT modify streak when resetting intake
+                    // The streak has already been recorded for today if goal was met
+                    // and should not be undone
 
-                      if (lastGoalMet == todayStr) {
-                        final yesterday = now.subtract(Duration(days: 1));
-                        final yesterdayStr = DateFormat('yyyy-MM-dd').format(
-                            yesterday);
-
-                        if (currentStreak > 1) {
-                          final newStreak = currentStreak - 1;
-                          await _firestore
-                              .collection('users')
-                              .doc(user.uid)
-                              .update({
-                            'currentStreak': newStreak,
-                            'lastGoalMet': yesterdayStr,
-                          });
-
-                          if (mounted) {
-                            setState(() {
-                              _hydrationStreak = newStreak;
-                            });
-                          }
-
-                          print(
-                              "📉 Streak reduced from $currentStreak to $newStreak due to reset");
-                        } else if (currentStreak == 1) {
-                          await _firestore
-                              .collection('users')
-                              .doc(user.uid)
-                              .update({
-                            'currentStreak': 0,
-                            'lastGoalMet': null,
-                          });
-
-                          if (mounted) {
-                            setState(() {
-                              _hydrationStreak = 0;
-                            });
-                          }
-
-                          print("🔄 Streak reset to 0 due to reset");
-                        }
-                      }
-                    }
-
-                    // Update the goalMetToday flag
+                    // Update users collection - set intake to 0 and goalMetToday to false
+                    // but don't touch streak-related fields
                     await _firestore.collection('users').doc(user.uid).update({
+                      'currentIntake': 0,
                       'goalMetToday': false,
+                      'lastUpdated': FieldValue.serverTimestamp(),
                     });
+
+                    // Update today's hydration log
+                    await _firestore
+                        .collection('users')
+                        .doc(user.uid)
+                        .collection('hydrationLogs')
+                        .doc(todayStr)
+                        .set({
+                      'userId': user.uid,
+                      'date': todayStr,
+                      'intake': 0,
+                      'dailyGoal': dailyGoal,
+                      'goalReached': false,
+                      'lastUpdated': Timestamp.now(),
+                      'createdAt': FieldValue.serverTimestamp(),
+                    }, SetOptions(merge: true));
 
                     setState(() {
                       _goalMetToday = false;
                     });
 
-                    // Save reset to Firebase
-                    await _saveHydrationToFirebase();
+                    await _hydrationService.updateReminder(0, dailyGoal);
 
                     // Show success message
                     ScaffoldMessenger.of(context).showSnackBar(
