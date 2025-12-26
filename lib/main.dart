@@ -40,7 +40,12 @@ final GlobalKey<NavigatorState> navigatorKey = GlobalKey<NavigatorState>();
 
 void main() async {
   WidgetsFlutterBinding.ensureInitialized();
-  await dotenv.load(fileName: ".env");
+  try {
+    await dotenv.load(fileName: ".env");
+  } catch (e) {
+    // .env file is optional - if it doesn't exist, continue without it
+    print("Note: .env file not found. Some features may require environment variables.");
+  }
 
   // Initialize Firebase FIRST (required before FCM)
   try {
