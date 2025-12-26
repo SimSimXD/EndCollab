@@ -9,14 +9,84 @@ import 'package:flutter/foundation.dart';
 import 'SOSLiveMapScreen.dart';
 import 'NotificationsScreen.dart';
 
+// Top-level FlutterLocalNotificationsPlugin instance for background handler
+FlutterLocalNotificationsPlugin? _backgroundLocalNotificationsPlugin;
+
 // Top-level function for background message handling (MUST be top-level)
 @pragma('vm:entry-point')
 Future<void> firebaseMessagingBackgroundHandler(RemoteMessage message) async {
   await Firebase.initializeApp();
-  print('Background message received: ${message.messageId}');
-  print('Title: ${message.notification?.title}');
-  print('Body: ${message.notification?.body}');
-  print('Data: ${message.data}');
+  print('📨 [FCM Background] Message received: ${message.messageId}');
+  print('   - Title: ${message.notification?.title}');
+  print('   - Body: ${message.notification?.body}');
+  print('   - Data: ${message.data}');
+  
+  // Initialize local notifications plugin if not already initialized
+  if (_backgroundLocalNotificationsPlugin == null) {
+    _backgroundLocalNotificationsPlugin = FlutterLocalNotificationsPlugin();
+    
+    const AndroidInitializationSettings initializationSettingsAndroid =
+        AndroidInitializationSettings('@mipmap/ic_launcher');
+    
+    const InitializationSettings initializationSettings = InitializationSettings(
+      android: initializationSettingsAndroid,
+    );
+    
+    // Create Android notification channel for SOS alerts
+    const AndroidNotificationChannel channel = AndroidNotificationChannel(
+      'sos_alert_channel',
+      'SOS Alerts',
+      description: 'Emergency SOS alert notifications - Critical alerts with sound and vibration',
+      importance: Importance.max,
+      playSound: true,
+      enableVibration: true,
+      showBadge: true,
+    );
+    
+    await _backgroundLocalNotificationsPlugin!
+        .resolvePlatformSpecificImplementation<AndroidFlutterLocalNotificationsPlugin>()
+        ?.createNotificationChannel(channel);
+    
+    await _backgroundLocalNotificationsPlugin!.initialize(initializationSettings);
+    print('✅ [FCM Background] Local notifications initialized');
+  }
+  
+  // Show notification even when app is closed
+  if (message.notification != null || message.data['type'] == 'sos_alert') {
+    final AndroidNotificationDetails androidDetails = AndroidNotificationDetails(
+      'sos_alert_channel',
+      'SOS Alerts',
+      channelDescription: 'Emergency SOS alert notifications',
+      importance: Importance.max,
+      priority: Priority.high,
+      ticker: 'ticker',
+      playSound: true,
+      enableVibration: true,
+      vibrationPattern: Int64List.fromList(const [0, 1000, 500, 1000]),
+      colorized: true,
+      color: const Color(0xFFFF0000), // Red color for emergency
+      styleInformation: const BigTextStyleInformation(''),
+      icon: '@mipmap/ic_launcher',
+      largeIcon: const DrawableResourceAndroidBitmap('@mipmap/ic_launcher'),
+    );
+    
+    final NotificationDetails platformDetails = NotificationDetails(
+      android: androidDetails,
+    );
+    
+    final sosId = message.data['sosId'] ?? '';
+    final senderName = message.data['senderName'] ?? 'User';
+    
+    await _backgroundLocalNotificationsPlugin!.show(
+      DateTime.now().millisecondsSinceEpoch.remainder(100000),
+      message.notification?.title ?? '🚨 EMERGENCY SOS',
+      message.notification?.body ?? 'A family member needs help!',
+      platformDetails,
+      payload: sosId.isNotEmpty ? '$sosId|$senderName' : null,
+    );
+    
+    print('✅ [FCM Background] Notification shown');
+  }
 }
 
 class FirebaseMessagingService {
