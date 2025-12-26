@@ -285,34 +285,51 @@ class _NutritionMealPageState extends State<NutritionMealPage>
         icon: Icon(Icons.notifications_none_outlined, color: Color(0xFF2E96B2), size: 35),
         onPressed: () {
           Navigator.of(context).push(
-            MaterialPageRoute(builder: (_) => NotificationsScreen()),
+            MaterialPageRoute(builder: (_) => NotificationsScreen(showActiveOnly: true)),
           );
         },
       );
     }
 
-    // Query notifications with active SOS alerts
+    // Query all notifications to count active SOS alerts + unread notifications (including reminders)
     return StreamBuilder<QuerySnapshot>(
       stream: FirebaseFirestore.instance
           .collection('users')
           .doc(user.uid)
           .collection('notifications')
-          .where('type', isEqualTo: 'sos_alert')
+          .orderBy('timestamp', descending: true)
           .snapshots(),
       builder: (context, snapshot) {
         int activeSOSCount = 0;
+        int unreadCount = 0;
 
         if (snapshot.hasData && snapshot.data != null) {
-          // Count notifications where sosData.status is 'active'
-          activeSOSCount = snapshot.data!.docs.where((doc) {
+          snapshot.data!.docs.forEach((doc) {
             final data = doc.data() as Map<String, dynamic>;
+            final isRead = data['read'] ?? false;
+            final type = data['type'] ?? 'general';
             final sosData = data['sosData'] as Map<String, dynamic>?;
-            final status = sosData?['status'] as String?;
-            return status == 'active';
-          }).length;
+            final sosStatus = sosData?['status'] as String?;
+            final status = data['status'] ?? 'active';
+            
+            // Count active SOS alerts
+            if (type == 'sos_alert' && sosStatus == 'active') {
+              activeSOSCount++;
+            }
+            
+            // Count unread notifications from all modules (including reminders, excluding inactive SOS)
+            if (type != 'sos_alert' && !isRead) {
+              unreadCount++;
+            }
+            // Also count active medication alerts even if read
+            if (type == 'medication_missed' && status == 'active' && !isRead) {
+              unreadCount++;
+            }
+          });
         }
 
-        return _buildBellIcon(activeSOSCount);
+        final totalCount = activeSOSCount + unreadCount;
+        return _buildBellIcon(totalCount);
       },
     );
   }
@@ -345,7 +362,7 @@ class _NutritionMealPageState extends State<NutritionMealPage>
                   ),
                   onPressed: () {
                     Navigator.of(context).push(
-                      MaterialPageRoute(builder: (_) => NotificationsScreen()),
+                      MaterialPageRoute(builder: (_) => NotificationsScreen(showActiveOnly: true)),
                     );
                   },
                 ),
