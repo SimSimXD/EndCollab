@@ -96,7 +96,8 @@ flutter:
     - assets/data/foods.csv
     - assets/images/
     - assets/medications.json
-    - .env
+    # .env is optional - only include if the file exists
+    # - .env
 
   # The following line ensures that the Material Icons font is
   # included with your application, so that you can use the icons in
