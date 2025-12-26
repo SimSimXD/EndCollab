@@ -1,3 +1,6 @@
+// NOTE: This is the corrected main.dart file with the stray brace removed
+// and the required imports (dart:async, foundation) already present.
+
 import 'package:care_companion/services/enhanced_medication_service.dart';
 import 'package:firebase_auth/firebase_auth.dart';
 import 'package:flutter/material.dart';
@@ -21,6 +24,10 @@ import 'FamilyConnect/NotificationsScreen.dart';
 import 'FamilyConnect/AcceptInvitationScreen.dart';
 import 'services/onesignal_service.dart';
 import 'ReminderModule/reminderRepository.dart'; // <--- ADDED IMPORT FOR SYNC
+import 'ReminderModule/reminderHome.dart';
+import 'dart:async';
+import 'package:flutter/foundation.dart';
+
 import 'package:flutter_dotenv/flutter_dotenv.dart';
 import 'package:care_companion/services/text_size_provider.dart';
 import 'package:care_companion/services/language_provider.dart';
@@ -66,16 +73,6 @@ void main() async {
     print('✅ OneSignalService initialised successfully');
   } catch (e) {
     print('❌ OneSignalService initialisation failed: $e');
-  }
-
-  // Initialise shared local notifications so the reminder module
-  // can be launched from anywhere inside the main app.
-  // This handles the "Heads-up" banner logic on Android/iOS
-  try {
-    await NotificationService().init();
-    print('✅ NotificationService initialised successfully');
-  } catch (e) {
-    print('❌ NotificationService initialisation failed: $e');
   }
 
   await FoodDatabase.loadCSV();
@@ -125,12 +122,94 @@ class _MyAppState extends State<MyApp> with WidgetsBindingObserver {
   MethodChannel? _deepLinkChannel;
   String? _lastHandledInvitation;
   bool _dialogShown = false; // Flag to prevent duplicate dialogs
-  
+
+  DateTime _lastSeenDate = DateTime.now();
+  Timer? _midnightTimer;
+
+  void _initDailyRollover() {
+    // Track current local date
+    _lastSeenDate = DateTime.now();
+
+    // If app already crossed midnight while closed, perform immediate reset
+    _checkForDateChangeOnStartup();
+
+    // Schedule the next midnight timer
+    _scheduleMidnightTimer();
+  }
+
+  void _scheduleMidnightTimer() {
+    _midnightTimer?.cancel();
+    final now = DateTime.now();
+    final tomorrow = DateTime(now.year, now.month, now.day).add(const Duration(days: 1));
+    final nextMidnight = DateTime(tomorrow.year, tomorrow.month, tomorrow.day);
+    final duration = nextMidnight.difference(now);
+
+    _midnightTimer = Timer(duration, () async {
+      // Perform reset on main isolate
+      await _performDailyResetTasks();
+
+      // Schedule the next one (24h)
+      _scheduleMidnightTimer();
+    });
+
+    if (kDebugMode) print('Daily rollover scheduled in ${duration.inMinutes} minutes');
+  }
+
+  void _checkForDateChangeOnStartup() {
+    final now = DateTime.now();
+    final lastDateOnly = DateTime(_lastSeenDate.year, _lastSeenDate.month, _lastSeenDate.day);
+    final todayDateOnly = DateTime(now.year, now.month, now.day);
+
+    if (todayDateOnly.isAfter(lastDateOnly)) {
+      // date changed while app was closed — perform reset tasks immediately
+      _performDailyResetTasks();
+    }
+  }
+
+  Future<void> _performDailyResetTasks() async {
+    try {
+      final user = FirebaseAuth.instance.currentUser;
+      final now = DateTime.now();
+      final todayDateOnly = DateTime(now.year, now.month, now.day);
+
+      // Update local marker
+      _lastSeenDate = now;
+
+      // 1) Broadcast in-app event so modules can reload (HydrationTracker will listen)
+      NotificationService().triggerNotification({
+        'type': 'daily_reset',
+        'subtype': 'hydration_reset',
+        'timestamp': todayDateOnly.toIso8601String(),
+      });
+
+      // 2) Persist a bell notification for the user so the bell shows the reset/log
+      if (user != null) {
+        final notif = {
+          'type': 'hydration_reset',
+          'title': 'Daily Hydration Reset',
+          'body': 'Your hydration goals have been reset for today.',
+          'timestamp': FieldValue.serverTimestamp(),
+          'read': false,
+          'status': 'active',
+          'source': 'system',
+        };
+        await FirebaseFirestore.instance
+            .collection('users')
+            .doc(user.uid)
+            .collection('notifications')
+            .add(notif);
+        if (kDebugMode) print('Hydration reset notification written to bell for ${user.uid}');
+      }
+    } catch (e) {
+      print('Error during daily reset tasks: $e');
+    }
+  }
+
   void _showLoginDialog() {
     if (_dialogShown) return; // Prevent duplicate
     final context = navigatorKey.currentContext;
     if (context == null) return;
-    
+
     _dialogShown = true;
     showDialog(
       context: context,
@@ -155,8 +234,8 @@ class _MyAppState extends State<MyApp> with WidgetsBindingObserver {
           ],
         ),
         content: Text(
-          AppLocalizations.of(context)!.translate('login_to_accept_invitation') ?? 
-          'Please log in to accept the invitation.',
+          AppLocalizations.of(context)!.translate('login_to_accept_invitation') ??
+              'Please log in to accept the invitation.',
           style: const TextStyle(fontSize: 16),
         ),
         actions: [
@@ -185,30 +264,73 @@ class _MyAppState extends State<MyApp> with WidgetsBindingObserver {
 
     // Global Listener
     // This catches the tap when user clicks the "Heads-up" banner from outside the app
-    NotificationService().onNotificationStream.listen((data) {
-      if (data['type'] == 'reminder' && navigatorKey.currentContext != null) {
+    // in MyApp.initState()
+    NotificationService().onNotificationStream.listen((data) async {
+      try {
+        final int? nid = data['notificationId'] is int ? data['notificationId'] as int : null;
+        if (nid != null) {
+          // Acknowledge/cancel to avoid any in-app timers resending the same id
+          await NotificationService().cancel(nid);
+        }
 
-        // We use the Navigator Key to push a Dialog Route
-        // This ensures it displays over ANY screen (Home, Meal Log, etc.)
-        showGeneralDialog(
-          context: navigatorKey.currentContext!,
-          barrierDismissible: false,
-          barrierLabel: "Notification",
-          pageBuilder: (ctx, a1, a2) {
-            return Container(); // Not used
-          },
-          transitionBuilder: (ctx, a1, a2, child) {
-            // Add a nice scale animation for the pop-up
-            return Transform.scale(
-              scale: Curves.easeOutBack.transform(a1.value),
-              child: NotificationDialog(data: data),
+        final String? type = data['type'] as String?;
+
+        if (type == 'reminder') {
+          if (navigatorKey.currentContext != null) {
+            showGeneralDialog(
+              context: navigatorKey.currentContext!,
+              barrierDismissible: false,
+              barrierLabel: "Notification",
+              pageBuilder: (ctx, a1, a2) => Container(),
+              transitionBuilder: (ctx, a1, a2, child) {
+                return Transform.scale(
+                  scale: Curves.easeOutBack.transform(a1.value),
+                  child: NotificationDialog(data: data),
+                );
+              },
+              transitionDuration: const Duration(milliseconds: 300),
             );
-          },
-          transitionDuration: const Duration(milliseconds: 300),
-        );
+          }
+        } else if (type == 'missed') {
+          // NEW: show the missed-dose dialog (reuse NotificationDialog or a dedicated MissedDialog)
+          if (navigatorKey.currentContext != null) {
+            showDialog(
+              context: navigatorKey.currentContext!,
+              barrierDismissible: true,
+              builder: (ctx) {
+                // You can re-use NotificationDialog with a flag or create a small MissedDialog UI.
+                return AlertDialog(
+                  title: Text(AppLocalizations.of(navigatorKey.currentContext!)!.translate('missed_dose_title') ?? 'Missed Dose'),
+                  content: Text(AppLocalizations.of(navigatorKey.currentContext!)!.translate('missed_dose_msg') ??
+                      'We logged this dose as missed. Tap to update if you have taken it.'),
+                  actions: [
+                    TextButton(
+                      onPressed: () {
+                        Navigator.of(ctx).pop();
+                      },
+                      child: Text(AppLocalizations.of(navigatorKey.currentContext!)!.translate('ok') ?? 'OK'),
+                    ),
+                    TextButton(
+                      onPressed: () {
+                        Navigator.of(ctx).pop();
+                        // If you want to navigate to reminders or medication page:
+                        Navigator.of(navigatorKey.currentContext!).push(MaterialPageRoute(builder: (_) => const ReminderModulePage()));
+                      },
+                      child: Text(AppLocalizations.of(navigatorKey.currentContext!)!.translate('view') ?? 'View'),
+                    ),
+                  ],
+                );
+              },
+            );
+          }
+        }
+
+      } catch (e) {
+        print("Error handling global notification: $e");
       }
     });
     _initDeepLinkChannel();
+    _initDailyRollover();
   }
 
   void _initDeepLinkChannel() {
@@ -216,16 +338,16 @@ class _MyAppState extends State<MyApp> with WidgetsBindingObserver {
     _deepLinkChannel!.setMethodCallHandler((MethodCall call) async {
       print('🔗 [Deep Link] Method called: ${call.method}');
       print('🔗 [Deep Link] Arguments: ${call.arguments}');
-      
+
       if (call.method == _deepLinkMethodInvitation) {
         final String? link = call.arguments as String?;
         print('🔗 [Deep Link] Received link: $link');
-        
+
         if (link == null || link.isEmpty) {
           print('⚠️ [Deep Link] Link is null or empty');
           return;
         }
-        
+
         try {
           final uri = Uri.parse(link);
           print('🔗 [Deep Link] Parsed URI: scheme=${uri.scheme}, host=${uri.host}, path=${uri.path}');
@@ -241,10 +363,10 @@ class _MyAppState extends State<MyApp> with WidgetsBindingObserver {
 
   Future<void> _handleInvitationLink(Uri uri) async {
     print('🔗 [Deep Link] Handling invitation link: $uri');
-    
+
     final code = _extractInvitationCode(uri);
     print('🔗 [Deep Link] Extracted code: $code');
-    
+
     if (code == null) {
       print('⚠️ [Deep Link] Could not extract invitation code from URI');
       return;
@@ -257,7 +379,7 @@ class _MyAppState extends State<MyApp> with WidgetsBindingObserver {
       return;
     }
     _lastHandledInvitation = code;
-    
+
     // Reset after 5 seconds to allow retry
     Future.delayed(const Duration(seconds: 5), () {
       if (_lastHandledInvitation == code) {
@@ -300,9 +422,9 @@ class _MyAppState extends State<MyApp> with WidgetsBindingObserver {
               MaterialPageRoute(
                 builder: (_) => LoginPage(hasPendingInvitation: true),
               ),
-              (route) => false,
+                  (route) => false,
             );
-            
+
             // Show dialog after navigation completes
             WidgetsBinding.instance.addPostFrameCallback((_) {
               Future.delayed(const Duration(milliseconds: 300), () {
@@ -319,7 +441,7 @@ class _MyAppState extends State<MyApp> with WidgetsBindingObserver {
 
         // Check if a user exists with this email or phone
         bool userExists = false;
-        
+
         if (targetEmail.isNotEmpty) {
           // Check by email
           final emailQuery = await FirebaseFirestore.instance
@@ -327,7 +449,7 @@ class _MyAppState extends State<MyApp> with WidgetsBindingObserver {
               .where('UserEmail', isEqualTo: targetEmail)
               .limit(1)
               .get();
-          
+
           if (emailQuery.docs.isNotEmpty) {
             userExists = true;
           }
@@ -339,11 +461,11 @@ class _MyAppState extends State<MyApp> with WidgetsBindingObserver {
           final allUsersSnapshot = await FirebaseFirestore.instance
               .collection('users')
               .get();
-          
+
           for (var doc in allUsersSnapshot.docs) {
             final userData = doc.data();
             final storedPhone = userData['UserContact']?.toString() ?? userData['phone']?.toString() ?? '';
-            
+
             if (storedPhone.isNotEmpty && _phoneNumbersMatch(storedPhone, normalizedPhone)) {
               userExists = true;
               break;
@@ -359,9 +481,9 @@ class _MyAppState extends State<MyApp> with WidgetsBindingObserver {
               MaterialPageRoute(
                 builder: (_) => LoginPage(hasPendingInvitation: true),
               ),
-              (route) => false,
+                  (route) => false,
             );
-            
+
             // Show dialog after navigation completes
             WidgetsBinding.instance.addPostFrameCallback((_) {
               Future.delayed(const Duration(milliseconds: 300), () {
@@ -374,7 +496,7 @@ class _MyAppState extends State<MyApp> with WidgetsBindingObserver {
               MaterialPageRoute(
                 builder: (_) => SignUpPage(),
               ),
-              (route) => false,
+                  (route) => false,
             );
           }
         });
@@ -386,9 +508,9 @@ class _MyAppState extends State<MyApp> with WidgetsBindingObserver {
             MaterialPageRoute(
               builder: (_) => LoginPage(hasPendingInvitation: true),
             ),
-            (route) => false,
+                (route) => false,
           );
-          
+
           // Show dialog after navigation completes
           WidgetsBinding.instance.addPostFrameCallback((_) {
             Future.delayed(const Duration(milliseconds: 300), () {
@@ -402,7 +524,7 @@ class _MyAppState extends State<MyApp> with WidgetsBindingObserver {
 
   String? _extractInvitationCode(Uri uri) {
     print('🔗 [Deep Link] Extracting code from URI: scheme=${uri.scheme}, host=${uri.host}, path=${uri.path}, segments=${uri.pathSegments}');
-    
+
     // Custom scheme: carecompanion://invitation/<code>
     if (uri.scheme == 'carecompanion') {
       print('🔗 [Deep Link] Custom scheme detected');
@@ -423,13 +545,13 @@ class _MyAppState extends State<MyApp> with WidgetsBindingObserver {
     // or https://carecompanion.app/invitation/<code>
     if (uri.scheme == 'https' || uri.scheme == 'http') {
       print('🔗 [Deep Link] HTTPS scheme detected, host: ${uri.host}');
-      
-      if (uri.host == 'carecompanion-6417b.web.app' || 
+
+      if (uri.host == 'carecompanion-6417b.web.app' ||
           uri.host == 'carecompanion.app' ||
           uri.host.contains('carecompanion') ||
           uri.host.contains('web.app')) {
         print('🔗 [Deep Link] Matching host found');
-        
+
         if (uri.pathSegments.isNotEmpty) {
           print('🔗 [Deep Link] Path segments: ${uri.pathSegments}');
           if (uri.pathSegments.first == 'invitation' &&
@@ -439,7 +561,7 @@ class _MyAppState extends State<MyApp> with WidgetsBindingObserver {
             return code;
           }
         }
-        
+
         // Fallback to ?code=XXXXXX
         final codeParam = uri.queryParameters['code'];
         if (codeParam != null && codeParam.length == 6) {
@@ -448,7 +570,7 @@ class _MyAppState extends State<MyApp> with WidgetsBindingObserver {
         }
       }
     }
-    
+
     print('⚠️ [Deep Link] Could not extract code from URI');
     return null;
   }
@@ -496,10 +618,11 @@ class _MyAppState extends State<MyApp> with WidgetsBindingObserver {
 
   @override
   void dispose() {
+    _midnightTimer?.cancel();
     WidgetsBinding.instance.removeObserver(this);
     super.dispose();
   }
-  
+
   @override
   void didChangeAppLifecycleState(AppLifecycleState state) {
     super.didChangeAppLifecycleState(state);
@@ -508,7 +631,7 @@ class _MyAppState extends State<MyApp> with WidgetsBindingObserver {
     if (state == AppLifecycleState.resumed) {
       print('🔗 [Deep Link] App resumed, re-initializing deep link channel');
       _initDeepLinkChannel();
-      
+
       // Also request the platform to check for pending deep links
       // This helps catch deep links that were clicked while app was in background
       Future.microtask(() async {
@@ -524,6 +647,16 @@ class _MyAppState extends State<MyApp> with WidgetsBindingObserver {
           print('🔗 [Deep Link] getInitialLink not available: $e');
         }
       });
+    }
+
+    final now = DateTime.now();
+    final lastDateOnly = DateTime(_lastSeenDate.year, _lastSeenDate.month, _lastSeenDate.day);
+    final todayDateOnly = DateTime(now.year, now.month, now.day);
+    if (todayDateOnly.isAfter(lastDateOnly)) {
+      // We crossed midnight while backgrounded — run the reset tasks
+      _performDailyResetTasks();
+      // update marker
+      _lastSeenDate = now;
     }
   }
 

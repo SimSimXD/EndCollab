@@ -1,5 +1,7 @@
 import 'package:flutter/material.dart';
 import 'notificationService.dart';
+import 'package:cloud_firestore/cloud_firestore.dart';
+import 'package:firebase_auth/firebase_auth.dart';
 
 class HydrationReminderService {
   static final HydrationReminderService _instance = HydrationReminderService._internal();
@@ -35,6 +37,28 @@ class HydrationReminderService {
       _reminderHourEvening,
       _reminderMinuteEvening,
     );
+
+    final user = FirebaseAuth.instance.currentUser;
+    if (user != null) {
+      final payload = {
+        'type': 'hydration', // matches HomePage bell query
+        'title': 'Hydration Check',
+        'body': "You have $remaining ml left to reach your goal.",
+        'timestamp': FieldValue.serverTimestamp(),
+        'read': false,
+        'status': 'active',
+        'source': 'system',
+        'meta': {
+          'scheduledTime': scheduledTimeMorning.toIso8601String(),
+          'notificationId': _notificationIdMorning,
+        },
+      };
+      await FirebaseFirestore.instance
+          .collection('users')
+          .doc(user.uid)
+          .collection('notifications')
+          .add(payload);
+    }
 
     if (remaining <= 0) {
       print("💧 Hydration: Goal met ($currentIntake/$dailyGoal). Cancelling reminders.");

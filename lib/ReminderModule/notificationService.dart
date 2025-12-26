@@ -1,260 +1,111 @@
+
 import 'dart:async';
 import 'dart:convert';
-import 'dart:io';
-import 'dart:ui';
 import 'package:flutter/foundation.dart';
-import 'package:flutter_local_notifications/flutter_local_notifications.dart';
-import 'package:timezone/data/latest.dart' as tz;
-import 'package:timezone/timezone.dart' as tz;
-import 'package:flutter_timezone/flutter_timezone.dart';
 
 class NotificationService {
   static final NotificationService _instance = NotificationService._internal();
   factory NotificationService() => _instance;
   NotificationService._internal();
 
-  final FlutterLocalNotificationsPlugin _plugin = FlutterLocalNotificationsPlugin();
+  // Broadcast stream for in-app deliveries
+  final StreamController<Map<String, dynamic>> _onNotificationStream =
+  StreamController<Map<String, dynamic>>.broadcast();
+  Stream<Map<String, dynamic>> get onNotificationStream =>
+      _onNotificationStream.stream;
 
-  final StreamController<Map<String, dynamic>> _onNotificationStream = StreamController.broadcast();
-  Stream<Map<String, dynamic>> get onNotificationStream => _onNotificationStream.stream;
+  // Persistent notifications (in-app indicator)
+  final Map<int, Map<String, dynamic>> _persistentNotifications = {};
+  final StreamController<Map<int, Map<String, dynamic>>> _persistentController =
+  StreamController<Map<int, Map<String, dynamic>>>.broadcast();
+  Stream<Map<int, Map<String, dynamic>>> get persistentNotificationsStream =>
+      _persistentController.stream;
 
-  // Config
-  bool useSystemNotifications = true;
-  bool preferInAppWhenForeground = true;
-
-  // Foreground state (call setAppInForeground from app lifecycle)
+  // Foreground flag (kept for compatibility)
   bool _isAppInForeground = true;
+  void setAppInForeground(bool isForeground) {
+    _isAppInForeground = isForeground;
+    if (kDebugMode) print('NotificationService: appInForeground=$_isAppInForeground');
+  }
 
-  // Internal state
+  // Internal state (in-app timers)
   final Map<int, Timer> _activeTimers = {};
   final Set<int> _acknowledgedNotifications = {};
   final Map<int, DateTime> _recentlyDelivered = {};
   static const Duration _dedupeWindow = Duration(seconds: 10);
 
-  static const String _channelId = 'medication_channel_critical_v3';
-  static const String _channelName = 'Critical Medication Reminders';
-
+  // Keep init() to allow current startup code to call it (no-op)
   Future<void> init() async {
-    // initialize timezone
-    if (!kIsWeb) {
-      tz.initializeTimeZones();
-      try {
-        final dynamic localTz = await FlutterTimezone.getLocalTimezone();
-        String timeZoneName = 'UTC';
-        if (localTz is String) {
-          timeZoneName = localTz;
-        } else {
-          try {
-            timeZoneName = (localTz as dynamic).id ?? (localTz as dynamic).identifier ?? localTz.toString();
-          } catch (e) {
-            timeZoneName = localTz.toString();
-          }
-        }
-
-        if (timeZoneName.contains("TimezoneInfo") || timeZoneName.contains(",")) {
-          final match = RegExp(r'\b[A-Za-z]+/[A-Za-z_]+\b').firstMatch(timeZoneName);
-          if (match != null) timeZoneName = match.group(0)!;
-          else timeZoneName = 'UTC';
-        }
-
-        try {
-          tz.setLocalLocation(tz.getLocation(timeZoneName));
-          print("✅ Timezone locked to: $timeZoneName");
-        } catch (e) {
-          print("⚠️ Timezone '$timeZoneName' invalid. Defaulting to UTC.");
-          tz.setLocalLocation(tz.UTC);
-        }
-      } catch (e) {
-        print("❌ Could not get local timezone: $e. Defaulting to UTC.");
-        tz.setLocalLocation(tz.UTC);
-      }
-    }
-
-    if (!kIsWeb && Platform.isAndroid) {
-      await _createNotificationChannel();
-    }
-
-    const androidSettings = AndroidInitializationSettings('@mipmap/ic_launcher');
-    const iosSettings = DarwinInitializationSettings(
-      requestAlertPermission: true,
-      requestBadgePermission: true,
-      requestSoundPermission: true,
-    );
-    const webSettings = LinuxInitializationSettings(defaultActionName: 'Open');
-
-    final initSettings = InitializationSettings(
-      android: androidSettings,
-      iOS: iosSettings,
-      linux: webSettings,
-    );
-
-    await _plugin.initialize(
-      initSettings,
-      onDidReceiveNotificationResponse: (NotificationResponse response) async {
-        if (response.payload == null) return;
-        try {
-          final Map<String, dynamic> data = (jsonDecode(response.payload!)) is Map
-              ? Map<String, dynamic>.from(jsonDecode(response.payload!))
-              : <String, dynamic>{};
-          final nid = data['notificationId'] is int ? data['notificationId'] as int : null;
-          if (nid != null) {
-            acknowledgeNotification(nid);
-          }
-          await _deliverPayload(data);
-        } catch (e) {
-          print("Error parsing notification payload from platform: $e");
-        }
-      },
-    );
-
-    if (!kIsWeb && Platform.isAndroid) {
-      final androidImplementation = _plugin.resolvePlatformSpecificImplementation<AndroidFlutterLocalNotificationsPlugin>();
-      if (androidImplementation != null) {
-        try {
-          await androidImplementation.requestNotificationsPermission();
-        } catch (e) {
-          print("⚠️ Notification permission request failed: $e");
-        }
-        try {
-          await androidImplementation.requestExactAlarmsPermission();
-        } catch (_) {}
-      }
-    }
-
-    print('🔔 NotificationService initialized (system notifications ${useSystemNotifications ? "ENABLED" : "DISABLED"})');
+    if (kDebugMode) print('NotificationService initialized (in-app only)');
+    // Nothing to initialize for in-app timers
+    return;
   }
 
-  void setAppInForeground(bool isForeground) {
-    _isAppInForeground = isForeground;
-    print('🔁 NotificationService: appInForeground=$_isAppInForeground');
-  }
-
-  void setUseSystemNotifications(bool enabled) {
-    useSystemNotifications = enabled;
-    print('🔁 NotificationService: useSystemNotifications=$useSystemNotifications');
-  }
-
+  // --- Public API kept similar to previous ---
   void triggerNotification(Map<String, dynamic> payload) {
     final Map<String, dynamic> copy = Map<String, dynamic>.from(payload);
-    if (copy['notificationId'] == null) {
-      copy['notificationId'] = DateTime.now().millisecondsSinceEpoch.remainder(1000000000);
-    }
-    if (copy['reminderId'] == null) {
-      copy['reminderId'] = copy['id'] ?? 'ad-hoc-${copy['notificationId']}';
-    }
+    copy['notificationId'] ??= DateTime.now().millisecondsSinceEpoch.remainder(1000000000);
+    copy['reminderId'] ??= copy['id'] ?? 'ad-hoc-${copy['notificationId']}';
     _deliverPayload(copy);
   }
 
-  Future<void> debugCheckPendingNotifications() async {
-    if (!useSystemNotifications) {
-      print("🔍 debugCheckPendingNotifications: system notifications are disabled.");
-      return;
-    }
-    try {
-      final pending = await _plugin.pendingNotificationRequests();
-      print("🔍 Pending system notifications: ${pending.length}");
-      for (var p in pending) {
-        print("   ID:${p.id} Title:${p.title} Body:${p.body}");
-      }
-    } catch (e) {
-      print("🔍 debugCheckPendingNotifications failed: $e");
-    }
-  }
-
+  /// Schedule an in-app delivery only.
   Future<void> scheduleReminder({
     required int id,
     required String title,
     required String body,
     required DateTime scheduledTime,
     required Map<String, dynamic> payload,
-    DateTimeComponents? matchDateTimeComponents,
     bool isAlarm = true,
+    bool persistent = false,
   }) async {
+    // Normalize payload and ensure ids
     final Map<String, dynamic> payloadCopy = Map<String, dynamic>.from(payload);
     payloadCopy['notificationId'] = id;
     payloadCopy['reminderId'] = payloadCopy['reminderId'] ?? payloadCopy['id'];
 
-    final bool shouldScheduleSystem = useSystemNotifications && (!_isAppInForeground || !preferInAppWhenForeground);
+    // Cancel any existing active timer for this id to avoid duplicates
+    _activeTimers[id]?.cancel();
+    _activeTimers.remove(id);
 
-    if (shouldScheduleSystem && !kIsWeb) {
-      try {
-        var tzScheduledTime = tz.TZDateTime.from(scheduledTime, tz.local);
-        final now = tz.TZDateTime.now(tz.local);
-        if (tzScheduledTime.isBefore(now)) tzScheduledTime = now.add(const Duration(seconds: 5));
-
-        await _plugin.zonedSchedule(
-          id,
-          title,
-          body,
-          tzScheduledTime,
-          NotificationDetails(
-            android: AndroidNotificationDetails(
-              _channelId,
-              _channelName,
-              channelDescription: 'High priority notifications for medication',
-              importance: isAlarm ? Importance.max : Importance.high,
-              priority: isAlarm ? Priority.max : Priority.high,
-              category: isAlarm ? AndroidNotificationCategory.alarm : AndroidNotificationCategory.status,
-              fullScreenIntent: isAlarm,
-              playSound: true,
-              enableVibration: true,
-              visibility: NotificationVisibility.public,
-              styleInformation: BigTextStyleInformation(body),
-            ),
-            iOS: DarwinNotificationDetails(
-              presentAlert: true,
-              presentSound: true,
-              presentBanner: true,
-              interruptionLevel: isAlarm ? InterruptionLevel.timeSensitive : InterruptionLevel.active,
-              sound: 'default',
-            ),
-          ),
-          uiLocalNotificationDateInterpretation: UILocalNotificationDateInterpretation.absoluteTime,
-          androidScheduleMode: AndroidScheduleMode.exactAllowWhileIdle,
-          matchDateTimeComponents: matchDateTimeComponents,
-          payload: jsonEncode(payloadCopy),
-        );
-        print("🔔 Scheduled system notification ID:$id at $scheduledTime");
-      } catch (e) {
-        print("❌ Error scheduling system notification ID:$id : $e");
-      }
-    } else {
-      print("ℹ️ Skipped system schedule for ID:$id (shouldScheduleSystem=$shouldScheduleSystem)");
+    // If already acknowledged, don't schedule
+    if (_acknowledgedNotifications.contains(id)) {
+      if (kDebugMode) print('scheduleReminder: id $id already acknowledged — skipping scheduling');
+      return;
     }
 
-    final bool scheduleInAppTimer = (_isAppInForeground || !shouldScheduleSystem);
+    final Duration delay = scheduledTime.difference(DateTime.now());
+    if (delay.isNegative) {
+      // deliver immediately (but still dedupe)
+      await _deliverPayload(payloadCopy);
+      return;
+    }
 
-    if (isAlarm && !_acknowledgedNotifications.contains(id) && scheduleInAppTimer) {
-      final Duration realDuration = scheduledTime.difference(DateTime.now());
-      if (realDuration.isNegative) {
-        print("⚠️ Skipping in-app timer for past notification ID: $id");
+    // If caller set persistent and scheduledTime is near, we'll treat that as a request to show persistent
+    // in-app indicator. We won't call any system API here.
+    if (persistent && scheduledTime.isBefore(DateTime.now().add(const Duration(seconds: 5)))) {
+      if (kDebugMode) {
+        print('scheduleReminder: persistent requested — delivering in-app immediately for id:$id');
+      }
+      await _deliverPayload(payloadCopy);
+      return;
+    }
+
+    // We'll schedule delivery at (delay - small window) so UI can preview before exact time if needed.
+    final Duration timerDelay = delay > const Duration(seconds: 3)
+        ? delay - const Duration(seconds: 2)
+        : Duration.zero;
+
+    _activeTimers[id] = Timer(timerDelay, () async {
+      // double-check acknowledged
+      if (!_acknowledgedNotifications.contains(id)) {
+        await _deliverPayload(payloadCopy);
       } else {
-        final Duration timerDelay = realDuration > const Duration(seconds: 4)
-            ? realDuration - const Duration(seconds: 3)
-            : Duration.zero;
-
-        _activeTimers[id]?.cancel();
-        _activeTimers[id] = Timer(timerDelay, () async {
-          if (!_acknowledgedNotifications.contains(id)) {
-            if (shouldScheduleSystem && !kIsWeb) {
-              try {
-                await _plugin.cancel(id);
-                print("🔕 Cancelled system alarm ID:$id before in-app delivery");
-              } catch (e) {
-                print("⚠️ plugin.cancel failed for ID:$id : $e");
-              }
-            }
-            await _deliverPayload(payloadCopy);
-          } else {
-            print("✅ Skipping in-app timer for ID:$id - already acknowledged");
-          }
-          _activeTimers.remove(id);
-        });
-        print("⏱ In-app timer scheduled for ID:$id in ${timerDelay.inSeconds}s");
+        if (kDebugMode) print("Skipping in-app timer for ID:$id - already acknowledged");
       }
-    } else {
-      print("ℹ️ Not scheduling in-app timer for ID:$id (isAlarm=$isAlarm, acknowledged=${_acknowledgedNotifications.contains(id)}, scheduleInAppTimer=$scheduleInAppTimer)");
-    }
+      _activeTimers.remove(id);
+    });
+    if (kDebugMode) print("In-app timer scheduled for ID:$id in ${timerDelay.inSeconds}s");
   }
 
   Future<void> _deliverPayload(Map<String, dynamic> payload) async {
@@ -263,64 +114,80 @@ class NotificationService {
       final last = _recentlyDelivered[id];
       final now = DateTime.now();
       if (last != null && now.difference(last) <= _dedupeWindow) {
-        print("⛔ Skipping duplicate delivery for notificationId: $id (within ${_dedupeWindow.inSeconds}s)");
+        if (kDebugMode) print("Skipping duplicate delivery for notificationId: $id (within ${_dedupeWindow.inSeconds}s)");
         return;
       }
       _recentlyDelivered[id] = now;
+      // schedule removal after window + buffer
       Timer(_dedupeWindow + const Duration(seconds: 5), () {
         final l = _recentlyDelivered[id];
-        if (l != null && DateTime.now().difference(l) > _dedupeWindow) _recentlyDelivered.remove(id);
+        if (l != null && DateTime.now().difference(l) > _dedupeWindow) {
+          _recentlyDelivered.remove(id);
+        }
       });
     }
-    _onNotificationStream.add(payload);
+
+    // push to stream
+    if (!_onNotificationStream.isClosed) {
+      _onNotificationStream.add(Map<String, dynamic>.from(payload));
+      if (kDebugMode) print("Delivered in-app payload: ${jsonEncode(payload)}");
+    }
   }
 
   void acknowledgeNotification(int id) {
     _acknowledgedNotifications.add(id);
     _activeTimers[id]?.cancel();
     _activeTimers.remove(id);
-    print("✅ Notification $id acknowledged - in-app timer cancelled");
+    if (kDebugMode) print("Notification $id acknowledged - in-app timer cancelled");
   }
 
   Future<void> cancel(int id) async {
     acknowledgeNotification(id);
-    if (useSystemNotifications && !kIsWeb) {
-      try {
-        await _plugin.cancel(id);
-        print("🔕 System alarm cancelled for ID: $id");
-      } catch (e) {
-        print("⚠️ Error cancelling system alarm ID:$id : $e");
-      }
-    }
+    // no external plugin to cancel
   }
 
   Future<void> cancelAll() async {
     _acknowledgedNotifications.clear();
     _activeTimers.forEach((_, t) => t.cancel());
     _activeTimers.clear();
-    if (useSystemNotifications && !kIsWeb) {
-      try {
-        await _plugin.cancelAll();
-        print("🔕 All system alarms cancelled");
-      } catch (e) {
-        print("⚠️ cancelAll plugin failed: $e");
-      }
-    }
   }
 
-  Future<void> _createNotificationChannel() async {
-    const AndroidNotificationChannel channel = AndroidNotificationChannel(
-      _channelId,
-      _channelName,
-      description: 'High priority notifications for medication',
-      importance: Importance.max,
-      playSound: true,
-      enableVibration: true,
-      ledColor: Color(0xFF2E96B2),
-    );
-
-    await _plugin
-        .resolvePlatformSpecificImplementation<AndroidFlutterLocalNotificationsPlugin>()
-        ?.createNotificationChannel(channel);
+  // Clean shutdown (optional)
+  Future<void> disposeService() async {
+    await cancelAll();
+    try {
+      await _onNotificationStream.close();
+      await _persistentController.close();
+    } catch (_) {}
   }
+
+  // --- Persistent in-app "notification" API ---
+  Future<void> showPersistentNotification({
+    required int id,
+    required String title,
+    required String body,
+    Map<String, dynamic>? payload,
+    bool isAlarm = false,
+  }) async {
+    final Map<String, dynamic> effective = {
+      'notificationId': id,
+      'title': title,
+      'body': body,
+      'payload': payload ?? {},
+      'isAlarm': isAlarm,
+      'timestamp': DateTime.now().toIso8601String(),
+    };
+
+    _persistentNotifications[id] = effective;
+    // emit a copy to avoid mutation surprises downstream
+    _persistentController.add(Map<int, Map<String, dynamic>>.from(_persistentNotifications));
+    if (kDebugMode) print("Persistent (in-app) notification shown ID:$id");
+  }
+
+  Future<void> cancelPersistentNotification(int id) async {
+    _persistentNotifications.remove(id);
+    _persistentController.add(Map<int, Map<String, dynamic>>.from(_persistentNotifications));
+    if (kDebugMode) print("Persistent (in-app) notification cancelled ID:$id");
+  }
+
 }
