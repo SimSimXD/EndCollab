@@ -73,7 +73,7 @@ void main() async {
   try {
     await OneSignalService.initialize(
       appId: 'c580cc95-afb9-49aa-a898-74e1120cf190', // Your OneSignal App ID
-      restApiKey: 'os_v2_app_ywamzfnpxfe2vkeyotqredhrsdkxj3adjm4er2ev5cxgtaawrxbj2fnrmtlixgb7v5xhniepjrvrtmyhcxsxhzrraeicfvqepfupkyi', // Your REST API Key
+      restApiKey: 'os_v2_app_ywamzfnpxfe2vkeyotqredhrscntfsyl4rdu4p4qrdaspze24mat53p33n7jvrelmmpuhmceq2uyqid72vvcd3dziktbbnm6ig2ykai', // Your REST API Key
     );
     print('✅ OneSignalService initialised successfully');
   } catch (e) {
