@@ -94,28 +94,30 @@ class _HomePageState extends State<HomePage> with SingleTickerProviderStateMixin
     _listenToConnections(); // live updates
     _fetchReminders();
     _setupReminderListener();
-    _fetchAdherenceLogs();
+    _setupAdherenceListener(); // Real-time adherence log updates
     _ensureFCMTokenSaved(); // Ensure FCM token is saved after login
   }
 
-  Future<void> _fetchAdherenceLogs() async {
-    try {
-      final start = DateTime(_selectedDate.year, _selectedDate.month, _selectedDate.day);
-      final end = start.add(Duration(days: 1)).subtract(Duration(milliseconds: 1));
+  void _setupAdherenceListener() {
+    // Cancel existing subscription if any
+    _adherenceSubscription?.cancel();
+    
+    final start = DateTime(_selectedDate.year, _selectedDate.month, _selectedDate.day);
+    final end = start.add(Duration(days: 1)).subtract(Duration(milliseconds: 1));
 
-      final logs = await _reminderRepo.getAdherenceLogs(
-        startDate: start,
-        endDate: end,
-        userId: widget.targetUserId,
-      );
+    _adherenceSubscription = _reminderRepo.getAdherenceLogsStream(
+      startDate: start,
+      endDate: end,
+      userId: widget.targetUserId,
+    ).listen((logs) {
       if (mounted) {
         setState(() {
           _dailyLogs = logs;
           _loadingLogs = false;
         });
       }
-    } catch (e) {
-      print("Error fetching adherence logs: $e");
+    }, onError: (e) {
+      print("Error in adherence logs stream: $e");
       if (mounted) setState(() => _loadingLogs = false);
     });
   }
@@ -936,7 +938,7 @@ class _HomePageState extends State<HomePage> with SingleTickerProviderStateMixin
                   setState(() {
                     _selectedDate = _today.add(Duration(days: (page - 1000) * 7));
                   });
-                  _listenToAdherenceLogs();
+                  _setupAdherenceListener();
                 },
                 itemBuilder: (context, pageIndex) {
                   final referenceDate = _today.add(
@@ -975,7 +977,7 @@ class _HomePageState extends State<HomePage> with SingleTickerProviderStateMixin
                               child: GestureDetector(
                                 onTap: () {
                                   setState(() => _selectedDate = date);
-                                    _listenToAdherenceLogs();
+                                    _setupAdherenceListener();
                                 },
                                 child: Column(
                                   children: [

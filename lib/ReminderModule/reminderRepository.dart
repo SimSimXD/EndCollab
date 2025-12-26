@@ -276,6 +276,34 @@ class ReminderRepository {
     }
   }
 
+  /// Stream-based API for adherence logs - provides real-time updates
+  Stream<List<AdherenceLog>> getAdherenceLogsStream({DateTime? startDate, DateTime? endDate, String? userId}) {
+    final uid = userId ?? _userId;
+    if (uid == null) return const Stream.empty();
+    
+    try {
+      Query query = _firestore
+          .collection('users')
+          .doc(uid)
+          .collection('adherenceLogs')
+          .orderBy('createdAt', descending: true);
+
+      if (startDate != null) {
+        query = query.where('createdAt', isGreaterThanOrEqualTo: Timestamp.fromDate(startDate));
+      }
+      if (endDate != null) {
+        query = query.where('createdAt', isLessThanOrEqualTo: Timestamp.fromDate(endDate));
+      }
+
+      return query.snapshots().map((snap) => 
+        snap.docs.map((d) => AdherenceLog.fromMap(d.data() as Map<String, dynamic>, d.id)).toList()
+      );
+    } catch (e) {
+      print("getAdherenceLogsStream error: $e");
+      return const Stream.empty();
+    }
+  }
+
   Future<void> decreaseMedicationStock(String reminderId) async {
     try {
       // Load reminder -> medicationId -> amountTaken
