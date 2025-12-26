@@ -178,23 +178,12 @@ class _HydrationBadgePageState extends State<HydrationBadgePage> {
       }
 
       if (shouldReset) {
-        // Only reset daily intake if it's a new day
-        // Don't update streak here - it should only be updated when goal is met/missed
         print("🔄 New day detected in badge page");
-
-        // Note: We don't reset intake or streak here because the HydrationTrackerPage
-        // already handles this. We just update our local state to match
         if (mounted) {
-          // Refresh data to get current state
+
           await _loadData();
         }
       }
-
-      // Important: Streak should only be reset when:
-      // 1. It's a new day AND
-      // 2. The user didn't meet their goal yesterday AND
-      // 3. They had a streak going
-      // But this logic should be consistent with HydrationTrackerPage
 
     } catch (e) {
       print('Error checking streak: $e');
@@ -794,7 +783,7 @@ class _HydrationBadgePageState extends State<HydrationBadgePage> {
             ),
             child: SafeArea(
               child: Padding(
-                padding: const EdgeInsets.fromLTRB(20, 20, 20, 30),
+                padding: const EdgeInsets.fromLTRB(16, 12, 16, 10),
                 child: Column(
                   children: [
                     // Back Button and Title
@@ -857,14 +846,13 @@ class _HydrationBadgePageState extends State<HydrationBadgePage> {
                     ),
                     SizedBox(height: 8),
 
-                    // Debug Info (you can remove this after testing)
                     Padding(
                       padding: const EdgeInsets.only(bottom: 8),
                       child: Text(
                         "Current: $_currentIntake ml | Goal: $_dailyGoal ml | Streak: $_hydrationStreak days",
                         style: TextStyle(
                           color: Colors.white.withOpacity(0.8),
-                          fontSize: 13,
+                          fontSize: 12,
                         ),
                       ),
                     ),

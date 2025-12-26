@@ -1,6 +1,11 @@
 import 'dart:io';
+import 'dart:typed_data';
+import 'dart:ui' as ui;
 import 'package:flutter/material.dart';
+import 'package:flutter/rendering.dart';
 import 'package:syncfusion_flutter_charts/charts.dart';
+import 'package:path_provider/path_provider.dart';
+import 'package:share_plus/share_plus.dart';
 import 'medicationModel.dart';
 import 'package:pdf/widgets.dart' as pw;
 import 'package:pdf/pdf.dart';
@@ -28,9 +33,9 @@ class _MedicationReportPageState extends State<MedicationReportPage> with Single
   String _selectedCategory = 'All';
   String _searchQuery = '';
   String _selectedForm = 'All';
-  DateTimeRange? _selectedDateRange;
   final TextEditingController _searchController = TextEditingController();
   final ScrollController _scrollController = ScrollController();
+  final GlobalKey _repaintKey = GlobalKey();
 
   @override
   void initState() {
@@ -60,13 +65,21 @@ class _MedicationReportPageState extends State<MedicationReportPage> with Single
         // Status Filter
         bool statusCondition = true;
         if (_stockStatusFilter == 'Critical') {
-            statusCondition = med.stock <= (med.refillThreshold * 0.5) && med.stock > 0;
+            statusCondition = med.stock <= (med.refillThreshold * 0.5) && med.stock > 0 && !med.suspended;
         } else if (_stockStatusFilter == 'Low') {
-            statusCondition = med.stock <= med.refillThreshold && med.stock > (med.refillThreshold * 0.5);
+            statusCondition = med.stock <= med.refillThreshold && med.stock > (med.refillThreshold * 0.5) && !med.suspended;
         } else if (_stockStatusFilter == 'Good') {
-            statusCondition = med.stock > med.refillThreshold;
+            statusCondition = med.stock > med.refillThreshold && !med.suspended;
         } else if (_stockStatusFilter == 'Out of Stock') {
-            statusCondition = med.stock == 0;
+            statusCondition = med.stock == 0 && !med.suspended;
+        } else if (_stockStatusFilter == 'Suspended') {
+            statusCondition = med.suspended;
+        } else {
+            // Default (All): Hide suspended unless specifically filtrating for them? 
+            // Usually "All" includes everything, but user said "filtering total, low, and suspended".
+            // If we have a suspended filter, then All should probably mean All Active?
+            // Let's stick to showing active only in All if they want a separate suspended filter.
+            statusCondition = !med.suspended;
         }
 
         // Form Filter
@@ -81,24 +94,7 @@ class _MedicationReportPageState extends State<MedicationReportPage> with Single
             med.name.toLowerCase().contains(_searchQuery.toLowerCase()) ||
             (med.genericName?.toLowerCase().contains(_searchQuery.toLowerCase()) ?? false);
 
-        // Date Filter (based on inventory history or intake history if needed, 
-        // but usually for report we might filter medications created/updated in range 
-        // or just medications that have activity in that range)
-        // For now, let's filter medications that had ANY inventory activity in the range if specified
-        bool dateCondition = true;
-        if (_selectedDateRange != null) {
-          dateCondition = med.inventoryHistory.any((history) {
-            final date = history['date'] as DateTime;
-            return date.isAfter(_selectedDateRange!.start.subtract(const Duration(days: 1))) && 
-                   date.isBefore(_selectedDateRange!.end.add(const Duration(days: 1)));
-          }) || med.suspensionHistory.any((history) {
-            final date = history['date'] as DateTime;
-            return date.isAfter(_selectedDateRange!.start.subtract(const Duration(days: 1))) && 
-                   date.isBefore(_selectedDateRange!.end.add(const Duration(days: 1)));
-          });
-        }
-            
-        return statusCondition && categoryCondition && searchCondition && dateCondition && formCondition;
+        return statusCondition && categoryCondition && searchCondition && formCondition;
       }).toList();
   }
 
@@ -127,11 +123,12 @@ class _MedicationReportPageState extends State<MedicationReportPage> with Single
   @override
   Widget build(BuildContext context) {
     final totalMeds = widget.medications.length;
-    final lowStockCount = widget.medications
-        .where((m) => m.stock <= m.refillThreshold && m.stock > 0)
-        .length;
-    final outOfStockCount = widget.medications.where((m) => m.stock == 0).length;
-    final goodStockCount = totalMeds - lowStockCount - outOfStockCount;
+    final activeMedsCount = widget.medications.where((m) => !m.suspended).length;
+    final suspendedCount = widget.medications.where((m) => m.suspended).length;
+    final criticalStockCount = widget.medications.where((m) => m.stock <= (m.refillThreshold * 0.5) && m.stock > 0 && !m.suspended).length;
+    final lowStockCount = widget.medications.where((m) => m.stock <= m.refillThreshold && m.stock > (m.refillThreshold * 0.5) && !m.suspended).length;
+    final outOfStockCount = widget.medications.where((m) => m.stock == 0 && !m.suspended).length;
+    final goodStockCount = activeMedsCount - criticalStockCount - lowStockCount - outOfStockCount;
 
     // Category distribution - calculate from ALL medications for a stable chart baseline
     final categoryCounts = <String, int>{};
@@ -146,28 +143,7 @@ class _MedicationReportPageState extends State<MedicationReportPage> with Single
       }
     }
 
-    // New activity metrics for date range
-    int medsWithInventoryUpdate = 0;
-    int medsWithSuspension = 0;
-    
-    if (_selectedDateRange != null) {
-      medsWithInventoryUpdate = widget.medications.where((med) => 
-        med.inventoryHistory.any((h) {
-          final d = h['date'] as DateTime;
-          return d.isAfter(_selectedDateRange!.start.subtract(const Duration(days: 1))) && 
-                 d.isBefore(_selectedDateRange!.end.add(const Duration(days: 1)));
-        })
-      ).length;
-      
-      medsWithSuspension = widget.medications.where((med) => 
-        med.suspensionHistory.any((h) {
-          final hDate = h['date'] as DateTime;
-          return (h['action'] == 'suspend' || h['action'] == 'recover') && 
-                 hDate.isAfter(_selectedDateRange!.start.subtract(const Duration(days: 1))) && 
-                 hDate.isBefore(_selectedDateRange!.end.add(const Duration(days: 1)));
-        })
-      ).length;
-    }
+    // Final assembly logic
 
     return Scaffold(
         backgroundColor: const Color(0xFFF8FAFB),
@@ -198,8 +174,7 @@ class _MedicationReportPageState extends State<MedicationReportPage> with Single
             Builder(builder: (context) {
               final hasActiveFilters = _stockStatusFilter != 'All' || 
                                      _selectedCategory != 'All' || 
-                                     _selectedForm != 'All' || 
-                                     _selectedDateRange != null;
+                                     _selectedForm != 'All';
               return Padding(
                 padding: const EdgeInsets.only(top: 20),
                 child: _buildModernActionBadge(
@@ -213,7 +188,7 @@ class _MedicationReportPageState extends State<MedicationReportPage> with Single
             Padding(
               padding: const EdgeInsets.only(top: 20),
               child: _buildModernActionBadge(
-                icon: Icons.share_rounded,
+                icon: Icons.file_download_rounded,
                 onTap: _exportReport,
                 isPrimary: true,
               ),
@@ -299,12 +274,18 @@ class _MedicationReportPageState extends State<MedicationReportPage> with Single
               // Analytics Tab
               SingleChildScrollView(
                 padding: const EdgeInsets.fromLTRB(20, 10, 20, 40),
-                child: Column(
-                  children: [
-                    _buildDashboard(totalMeds, lowStockCount, outOfStockCount),
-                    const SizedBox(height: 24),
-                    _buildAnalyticsSection(totalMeds, lowStockCount, outOfStockCount, goodStockCount, categoryCounts, medsWithInventoryUpdate, medsWithSuspension),
-                  ],
+                child: RepaintBoundary(
+                  key: _repaintKey,
+                  child: Container(
+                    color: Colors.white,
+                    child: Column(
+                      children: [
+                        _buildDashboard(totalMeds, lowStockCount, outOfStockCount),
+                        const SizedBox(height: 24),
+                        _buildAnalyticsSection(totalMeds, lowStockCount, outOfStockCount, goodStockCount, criticalStockCount, suspendedCount, categoryCounts),
+                      ],
+                    ),
+                  ),
                 ),
               ),
               // Details Tab
@@ -316,44 +297,17 @@ class _MedicationReportPageState extends State<MedicationReportPage> with Single
   }
 
   Widget _buildAnalyticsSection(
-      int totalMeds,
-      int lowStockCount,
-      int outOfStockCount,
-      int goodStockCount,
-      Map<String, int> categoryCounts,
-      int inventoryInRange,
-      int suspensionsInRange
-      ) {
+    int totalMeds,
+    int lowStockCount,
+    int outOfStockCount,
+    int goodStockCount,
+    int criticalStockCount,
+    int suspendedCount,
+    Map<String, int> categoryCounts,
+  ) {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        const SizedBox(height: 10),
-        if (_selectedDateRange != null) ...[
-          _buildSectionTitle(AppLocalizations.of(context)!.translate('activity_summary'), Icons.history_edu_rounded),
-          const SizedBox(height: 16),
-          Row(
-            children: [
-              Expanded(
-                child: _buildSimpleStatCard(
-                  AppLocalizations.of(context)!.translate('inventory_updates'),
-                  inventoryInRange.toString(),
-                  Icons.inventory_2_outlined,
-                  const Color(0xFF2E96B2),
-                ),
-              ),
-              const SizedBox(width: 16),
-              Expanded(
-                child: _buildSimpleStatCard(
-                  AppLocalizations.of(context)!.translate('status_changes'),
-                  suspensionsInRange.toString(),
-                  Icons.rule_rounded,
-                  Colors.deepPurple,
-                ),
-              ),
-            ],
-          ),
-          const SizedBox(height: 16),
-        ],
         const SizedBox(height: 32),
         _buildSectionTitle(AppLocalizations.of(context)!.translate('inventory_insights'), Icons.insights_outlined),
         const SizedBox(height: 4),
@@ -369,7 +323,7 @@ class _MedicationReportPageState extends State<MedicationReportPage> with Single
           ),
         ),
         const SizedBox(height: 16),
-        _buildStockStatusCard(goodStockCount, lowStockCount, outOfStockCount, totalMeds),
+        _buildStockStatusCard(goodStockCount, lowStockCount, criticalStockCount, outOfStockCount, suspendedCount, widget.medications.length),
         const SizedBox(height: 16),
         _buildCategoryChartCard(categoryCounts),
         const SizedBox(height: 32),
@@ -388,7 +342,7 @@ class _MedicationReportPageState extends State<MedicationReportPage> with Single
   }
 
   Widget _buildAttentionList() {
-    final attentionMeds = widget.medications.where((m) => m.stock <= m.refillThreshold).toList();
+    final attentionMeds = widget.medications.where((m) => m.stock <= m.refillThreshold && !m.suspended).toList();
     attentionMeds.sort((a, b) => (a.stock / a.refillThreshold).compareTo(b.stock / b.refillThreshold));
 
     return Column(
@@ -466,7 +420,7 @@ class _MedicationReportPageState extends State<MedicationReportPage> with Single
     );
   }
 
-  Widget _buildStockStatusCard(int good, int low, int critical, int total) {
+  Widget _buildStockStatusCard(int good, int low, int critical, int outOfStock, int suspended, int total) {
     return Container(
       padding: EdgeInsets.all(16),
       decoration: BoxDecoration(
@@ -521,7 +475,7 @@ class _MedicationReportPageState extends State<MedicationReportPage> with Single
                 PieSeries<ChartData, String>(
                   onPointTap: (ChartPointDetails details) {
                     if (details.pointIndex != null) {
-                      final statusFilters = ['Good', 'Low', 'Critical'];
+                      final statusFilters = ['Good', 'Low', 'Critical', 'Out of Stock', 'Suspended'];
                       setState(() {
                         _stockStatusFilter = statusFilters[details.pointIndex!];
                         _selectedCategory = 'All'; // Clear category filter to avoid mixing
@@ -535,6 +489,8 @@ class _MedicationReportPageState extends State<MedicationReportPage> with Single
                     ChartData(AppLocalizations.of(context)!.translate('status_good'), good, Color(0xFF10B981)),
                     ChartData(AppLocalizations.of(context)!.translate('status_low'), low, Color(0xFFF59E0B)),
                     ChartData(AppLocalizations.of(context)!.translate('status_critical'), critical, Color(0xFFEF4444)),
+                    ChartData(AppLocalizations.of(context)!.translate('out_of_stock'), outOfStock, Colors.grey[800]!),
+                    ChartData(AppLocalizations.of(context)!.translate('suspended'), suspended, Colors.blueGrey[400]!),
                   ],
                   xValueMapper: (ChartData data, _) => data.x,
                   yValueMapper: (ChartData data, _) => data.y,
@@ -726,6 +682,8 @@ class _MedicationReportPageState extends State<MedicationReportPage> with Single
       if (_stockStatusFilter == 'Critical') statusLoc = AppLocalizations.of(context)!.translate('status_critical');
       else if (_stockStatusFilter == 'Low') statusLoc = AppLocalizations.of(context)!.translate('status_low');
       else if (_stockStatusFilter == 'Good') statusLoc = AppLocalizations.of(context)!.translate('status_good');
+      else if (_stockStatusFilter == 'Out of Stock') statusLoc = AppLocalizations.of(context)!.translate('out_of_stock');
+      else if (_stockStatusFilter == 'Suspended') statusLoc = AppLocalizations.of(context)!.translate('suspended');
       
       filters.add(AppLocalizations.of(context)!.translate('filter_description_status').replaceAll('{status}', statusLoc));
     }
@@ -734,9 +692,6 @@ class _MedicationReportPageState extends State<MedicationReportPage> with Single
     }
     if (_selectedForm != 'All') {
       filters.add(_selectedForm);
-    }
-    if (_selectedDateRange != null) {
-      filters.add("${_selectedDateRange!.start.day}/${_selectedDateRange!.start.month} - ${_selectedDateRange!.end.day}/${_selectedDateRange!.end.month}");
     }
     return filters.join(' • ');
   }
@@ -747,7 +702,6 @@ class _MedicationReportPageState extends State<MedicationReportPage> with Single
       _selectedCategory = 'All';
       _selectedForm = 'All';
       _searchQuery = '';
-      _selectedDateRange = null;
       filteredMedications = widget.medications;
     });
   }
@@ -825,7 +779,6 @@ class _MedicationReportPageState extends State<MedicationReportPage> with Single
     String tempStockFilter = _stockStatusFilter;
     String tempFormFilter = _selectedForm;
     String tempCategoryFilter = _selectedCategory;
-    DateTimeRange? tempDateRange = _selectedDateRange;
 
     showModalBottomSheet(
       context: context,
@@ -862,7 +815,6 @@ class _MedicationReportPageState extends State<MedicationReportPage> with Single
                           tempStockFilter = 'All';
                           tempFormFilter = 'All';
                           tempCategoryFilter = 'All';
-                          tempDateRange = null;
                         });
                       },
                       child: Text(
@@ -887,7 +839,7 @@ class _MedicationReportPageState extends State<MedicationReportPage> with Single
                       Wrap(
                         spacing: 8,
                         runSpacing: 8,
-                        children: ['All', 'Good', 'Low', 'Critical', 'Out of Stock'].map((status) {
+                        children: ['All', 'Good', 'Low', 'Critical', 'Out of Stock', 'Suspended'].map((status) {
                           final isSelected = tempStockFilter == status;
                           String display = status;
                           if (status == 'All') display = AppLocalizations.of(context)!.translate('all_medication');
@@ -895,6 +847,7 @@ class _MedicationReportPageState extends State<MedicationReportPage> with Single
                           else if (status == 'Low') display = AppLocalizations.of(context)!.translate('status_low');
                           else if (status == 'Critical') display = AppLocalizations.of(context)!.translate('status_critical');
                           else if (status == 'Out of Stock') display = AppLocalizations.of(context)!.translate('out_of_stock');
+                          else if (status == 'Suspended') display = AppLocalizations.of(context)!.translate('suspended');
 
                           return ChoiceChip(
                             label: Text(display),
@@ -947,59 +900,6 @@ class _MedicationReportPageState extends State<MedicationReportPage> with Single
                       ),
 
                       const SizedBox(height: 32),
-                      // Date Range
-                      _buildFilterLabel(AppLocalizations.of(context)!.translate('filter_by_date_range')),
-                      const SizedBox(height: 12),
-                      InkWell(
-                        onTap: () async {
-                          final DateTimeRange? picked = await showDateRangePicker(
-                            context: context,
-                            firstDate: DateTime(2020),
-                            lastDate: DateTime.now().add(const Duration(days: 365)),
-                            initialDateRange: tempDateRange,
-                            builder: (context, child) => Theme(
-                              data: Theme.of(context).copyWith(
-                                colorScheme: ColorScheme.light(
-                                  primary: const Color(0xFF2E96B2),
-                                  onPrimary: Colors.white,
-                                  onSurface: Colors.grey[800]!,
-                                ),
-                              ),
-                              child: child!,
-                            ),
-                          );
-                          if (picked != null) setSheetState(() => tempDateRange = picked);
-                        },
-                        borderRadius: BorderRadius.circular(16),
-                        child: Container(
-                          padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 14),
-                          decoration: BoxDecoration(
-                            color: const Color(0xFF2E96B2).withOpacity(0.05),
-                            borderRadius: BorderRadius.circular(16),
-                            border: Border.all(color: const Color(0xFF2E96B2).withOpacity(0.15)),
-                          ),
-                          child: Row(
-                            children: [
-                              const Icon(Icons.calendar_today_rounded, size: 18, color: Color(0xFF2E96B2)),
-                              const SizedBox(width: 12),
-                              Expanded(
-                                child: Text(
-                                  tempDateRange == null 
-                                    ? AppLocalizations.of(context)!.translate('select_date_range')
-                                    : "${tempDateRange!.start.day}/${tempDateRange!.start.month}/${tempDateRange!.start.year} - ${tempDateRange!.end.day}/${tempDateRange!.end.month}/${tempDateRange!.end.year}",
-                                  style: TextStyle(
-                                    fontSize: 14, 
-                                    color: tempDateRange == null ? Colors.grey[500] : const Color(0xFF2E96B2),
-                                    fontWeight: tempDateRange == null ? FontWeight.normal : FontWeight.w700,
-                                  ),
-                                ),
-                              ),
-                            ],
-                          ),
-                        ),
-                      ),
-
-                      const SizedBox(height: 32),
                       // Categories
                       _buildFilterLabel(AppLocalizations.of(context)!.translate('filtered_by_category')),
                       const SizedBox(height: 12),
@@ -1048,7 +948,6 @@ class _MedicationReportPageState extends State<MedicationReportPage> with Single
                         _stockStatusFilter = tempStockFilter;
                         _selectedForm = tempFormFilter;
                         _selectedCategory = tempCategoryFilter;
-                        _selectedDateRange = tempDateRange;
                       });
                       _applyFilters();
                       Navigator.pop(context);
@@ -1086,52 +985,6 @@ class _MedicationReportPageState extends State<MedicationReportPage> with Single
     );
   }
 
-  Widget _buildSimpleStatCard(String label, String value, IconData icon, Color color) {
-    return Container(
-      padding: const EdgeInsets.all(16),
-      decoration: BoxDecoration(
-        color: Colors.white,
-        borderRadius: BorderRadius.circular(16),
-        boxShadow: [
-          BoxShadow(
-            color: Colors.black.withOpacity(0.05),
-            blurRadius: 10,
-            offset: const Offset(0, 4),
-          ),
-        ],
-      ),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Container(
-            padding: const EdgeInsets.all(8),
-            decoration: BoxDecoration(
-              color: color.withOpacity(0.1),
-              shape: BoxShape.circle,
-            ),
-            child: Icon(icon, color: color, size: 20),
-          ),
-          const SizedBox(height: 12),
-          Text(
-            value,
-            style: const TextStyle(
-              fontSize: 24,
-              fontWeight: FontWeight.bold,
-              color: Color(0xFF1A1A1A),
-            ),
-          ),
-          Text(
-            label,
-            style: TextStyle(
-              fontSize: 12,
-              color: Colors.grey[600],
-              fontWeight: FontWeight.w500,
-            ),
-          ),
-        ],
-      ),
-    );
-  }
   // ---------------- NEW MEDICATION LIST SECTION ----------------
   void _ensureScrollToTop() {
     // Scroll inner list to top
@@ -1524,13 +1377,6 @@ class _MedicationReportPageState extends State<MedicationReportPage> with Single
                           med.name,
                           style: const TextStyle(fontSize: 22, fontWeight: FontWeight.w900, color: Color(0xFF1F2937)),
                         ),
-                        Builder(builder: (context) {
-                          final totalUnits = med.inventoryHistory.fold(0.0, (sum, item) => sum + (item['change'] as num).abs());
-                          return Text(
-                            "${med.inventoryHistory.length} ${AppLocalizations.of(context)!.translate('records_found')} • ${totalUnits.toStringAsFixed(totalUnits % 1 == 0 ? 0 : 1)} ${AppLocalizations.of(context)!.translate('total_units_affected')}",
-                            style: TextStyle(fontSize: 12, color: Colors.grey[500], fontWeight: FontWeight.w600),
-                          );
-                        }),
                       ],
                     ),
                   ),
@@ -2447,7 +2293,112 @@ class _MedicationReportPageState extends State<MedicationReportPage> with Single
     );
   }
 
+  Future<void> _captureAndShareImage() async {
+    try {
+      RenderRepaintBoundary? boundary = _repaintKey.currentContext?.findRenderObject() as RenderRepaintBoundary?;
+      if (boundary == null) return;
+      
+      // Use higher pixel ratio for better quality
+      ui.Image image = await boundary.toImage(pixelRatio: 3.0);
+      ByteData? byteData = await image.toByteData(format: ui.ImageByteFormat.png);
+      if (byteData == null) return;
+      Uint8List pngBytes = byteData.buffer.asUint8List();
+
+      final tempDir = await getTemporaryDirectory();
+      final String fileName = 'Medication_Report_${DateTime.now().millisecondsSinceEpoch}.png';
+      final file = File('${tempDir.path}/$fileName');
+      await file.writeAsBytes(pngBytes);
+
+      await Share.shareXFiles(
+        [XFile(file.path)], 
+        text: AppLocalizations.of(context)!.translate('inventory_report'),
+      );
+    } catch (e) {
+      debugPrint('Error capturing image: $e');
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(content: Text('Error saving image: $e')),
+        );
+      }
+    }
+  }
+
   Future<void> _exportReport() async {
+    showModalBottomSheet(
+      context: context,
+      shape: const RoundedRectangleBorder(
+        borderRadius: BorderRadius.vertical(top: Radius.circular(24)),
+      ),
+      builder: (BuildContext context) {
+        return Container(
+          padding: const EdgeInsets.symmetric(vertical: 24),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Container(
+                width: 40,
+                height: 4,
+                decoration: BoxDecoration(
+                  color: Colors.grey[300],
+                  borderRadius: BorderRadius.circular(2),
+                ),
+              ),
+              const SizedBox(height: 24),
+              Text(
+                AppLocalizations.of(context)!.translate('export_report_as'),
+                style: const TextStyle(
+                  fontSize: 18,
+                  fontWeight: FontWeight.w800,
+                  color: Color(0xFF1A1A1A),
+                ),
+              ),
+              const SizedBox(height: 24),
+              ListTile(
+                leading: Container(
+                  padding: const EdgeInsets.all(10),
+                  decoration: BoxDecoration(
+                    color: Colors.blue.withOpacity(0.1),
+                    shape: BoxShape.circle,
+                  ),
+                  child: const Icon(Icons.picture_as_pdf_rounded, color: Colors.blue),
+                ),
+                title: Text(
+                  AppLocalizations.of(context)!.translate('pdf_document'),
+                  style: const TextStyle(fontWeight: FontWeight.w700),
+                ),
+                onTap: () {
+                  Navigator.pop(context);
+                  _generatePdf();
+                },
+              ),
+              const SizedBox(height: 8),
+              ListTile(
+                leading: Container(
+                  padding: const EdgeInsets.all(10),
+                  decoration: BoxDecoration(
+                    color: Colors.green.withOpacity(0.1),
+                    shape: BoxShape.circle,
+                  ),
+                  child: const Icon(Icons.image_rounded, color: Colors.green),
+                ),
+                title: Text(
+                  AppLocalizations.of(context)!.translate('image'),
+                  style: const TextStyle(fontWeight: FontWeight.w700),
+                ),
+                onTap: () {
+                  Navigator.pop(context);
+                  _captureAndShareImage();
+                },
+              ),
+              const SizedBox(height: 16),
+            ],
+          ),
+        );
+      },
+    );
+  }
+
+  Future<void> _generatePdf() async {
     // Show generating report dialog
     showDialog(
       context: context,
@@ -2585,11 +2536,7 @@ class _MedicationReportPageState extends State<MedicationReportPage> with Single
                     pw.Column(
                       crossAxisAlignment: pw.CrossAxisAlignment.end,
                       children: [
-                        if (_selectedDateRange != null)
-                          pw.Text(
-                            "${_selectedDateRange!.start.day}/${_selectedDateRange!.start.month}/${_selectedDateRange!.start.year} - ${_selectedDateRange!.end.day}/${_selectedDateRange!.end.month}/${_selectedDateRange!.end.year}",
-                            style: pw.TextStyle(fontWeight: pw.FontWeight.bold, fontSize: 10, color: PdfColors.grey700),
-                          ),
+                        // Removed date range display
                         pw.Text(
                           "${DateTime.now().day}/${DateTime.now().month}/${DateTime.now().year}",
                           style: pw.TextStyle(fontWeight: pw.FontWeight.bold),
@@ -2754,33 +2701,9 @@ class _MedicationReportPageState extends State<MedicationReportPage> with Single
                 style: pw.TextStyle(fontSize: 16, fontWeight: pw.FontWeight.bold),
               ),
               pw.SizedBox(height: 10),
-              ...filteredMedications.where((m) {
-                if (_selectedDateRange == null) return m.inventoryHistory.isNotEmpty || m.suspensionHistory.isNotEmpty;
-                return m.inventoryHistory.any((h) {
-                  final d = h['date'] as DateTime;
-                  return d.isAfter(_selectedDateRange!.start.subtract(const Duration(days: 1))) && 
-                         d.isBefore(_selectedDateRange!.end.add(const Duration(days: 1)));
-                }) || m.suspensionHistory.any((h) {
-                  final d = h['date'] as DateTime;
-                  return d.isAfter(_selectedDateRange!.start.subtract(const Duration(days: 1))) && 
-                         d.isBefore(_selectedDateRange!.end.add(const Duration(days: 1)));
-                });
-              }).map((med) {
-                final invHistory = _selectedDateRange == null 
-                  ? med.inventoryHistory.take(5).toList()
-                  : med.inventoryHistory.where((h) {
-                      final d = h['date'] as DateTime;
-                      return d.isAfter(_selectedDateRange!.start.subtract(const Duration(days: 1))) && 
-                             d.isBefore(_selectedDateRange!.end.add(const Duration(days: 1)));
-                    }).toList();
-
-                final suspHistory = _selectedDateRange == null 
-                  ? med.suspensionHistory.take(5).toList()
-                  : med.suspensionHistory.where((h) {
-                      final d = h['date'] as DateTime;
-                      return d.isAfter(_selectedDateRange!.start.subtract(const Duration(days: 1))) && 
-                             d.isBefore(_selectedDateRange!.end.add(const Duration(days: 1)));
-                    }).toList();
+              ...filteredMedications.where((m) => m.inventoryHistory.isNotEmpty || m.suspensionHistory.isNotEmpty).map((med) {
+                final invHistory = med.inventoryHistory.take(10).toList();
+                final suspHistory = med.suspensionHistory.take(10).toList();
 
                 // Sort all history by date descending
                 invHistory.sort((a, b) => (b['date'] as DateTime).compareTo(a['date'] as DateTime));

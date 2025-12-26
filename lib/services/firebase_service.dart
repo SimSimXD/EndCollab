@@ -36,6 +36,39 @@ class FirebaseService {
     }
   }
 
+  static Stream<List<Medication>> getMedicationsStream({String? userId}) {
+    final User? user = FirebaseAuth.instance.currentUser;
+    if (user == null) return Stream.value([]);
+    
+    final targetId = userId ?? user.uid;
+
+    final medsCollection = FirebaseFirestore.instance
+        .collection('users')
+        .doc(targetId)
+        .collection('medications');
+
+    return medsCollection.snapshots().map((snapshot) {
+      return snapshot.docs.map((doc) {
+        final data = doc.data();
+        
+        List<DateTime> intakeHistory = [];
+        if (data['intakeHistory'] != null) {
+          final timestamps = data['intakeHistory'] as List<dynamic>;
+          intakeHistory = timestamps.map((ts) {
+            if (ts is Timestamp) {
+              return ts.toDate();
+            }
+            return DateTime.now();
+          }).toList();
+        }
+
+        final medication = Medication.fromMap(data, doc.id);
+        medication.intakeHistory = intakeHistory;
+        return medication;
+      }).toList();
+    });
+  }
+
   static Future<List<Medication>> getMedicationsFromFirebase({String? userId}) async {
     try {
       final User? user = FirebaseAuth.instance.currentUser;

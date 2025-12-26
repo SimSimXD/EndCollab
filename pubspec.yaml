@@ -73,6 +73,7 @@ dependencies:
   flutter_localizations:
     sdk: flutter
   flutter_timezone: ^5.0.1
+  flutter_dotenv: ^6.0.0
 
 dev_dependencies:
   flutter_test:
@@ -95,6 +96,7 @@ flutter:
     - assets/data/foods.csv
     - assets/images/
     - assets/medications.json
+    - .env
 
   # The following line ensures that the Material Icons font is
   # included with your application, so that you can use the icons in

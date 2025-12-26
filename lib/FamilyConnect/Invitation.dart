@@ -25,6 +25,11 @@ class _InvitationScreenState extends State<InvitationScreen> {
   String? _currentUserId;
   bool _isLoading = false;
   String _accessLevel = 'view'; // 'view' or 'manage' - for caregivers
+  
+  // Error messages for each field
+  String? _nameError;
+  String? _phoneError;
+  String? _emailError;
 
   // Country code dropdown
   String _selectedCountryCode = '60'; // Default: Malaysia (+60)
@@ -367,7 +372,65 @@ class _InvitationScreenState extends State<InvitationScreen> {
       return;
     }
 
-    if (!_formKey.currentState!.validate()) {
+    // Manual validation since validators always return null to prevent layout shifts
+    bool isValid = true;
+    
+    // Validate name
+    if (_nameController.text.trim().isEmpty) {
+      setState(() {
+        _nameError = AppLocalizations.of(context)!.translate('name_required');
+      });
+      isValid = false;
+    } else if (_nameController.text.trim().length < 2) {
+      setState(() {
+        _nameError = AppLocalizations.of(context)!.translate('name_length_error');
+      });
+      isValid = false;
+    } else {
+      setState(() {
+        _nameError = null;
+      });
+    }
+    
+    // Validate phone
+    if (_phoneController.text.trim().isEmpty) {
+      setState(() {
+        _phoneError = AppLocalizations.of(context)!.translate('phone_required');
+      });
+      isValid = false;
+    } else {
+      final digitsOnly = _phoneController.text.replaceAll(RegExp(r'[^0-9]'), '');
+      if (!_isValidPhone(digitsOnly, _selectedCountryCode)) {
+        setState(() {
+          _phoneError = 'Please enter a valid phone number';
+        });
+        isValid = false;
+      } else {
+        setState(() {
+          _phoneError = null;
+        });
+      }
+    }
+    
+    // Validate email
+    if (_emailController.text.trim().isEmpty) {
+      setState(() {
+        _emailError = AppLocalizations.of(context)!.translate('email_required');
+      });
+      isValid = false;
+    } else if (!_isValidEmail(_emailController.text.trim())) {
+      setState(() {
+        _emailError = AppLocalizations.of(context)!.translate('email_invalid_format') ??
+            'Please enter a valid email address';
+      });
+      isValid = false;
+    } else {
+      setState(() {
+        _emailError = null;
+      });
+    }
+    
+    if (!isValid) {
       return;
     }
 
@@ -807,20 +870,20 @@ class _InvitationScreenState extends State<InvitationScreen> {
                         children: [
                           // Name Field
                           _buildNameField(),
-                          SizedBox(height: 16),
+                          SizedBox(height: 28),
 
                           // Phone Number Field with Country Code
                           _buildPhoneField(),
-                          SizedBox(height: 16),
+                          SizedBox(height: 28),
 
                           // Email Field
                           _buildEmailField(),
-                          SizedBox(height: 16),
+                          SizedBox(height: 28),
 
                           // Access Level Section (for caregivers only)
                           if (!isElderly) ...[
                             _buildAccessLevelSection(),
-                            SizedBox(height: 16),
+                            SizedBox(height: 28),
                           ],
 
                           // Send Button
@@ -900,29 +963,77 @@ class _InvitationScreenState extends State<InvitationScreen> {
               Icon(Icons.person, color: primaryColor, size: 22),
               SizedBox(width: 12),
               Expanded(
-                child: TextFormField(
-                  controller: _nameController,
-                  decoration: InputDecoration(
-                    hintText: AppLocalizations.of(context)!.translate('enter_full_name'),
-                    border: InputBorder.none,
-                    hintStyle: TextStyle(color: Colors.grey.shade500, fontSize: 16),
-                  ),
+                child: SizedBox(
+                  height: 56,
+                  child: TextFormField(
+                    controller: _nameController,
+                    decoration: InputDecoration(
+                      hintText: AppLocalizations.of(context)!.translate('enter_full_name'),
+                      border: InputBorder.none,
+                      enabledBorder: InputBorder.none,
+                      focusedBorder: InputBorder.none,
+                      errorBorder: InputBorder.none,
+                      focusedErrorBorder: InputBorder.none,
+                      disabledBorder: InputBorder.none,
+                      hintStyle: TextStyle(color: Colors.grey.shade500, fontSize: 16),
+                      errorStyle: TextStyle(height: 0, fontSize: 0),
+                      errorText: null,
+                      contentPadding: EdgeInsets.symmetric(vertical: 15, horizontal: 0),
+                      isDense: false,
+                      filled: false,
+                    ),
                   style: TextStyle(fontSize: 16),
+                  textAlignVertical: TextAlignVertical.center,
                   validator: (value) {
+                    // Always return null - we handle validation and error display manually
+                    // This prevents TextFormField from changing its internal layout
+                    String? error;
                     if (value == null || value.trim().isEmpty) {
-                      return AppLocalizations.of(context)!.translate('name_required');
+                      error = AppLocalizations.of(context)!.translate('name_required');
+                    } else if (value.trim().length < 2) {
+                      error = AppLocalizations.of(context)!.translate('name_length_error');
                     }
-                    if (value.trim().length < 2) {
-                      return AppLocalizations.of(context)!.translate('name_length_error');
-                    }
+                    
+                    setState(() {
+                      _nameError = error;
+                    });
+                    
+                    // Always return null to prevent any layout changes
                     return null;
                   },
                   autofillHints: [AutofillHints.name],
+                  onChanged: (value) {
+                    if (_nameError != null) {
+                      setState(() {
+                        _nameError = null;
+                      });
+                    }
+                  },
+                  ),
                 ),
               ),
               SizedBox(width: 16),
             ],
           ),
+        ),
+        SizedBox(height: 6),
+        SizedBox(
+          height: 18,
+          child: _nameError != null
+              ? Padding(
+                  padding: const EdgeInsets.only(left: 4.0),
+                  child: Align(
+                    alignment: Alignment.centerLeft,
+                    child: Text(
+                      _nameError!,
+                      style: TextStyle(
+                        color: Colors.red,
+                        fontSize: 12,
+                      ),
+                    ),
+                  ),
+                )
+              : SizedBox.shrink(),
         ),
       ],
     );
@@ -992,30 +1103,59 @@ class _InvitationScreenState extends State<InvitationScreen> {
                     Icon(Icons.phone, color: primaryColor, size: 22),
                     SizedBox(width: 12),
                     Expanded(
-                      child: TextFormField(
-                        controller: _phoneController,
-                        keyboardType: TextInputType.phone,
-                        decoration: InputDecoration(
-                          hintText: AppLocalizations.of(context)!.translate('phone_number_hint'),
-                          border: InputBorder.none,
-                          hintStyle: TextStyle(color: Colors.grey.shade500, fontSize: 16),
-                        ),
+                      child: SizedBox(
+                        height: 56,
+                        child: TextFormField(
+                          controller: _phoneController,
+                          keyboardType: TextInputType.phone,
+                          decoration: InputDecoration(
+                            hintText: AppLocalizations.of(context)!.translate('phone_number_hint'),
+                            border: InputBorder.none,
+                            enabledBorder: InputBorder.none,
+                            focusedBorder: InputBorder.none,
+                            errorBorder: InputBorder.none,
+                            focusedErrorBorder: InputBorder.none,
+                            disabledBorder: InputBorder.none,
+                            hintStyle: TextStyle(color: Colors.grey.shade500, fontSize: 16),
+                            errorStyle: TextStyle(height: 0, fontSize: 0),
+                            errorText: null,
+                            contentPadding: EdgeInsets.symmetric(vertical: 15, horizontal: 0),
+                            isDense: false,
+                            filled: false,
+                          ),
                         style: TextStyle(fontSize: 16),
-                        onChanged: (value) => _formatPhoneNumber(),
+                        textAlignVertical: TextAlignVertical.center,
+                        onChanged: (value) {
+                          _formatPhoneNumber();
+                          if (_phoneError != null) {
+                            setState(() {
+                              _phoneError = null;
+                            });
+                          }
+                        },
                         validator: (value) {
+                          // Always return null - we handle validation and error display manually
+                          // This prevents TextFormField from changing its internal layout
+                          String? error;
                           if (value == null || value.trim().isEmpty) {
-                            return AppLocalizations.of(context)!.translate('phone_required');
+                            error = AppLocalizations.of(context)!.translate('phone_required');
+                          } else {
+                            // Get digits only for validation
+                            final digitsOnly = value.replaceAll(RegExp(r'[^0-9]'), '');
+                            if (!_isValidPhone(digitsOnly, _selectedCountryCode)) {
+                              error = 'Please enter a valid phone number';
+                            }
                           }
-
-                          // Get digits only for validation
-                          final digitsOnly = value.replaceAll(RegExp(r'[^0-9]'), '');
-                          if (!_isValidPhone(digitsOnly, _selectedCountryCode)) {
-                            return AppLocalizations.of(context)!.translate('phone_invalid_format') ??
-                                'Please enter a valid phone number for this country';
-                          }
+                          
+                          setState(() {
+                            _phoneError = error;
+                          });
+                          
+                          // Always return null to prevent any layout changes
                           return null;
                         },
                         autofillHints: [AutofillHints.telephoneNumber],
+                        ),
                       ),
                     ),
                     SizedBox(width: 16),
@@ -1026,16 +1166,35 @@ class _InvitationScreenState extends State<InvitationScreen> {
           ],
         ),
         SizedBox(height: 8),
-        // Country-specific hint
-        Padding(
-          padding: const EdgeInsets.only(left: 4.0),
-          child: Text(
-            _getCountryPhoneHint(),
-            style: TextStyle(
-              fontSize: 12,
-              color: Colors.grey[600],
-            ),
-          ),
+        SizedBox(
+          height: 18,
+          child: _phoneError != null
+              ? Padding(
+                  padding: const EdgeInsets.only(left: 4.0),
+                  child: Align(
+                    alignment: Alignment.centerLeft,
+                    child: Text(
+                      _phoneError!,
+                      style: TextStyle(
+                        color: Colors.red,
+                        fontSize: 12,
+                      ),
+                    ),
+                  ),
+                )
+              : Padding(
+                  padding: const EdgeInsets.only(left: 4.0),
+                  child: Align(
+                    alignment: Alignment.centerLeft,
+                    child: Text(
+                      _getCountryPhoneHint(),
+                      style: TextStyle(
+                        fontSize: 12,
+                        color: Colors.grey[600],
+                      ),
+                    ),
+                  ),
+                ),
         ),
       ],
     );
@@ -1077,31 +1236,79 @@ class _InvitationScreenState extends State<InvitationScreen> {
               Icon(Icons.email, color: primaryColor, size: 22),
               SizedBox(width: 12),
               Expanded(
-                child: TextFormField(
-                  controller: _emailController,
-                  keyboardType: TextInputType.emailAddress,
-                  decoration: InputDecoration(
-                    hintText: AppLocalizations.of(context)!.translate('caregiver_email_hint'),
-                    border: InputBorder.none,
-                    hintStyle: TextStyle(color: Colors.grey.shade500, fontSize: 16),
-                  ),
-                  style: TextStyle(fontSize: 16),
-                  validator: (value) {
+                child: SizedBox(
+                  height: 56,
+                  child: TextFormField(
+                    controller: _emailController,
+                    keyboardType: TextInputType.emailAddress,
+                    decoration: InputDecoration(
+                      hintText: AppLocalizations.of(context)!.translate('caregiver_email_hint'),
+                      border: InputBorder.none,
+                      enabledBorder: InputBorder.none,
+                      focusedBorder: InputBorder.none,
+                      errorBorder: InputBorder.none,
+                      focusedErrorBorder: InputBorder.none,
+                      disabledBorder: InputBorder.none,
+                      hintStyle: TextStyle(color: Colors.grey.shade500, fontSize: 16),
+                      errorStyle: TextStyle(height: 0, fontSize: 0),
+                      errorText: null,
+                      contentPadding: EdgeInsets.symmetric(vertical: 15, horizontal: 0),
+                      isDense: false,
+                      filled: false,
+                    ),
+                    style: TextStyle(fontSize: 16),
+                    textAlignVertical: TextAlignVertical.center,
+                    validator: (value) {
+                    // Always return null - we handle validation and error display manually
+                    // This prevents TextFormField from changing its internal layout
+                    String? error;
                     if (value == null || value.trim().isEmpty) {
-                      return AppLocalizations.of(context)!.translate('email_required');
-                    }
-                    if (!_isValidEmail(value.trim())) {
-                      return AppLocalizations.of(context)!.translate('email_invalid_format') ??
+                      error = AppLocalizations.of(context)!.translate('email_required');
+                    } else if (!_isValidEmail(value.trim())) {
+                      error = AppLocalizations.of(context)!.translate('email_invalid_format') ??
                           'Please enter a valid email address';
                     }
+                    
+                    setState(() {
+                      _emailError = error;
+                    });
+                    
+                    // Always return null to prevent any layout changes
                     return null;
                   },
                   autofillHints: [AutofillHints.email],
+                  onChanged: (value) {
+                    if (_emailError != null) {
+                      setState(() {
+                        _emailError = null;
+                      });
+                    }
+                  },
+                  ),
                 ),
               ),
               SizedBox(width: 16),
             ],
           ),
+        ),
+        SizedBox(height: 6),
+        SizedBox(
+          height: 18,
+          child: _emailError != null
+              ? Padding(
+                  padding: const EdgeInsets.only(left: 4.0),
+                  child: Align(
+                    alignment: Alignment.centerLeft,
+                    child: Text(
+                      _emailError!,
+                      style: TextStyle(
+                        color: Colors.red,
+                        fontSize: 12,
+                      ),
+                    ),
+                  ),
+                )
+              : SizedBox.shrink(),
         ),
       ],
     );

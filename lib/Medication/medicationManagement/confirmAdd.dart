@@ -34,7 +34,6 @@ class _MedReviewPageState extends State<MedReviewPage> {
   
   final List<String> frequencyOptions = [
     'Once daily', 'Twice a day', '3 times a day', '4 times a day',
-    'Every 4 hours', 'Every 6 hours', 'Every 8 hours', 'Every 12 hours',
     'Weekly', 'As needed',
   ];
 
@@ -120,11 +119,13 @@ class _MedReviewPageState extends State<MedReviewPage> {
       }
 
       if (_medication.dosageQuantity > maxLimit && !_highDosageConfirmed) {
+        // Double check just in case, though usually handled in edit dialog
         bool confirm = await _showHighDosageWarning(_medication.dosageQuantity, _medication.dosageUnit);
         if (!confirm) {
           setState(() => _isSaving = false);
           return;
         }
+        // If confirmed here (unlikely flow but possible), set flag
         _highDosageConfirmed = true;
       }
 
@@ -702,10 +703,12 @@ class _MedReviewPageState extends State<MedReviewPage> {
               TextField(
                 controller: qtyController,
                 keyboardType: const TextInputType.numberWithOptions(decimal: true),
+                inputFormatters: [FilteringTextInputFormatter.allow(RegExp(r'^\d*\.?\d{0,2}'))],
                 decoration: InputDecoration(
                   labelText: AppLocalizations.of(context)!.translate('quantity_label'),
                   hintText: "e.g., 1, 0.5",
                   errorText: qtyError,
+                  errorMaxLines: 3,
                 ),
                 onChanged: (_) {
                   if (qtyError != null) {
@@ -734,18 +737,22 @@ class _MedReviewPageState extends State<MedReviewPage> {
               onPressed: () {
                 final double? qty = double.tryParse(qtyController.text);
                 
-                if (qty == null || qty <= 0) {
+                if (qty == null || qty <= 0 || qtyController.text.endsWith('.')) {
                    setDialogState(() {
-                     qtyError = AppLocalizations.of(context)!.translate('dosage_error');
+                     if (qtyController.text.endsWith('.')) {
+                        qtyError = AppLocalizations.of(context)!.translate('enter_valid_number');
+                     } else {
+                        qtyError = AppLocalizations.of(context)!.translate('dosage_error');
+                     }
                    });
                    return;
                 }
                 
                 // Unit-specific validation
-                final bool isIntegerType = ['capsule(s)', 'patch', 'suppository', 'piece(s)'].contains(currentUnit);
+                final bool isIntegerType = ['tablet(s)', 'capsule(s)', 'pill', 'patch', 'suppository', 'piece(s)'].contains(currentUnit);
                 if (isIntegerType && qty % 1 != 0) {
                      setDialogState(() {
-                       qtyError = "Must be a whole number for this unit";
+                       qtyError = AppLocalizations.of(context)!.translate('whole_numbers_only');
                      });
                      return;
                 }
@@ -771,9 +778,15 @@ class _MedReviewPageState extends State<MedReviewPage> {
                 }
 
                 if (qty > maxLimit) {
-                    setDialogState(() {
-                       String msg = AppLocalizations.of(context)!.translate('dosage_limit_error') ?? 'Maximum limit is';
-                       qtyError = "$msg ${maxLimit % 1 == 0 ? maxLimit.toInt() : maxLimit}";
+                    _showHighDosageWarning(qty, currentUnit).then((confirmed) {
+                       if (confirmed == true) {
+                          setState(() {
+                            _medication.dosageQuantity = qty;
+                            _medication.dosageUnit = currentUnit;
+                            _highDosageConfirmed = true;
+                          });
+                          Navigator.pop(context);
+                       }
                     });
                     return;
                 }
@@ -1048,8 +1061,8 @@ class _MedReviewPageState extends State<MedReviewPage> {
     return InkWell(
       onTap: onTap,
       child: Container(
-        height: 50,
-        padding: const EdgeInsets.symmetric(horizontal: 12),
+        constraints: const BoxConstraints(minHeight: 50),
+        padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
         decoration: BoxDecoration(
           color: Colors.grey.shade100,
           borderRadius: BorderRadius.circular(8),
@@ -1059,11 +1072,13 @@ class _MedReviewPageState extends State<MedReviewPage> {
           children: [
             Icon(Icons.calendar_today, color: Color(0xFF2E96B2), size: 20),
             const SizedBox(width: 12),
-            Text(
-              date != null ? "${date.day}/${date.month}/${date.year}" : label,
-              style: TextStyle(
-                fontSize: 16,
-                color: date != null ? Colors.black87 : Colors.grey.shade600,
+            Expanded(
+              child: Text(
+                date != null ? "${date.day}/${date.month}/${date.year}" : label,
+                style: TextStyle(
+                  fontSize: 16,
+                  color: date != null ? Colors.black87 : Colors.grey.shade600,
+                ),
               ),
             ),
           ],
@@ -1322,10 +1337,6 @@ class _MedReviewPageState extends State<MedReviewPage> {
       'Twice a day': loc.translate('freq_twice_day'),
       '3 times a day': loc.translate('freq_3_times_day'),
       '4 times a day': loc.translate('freq_4_times_day'),
-      'Every 4 hours': loc.translate('freq_every_4_hours'),
-      'Every 6 hours': loc.translate('freq_every_6_hours'),
-      'Every 8 hours': loc.translate('freq_every_8_hours'),
-      'Every 12 hours': loc.translate('freq_every_12_hours'),
       'Weekly': loc.translate('freq_weekly'),
       'As needed': loc.translate('freq_as_needed'),
 
@@ -1451,12 +1462,24 @@ class _StockEditDialogState extends State<_StockEditDialog> {
     return ['tablet', 'capsule', 'pill', 'suppository', 'unit_tablet', 'unit_capsule'].any((k) => u.contains(k));
   }
 
+  String _formatValue(double value) {
+    if (value % 1 == 0) return value.toInt().toString();
+    String formatted = value.toStringAsFixed(2);
+    if (formatted.endsWith('.00')) {
+      return formatted.substring(0, formatted.length - 3);
+    } else if (formatted.endsWith('0')) {
+      return formatted.substring(0, formatted.length - 1);
+    } else {
+      return formatted;
+    }
+  }
+
   @override
   void initState() {
     super.initState();
-    controller = TextEditingController(text: widget.initialStock % 1 == 0 ? widget.initialStock.toInt().toString() : widget.initialStock.toString());
+    controller = TextEditingController(text: _formatValue(widget.initialStock));
     if (widget.currentPackageSize != null && widget.currentPackageSize! > 0) {
-       containerSizeCtrl.text = widget.currentPackageSize!.toStringAsFixed(widget.currentPackageSize! % 1 == 0 ? 0 : 1);
+       containerSizeCtrl.text = _formatValue(widget.currentPackageSize!);
        // Also enable calculator by default if package size is known?
        showCalculator = true;
     }
@@ -1483,55 +1506,72 @@ class _StockEditDialogState extends State<_StockEditDialog> {
     // Only calculate if both are valid numbers
     if (size != null && count != null) {
        final total = size * count;
+       
+       if (isIntegerUnit) {
+         _isDecimalError = (total % 1 != 0);
+       } else {
+         _isDecimalError = false;
+       }
+
        if (total % 1 == 0) {
          controller.text = total.toInt().toString();
        } else {
-         controller.text = total.round().toString();
+         // Use up to 2 decimal places, trimming trailing zeros
+         String formatted = total.toStringAsFixed(2);
+         if (formatted.endsWith('.00')) {
+           controller.text = formatted.substring(0, formatted.length - 3);
+         } else if (formatted.endsWith('0')) {
+           controller.text = formatted.substring(0, formatted.length - 1);
+         } else {
+           controller.text = formatted;
+         }
        }
     }
   }
 
   void _validateMainInput(String val) {
-     final isValidNum = double.tryParse(val) != null;
-     
-     setState(() {
-       _hasFormatError = !isValidNum && val.isNotEmpty;
-       
-       if (isValidNum && isIntegerUnit) {
-         final d = double.parse(val);
-         _isDecimalError = (d % 1 != 0);
-       } else {
-         _isDecimalError = false;
-       }
-     });
+    final isValidNum = double.tryParse(val) != null;
+    
+    setState(() {
+      _hasFormatError = !isValidNum && val.isNotEmpty;
+      
+      if (isValidNum && isIntegerUnit) {
+        final d = double.parse(val);
+        _isDecimalError = (d % 1 != 0);
+      } else {
+        _isDecimalError = false;
+      }
+    });
   }
 
   void _validateAndCalculate(String val, bool isSize) {
-     // Validate based on unit type
-     // Size per pack might be double (e.g. 100ml bottle), but count of packs is usually integer? 
-     // Actually count of packs can be 1.5 bottles.
-     // However, size per pack logic:
-     // If Unit is "tablet", size must be Integer? Usually yes. "30.5 tablets per pack" is rare.
-     
-     final isInt = isIntegerUnit && isSize; // For size specifically
-     final pattern = isInt ? r'^\d+$' : r'^\d*\.?\d*$';
-     
-     final isValid = RegExp(pattern).hasMatch(val);
+     if (val.isEmpty) {
+       setState(() {
+         if (isSize) _sizeError = null;
+         else _qtyError = null;
+       });
+       return;
+     }
+
+     final isInt = isSize ? isIntegerUnit : true; 
+     final isValidNum = double.tryParse(val) != null;
      
      setState(() {
-        final errorMsg = isValid ? null : (isInt ? AppLocalizations.of(context)!.translate('whole_numbers_only') : AppLocalizations.of(context)!.translate('numbers_only'));
-        if (isSize) {
-           _sizeError = errorMsg;
+        if (!isValidNum) {
+          if (isSize) _sizeError = AppLocalizations.of(context)!.translate('numbers_only');
+          else _qtyError = AppLocalizations.of(context)!.translate('numbers_only');
         } else {
-           // Count enforced to integer
-           if (RegExp(r'^\d+$').hasMatch(val)) {
-             _qtyError = null;
-           } else {
-             _qtyError = AppLocalizations.of(context)!.translate('whole_numbers_only');
-           }
+          final d = double.parse(val);
+          if (isInt && (d % 1 != 0)) {
+            if (isSize) _sizeError = AppLocalizations.of(context)!.translate('whole_numbers_only');
+            else _qtyError = AppLocalizations.of(context)!.translate('whole_numbers_only');
+          } else {
+            if (isSize) _sizeError = null;
+            else _qtyError = null;
+          }
         }
         
-        if (isValid && _qtyError == null) {
+        if (_sizeError == null && _qtyError == null) {
            _calculateTotal();
         }
      });
@@ -1575,7 +1615,9 @@ class _StockEditDialogState extends State<_StockEditDialog> {
                 child: TextField(
                   controller: ctrl,
                   keyboardType: TextInputType.numberWithOptions(decimal: !isInteger),
-                  inputFormatters: isInteger ? [FilteringTextInputFormatter.digitsOnly] : [],
+                  inputFormatters: isInteger 
+                      ? [FilteringTextInputFormatter.digitsOnly] 
+                      : [FilteringTextInputFormatter.allow(RegExp(r'^\d*\.?\d{0,2}'))],
                   onChanged: onChanged,
                   style: const TextStyle(fontSize: 14),
                   decoration: InputDecoration(
@@ -1589,16 +1631,15 @@ class _StockEditDialogState extends State<_StockEditDialog> {
             ],
           ),
         ),
-        Padding(
-          padding: const EdgeInsets.only(left: 4, top: 4),
-          child: ConstrainedBox(
-            constraints: const BoxConstraints(minHeight: 14),
+        if (errorText != null && errorText.isNotEmpty)
+          Padding(
+            padding: const EdgeInsets.only(left: 4, top: 4),
             child: Text(
-              errorText ?? "", 
-              style: const TextStyle(color: Colors.red, fontSize: 10),
+              errorText, 
+              style: const TextStyle(color: Colors.red, fontSize: 11), // Slightly larger, clear font
+              softWrap: true,
             ),
           ),
-        ),
       ],
     );
   }
@@ -1682,6 +1723,7 @@ class _StockEditDialogState extends State<_StockEditDialog> {
                    TextField(
                       controller: controller,
                       keyboardType: const TextInputType.numberWithOptions(decimal: true),
+                      inputFormatters: [FilteringTextInputFormatter.allow(RegExp(r'^\d*\.?\d{0,2}'))],
                       // Allow typing decimals to show error message
                       autofocus: true,
                       decoration: InputDecoration(
@@ -1800,7 +1842,7 @@ class _StockEditDialogState extends State<_StockEditDialog> {
           child: Text(AppLocalizations.of(context)!.translate('cancel'))
         ),
         TextButton(
-          onPressed: (_hasFormatError || _isDecimalError || controller.text.isEmpty) ? null : () {
+          onPressed: (_hasFormatError || _isDecimalError || controller.text.isEmpty || (showCalculator && (_sizeError != null || _qtyError != null))) ? null : () {
             final double? val = double.tryParse(controller.text);
             if (val == null || val < 0) {
               setState(() {

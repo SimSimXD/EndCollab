@@ -46,6 +46,16 @@ class _MedRefillPageState extends State<MedRefillPage> {
     // Listen to text changes in both fields
     remainingCtrl.addListener(_checkFields);
     alertCtrl.addListener(_checkFields);
+
+    // Pre-fill calculator fields if a package size already exists from previous steps
+    if (widget.medication.packageSize != null && widget.medication.packageSize! > 0) {
+      final formattedSize = _formatNumber(widget.medication.packageSize!);
+      containerSizeCtrl.text = formattedSize;
+      containerSizeAlertCtrl.text = formattedSize;
+      // Auto-expand calculators if size is known
+      _showCalculator = true;
+      _showCalculatorAlert = true;
+    }
   }
 
   @override
@@ -80,8 +90,17 @@ class _MedRefillPageState extends State<MedRefillPage> {
       if (total % 1 == 0) {
         remainingCtrl.text = total.toInt().toString();
       } else {
-        remainingCtrl.text = total.toStringAsFixed(1);
+        // Use up to 2 decimal places, trimming trailing zeros
+        String formatted = total.toStringAsFixed(2);
+        if (formatted.endsWith('.00')) {
+          remainingCtrl.text = formatted.substring(0, formatted.length - 3);
+        } else if (formatted.endsWith('0')) {
+          remainingCtrl.text = formatted.substring(0, formatted.length - 1);
+        } else {
+          remainingCtrl.text = formatted;
+        }
       }
+      _checkFields();
     }
   }
 
@@ -101,8 +120,17 @@ class _MedRefillPageState extends State<MedRefillPage> {
       if (total % 1 == 0) {
         alertCtrl.text = total.toInt().toString();
       } else {
-        alertCtrl.text = total.toStringAsFixed(1);
+        // Use up to 2 decimal places, trimming trailing zeros
+        String formatted = total.toStringAsFixed(2);
+        if (formatted.endsWith('.00')) {
+          alertCtrl.text = formatted.substring(0, formatted.length - 3);
+        } else if (formatted.endsWith('0')) {
+          alertCtrl.text = formatted.substring(0, formatted.length - 1);
+        } else {
+          alertCtrl.text = formatted;
+        }
       }
+      _checkFields();
     }
   }
 
@@ -123,7 +151,14 @@ class _MedRefillPageState extends State<MedRefillPage> {
 
   String _formatNumber(double num) {
     if (num % 1 == 0) return num.toInt().toString();
-    return num.toString();
+    String formatted = num.toStringAsFixed(2);
+    if (formatted.endsWith('.00')) {
+      return formatted.substring(0, formatted.length - 3);
+    } else if (formatted.endsWith('0')) {
+      return formatted.substring(0, formatted.length - 1);
+    } else {
+      return formatted;
+    }
   }
 
   bool _isNegative(String text) {
@@ -133,48 +168,66 @@ class _MedRefillPageState extends State<MedRefillPage> {
   }
 
   void _validateAndCalculate(String val, bool isSize) {
-     final isInt = isIntegerUnit && isSize;
-     final numberPattern = isInt ? r'^\d+$' : r'^\d*\.?\d*$';
-     final isValid = RegExp(numberPattern).hasMatch(val);
+     if (val.isEmpty) {
+       setState(() {
+         if (isSize) _sizeError = null;
+         else _qtyError = null;
+       });
+       return;
+     }
+
+     final isInt = isSize ? isIntegerUnit : true; 
+     final isValidNum = double.tryParse(val) != null;
      
      setState(() {
-        final errorMsg = isValid ? null : (isInt ? AppLocalizations.of(context)!.translate('whole_numbers_only') : AppLocalizations.of(context)!.translate('numbers_only'));
-        if (isSize) {
-           _sizeError = errorMsg;
+        if (!isValidNum) {
+          if (isSize) _sizeError = AppLocalizations.of(context)!.translate('numbers_only');
+          else _qtyError = AppLocalizations.of(context)!.translate('numbers_only');
         } else {
-            // Count must be integer
-           if (RegExp(r'^\d+$').hasMatch(val)) {
-             _qtyError = null;
-           } else {
-             _qtyError = AppLocalizations.of(context)!.translate('whole_numbers_only');
-           }
+          final d = double.parse(val);
+          if (isInt && (d % 1 != 0)) {
+            if (isSize) _sizeError = AppLocalizations.of(context)!.translate('whole_numbers_only');
+            else _qtyError = AppLocalizations.of(context)!.translate('whole_numbers_only');
+          } else {
+            if (isSize) _sizeError = null;
+            else _qtyError = null;
+          }
         }
         
-        if (isValid && _qtyError == null) {
+        if (_sizeError == null && _qtyError == null) {
            _updateTotalFromCalculator();
         }
      });
   }
 
   void _validateAndCalculateAlert(String val, bool isSize) {
-     final isInt = isIntegerUnit && isSize;
-     final numberPattern = isInt ? r'^\d+$' : r'^\d*\.?\d*$';
-     final isValid = RegExp(numberPattern).hasMatch(val);
+     if (val.isEmpty) {
+       setState(() {
+         if (isSize) _sizeAlertError = null;
+         else _qtyAlertError = null;
+       });
+       return;
+     }
+
+     final isInt = isSize ? isIntegerUnit : true; 
+     final isValidNum = double.tryParse(val) != null;
      
      setState(() {
-        final errorMsg = isValid ? null : (isInt ? AppLocalizations.of(context)!.translate('whole_numbers_only') : AppLocalizations.of(context)!.translate('numbers_only'));
-        if (isSize) {
-           _sizeAlertError = errorMsg;
+        if (!isValidNum) {
+          if (isSize) _sizeAlertError = AppLocalizations.of(context)!.translate('numbers_only');
+          else _qtyAlertError = AppLocalizations.of(context)!.translate('numbers_only');
         } else {
-           // Count must be integer
-           if (RegExp(r'^\d+$').hasMatch(val)) {
-             _qtyAlertError = null;
-           } else {
-             _qtyAlertError = AppLocalizations.of(context)!.translate('whole_numbers_only');
-           }
+          final d = double.parse(val);
+          if (isInt && (d % 1 != 0)) {
+            if (isSize) _sizeAlertError = AppLocalizations.of(context)!.translate('whole_numbers_only');
+            else _qtyAlertError = AppLocalizations.of(context)!.translate('whole_numbers_only');
+          } else {
+            if (isSize) _sizeAlertError = null;
+            else _qtyAlertError = null;
+          }
         }
         
-        if (isValid && _qtyAlertError == null) {
+        if (_sizeAlertError == null && _qtyAlertError == null) {
            _updateAlertFromCalculator();
         }
      });
@@ -194,7 +247,6 @@ class _MedRefillPageState extends State<MedRefillPage> {
       _remainingIsNegative = _isNegative(remainingText);
       _alertIsNegative = _isNegative(alertText);
 
-      // Check for decimal errors if unit requires integers
       _remainingIsDecimalError = false;
       _alertIsDecimalError = false;
       
@@ -218,12 +270,13 @@ class _MedRefillPageState extends State<MedRefillPage> {
     final isEnabled = remainingText.isNotEmpty &&
         alertText.isNotEmpty &&
         !_remainingHasError &&
-        !_remainingHasError &&
         !_alertHasError &&
         !_remainingIsNegative &&
         !_alertIsNegative &&
         !_remainingIsDecimalError &&
-        !_alertIsDecimalError;
+        !_alertIsDecimalError &&
+        (!_showCalculator || (_sizeError == null && _qtyError == null)) &&
+        (!_showCalculatorAlert || (_sizeAlertError == null && _qtyAlertError == null));
 
     if (_isButtonEnabled != isEnabled) {
       setState(() {
@@ -237,13 +290,15 @@ class _MedRefillPageState extends State<MedRefillPage> {
     widget.medication.refillThreshold = double.tryParse(alertCtrl.text) ?? 0.0;
 
     // Save package size if calculator was used or size is entered
-    // Prioritize stock calculator, then alert calculator
+    // Check both, allowing the alert settings to update the package size if specified
     if (containerSizeCtrl.text.isNotEmpty) {
         final size = double.tryParse(containerSizeCtrl.text);
         if (size != null && size > 0) {
             widget.medication.packageSize = size;
         }
-    } else if (containerSizeAlertCtrl.text.isNotEmpty) {
+    }
+    
+    if (containerSizeAlertCtrl.text.isNotEmpty) {
         final size = double.tryParse(containerSizeAlertCtrl.text);
         if (size != null && size > 0) {
             widget.medication.packageSize = size;
@@ -636,22 +691,31 @@ class _MedRefillPageState extends State<MedRefillPage> {
                                             Row(
                                               children: [
                                                 Expanded(
-                                                  child: Column(
-                                                    crossAxisAlignment: CrossAxisAlignment.start,
-                                                    children: [
-                                                      Text(
-                                                        "${AppLocalizations.of(context)!.translate('size_per_pack')} (${_getLocalizedUnit()})",
-                                                        style: TextStyle(fontSize: 12, color: Colors.grey[700], fontWeight: FontWeight.w500),
-                                                      ),
-                                                      const SizedBox(height: 4),
-                                                      _buildCompactTextField(
-                                                        containerSizeCtrl,
-                                                        "e.g. 30",
-                                                        Icons.fullscreen,
-                                                        errorText: _sizeError,
-                                                        onChanged: (val) => _validateAndCalculate(val, true),
-                                                      ),
-                                                    ],
+                                                  child: Text(
+                                                    "${AppLocalizations.of(context)!.translate('size_per_pack')} (${_getLocalizedUnit()})",
+                                                    style: TextStyle(fontSize: 12, color: Colors.grey[700], fontWeight: FontWeight.w500),
+                                                  ),
+                                                ),
+                                                const SizedBox(width: 48), // Space for '×'
+                                                Expanded(
+                                                  child: Text(
+                                                    AppLocalizations.of(context)!.translate('quantity_label'),
+                                                    style: TextStyle(fontSize: 12, color: Colors.grey[700], fontWeight: FontWeight.w500),
+                                                  ),
+                                                ),
+                                              ],
+                                            ),
+                                            const SizedBox(height: 6),
+                                            Row(
+                                              crossAxisAlignment: CrossAxisAlignment.start,
+                                              children: [
+                                                Expanded(
+                                                  child: _buildCompactTextField(
+                                                    containerSizeCtrl,
+                                                    "e.g. 30",
+                                                    Icons.fullscreen,
+                                                    errorText: _sizeError,
+                                                    onChanged: (val) => _validateAndCalculate(val, true),
                                                   ),
                                                 ),
                                                 Padding(
@@ -659,23 +723,13 @@ class _MedRefillPageState extends State<MedRefillPage> {
                                                   child: Text('×', style: TextStyle(fontSize: 24, fontWeight: FontWeight.bold, color: const Color(0xFF2E96B2))),
                                                 ),
                                                 Expanded(
-                                                  child: Column(
-                                                    crossAxisAlignment: CrossAxisAlignment.start,
-                                                    children: [
-                                                      Text(
-                                                        AppLocalizations.of(context)!.translate('quantity_label'),
-                                                        style: TextStyle(fontSize: 12, color: Colors.grey[700], fontWeight: FontWeight.w500),
-                                                      ),
-                                                      const SizedBox(height: 4),
-                                                      _buildCompactTextField(
-                                                        containerCountCtrl,
-                                                        "e.g. 2",
-                                                        Icons.numbers,
-                                                        isInteger: true,
-                                                        errorText: _qtyError,
-                                                        onChanged: (val) => _validateAndCalculate(val, false),
-                                                      ),
-                                                    ],
+                                                  child: _buildCompactTextField(
+                                                    containerCountCtrl,
+                                                    "e.g. 2",
+                                                    Icons.numbers,
+                                                    isInteger: true,
+                                                    errorText: _qtyError,
+                                                    onChanged: (val) => _validateAndCalculate(val, false),
                                                   ),
                                                 ),
                                               ],
@@ -782,22 +836,31 @@ class _MedRefillPageState extends State<MedRefillPage> {
                                             Row(
                                               children: [
                                                 Expanded(
-                                                  child: Column(
-                                                    crossAxisAlignment: CrossAxisAlignment.start,
-                                                    children: [
-                                                      Text(
-                                                        "${AppLocalizations.of(context)!.translate('size_per_pack')} (${_getLocalizedUnit()})",
-                                                        style: TextStyle(fontSize: 12, color: Colors.grey[700], fontWeight: FontWeight.w500),
-                                                      ),
-                                                      const SizedBox(height: 4),
-                                                      _buildCompactTextField(
-                                                        containerSizeAlertCtrl,
-                                                        "e.g. 30",
-                                                        Icons.fullscreen,
-                                                        errorText: _sizeAlertError,
-                                                        onChanged: (val) => _validateAndCalculateAlert(val, true),
-                                                      ),
-                                                    ],
+                                                  child: Text(
+                                                    "${AppLocalizations.of(context)!.translate('size_per_pack')} (${_getLocalizedUnit()})",
+                                                    style: TextStyle(fontSize: 12, color: Colors.grey[700], fontWeight: FontWeight.w500),
+                                                  ),
+                                                ),
+                                                const SizedBox(width: 48), // Space for '×'
+                                                Expanded(
+                                                  child: Text(
+                                                    AppLocalizations.of(context)!.translate('quantity_label'),
+                                                    style: TextStyle(fontSize: 12, color: Colors.grey[700], fontWeight: FontWeight.w500),
+                                                  ),
+                                                ),
+                                              ],
+                                            ),
+                                            const SizedBox(height: 6),
+                                            Row(
+                                              crossAxisAlignment: CrossAxisAlignment.start,
+                                              children: [
+                                                Expanded(
+                                                  child: _buildCompactTextField(
+                                                    containerSizeAlertCtrl,
+                                                    "e.g. 30",
+                                                    Icons.fullscreen,
+                                                    errorText: _sizeAlertError,
+                                                    onChanged: (val) => _validateAndCalculateAlert(val, true),
                                                   ),
                                                 ),
                                                 Padding(
@@ -805,23 +868,13 @@ class _MedRefillPageState extends State<MedRefillPage> {
                                                   child: Text('×', style: TextStyle(fontSize: 24, fontWeight: FontWeight.bold, color: const Color(0xFF2E96B2))),
                                                 ),
                                                 Expanded(
-                                                  child: Column(
-                                                    crossAxisAlignment: CrossAxisAlignment.start,
-                                                    children: [
-                                                      Text(
-                                                        AppLocalizations.of(context)!.translate('quantity_label'),
-                                                        style: TextStyle(fontSize: 12, color: Colors.grey[700], fontWeight: FontWeight.w500),
-                                                      ),
-                                                      const SizedBox(height: 4),
-                                                      _buildCompactTextField(
-                                                        containerCountAlertCtrl,
-                                                        "e.g. 1",
-                                                        Icons.numbers,
-                                                        isInteger: true,
-                                                        errorText: _qtyAlertError,
-                                                        onChanged: (val) => _validateAndCalculateAlert(val, false),
-                                                      ),
-                                                    ],
+                                                  child: _buildCompactTextField(
+                                                    containerCountAlertCtrl,
+                                                    "e.g. 1",
+                                                    Icons.numbers,
+                                                    isInteger: true,
+                                                    errorText: _qtyAlertError,
+                                                    onChanged: (val) => _validateAndCalculateAlert(val, false),
                                                   ),
                                                 ),
                                               ],
@@ -949,6 +1002,7 @@ class _MedRefillPageState extends State<MedRefillPage> {
                 child: TextField(
                   controller: ctrl,
                   keyboardType: const TextInputType.numberWithOptions(decimal: true),
+                  inputFormatters: [FilteringTextInputFormatter.allow(RegExp(r'^\d*\.?\d{0,2}'))],
                   onChanged: onChanged,
                   decoration: InputDecoration(
                     border: InputBorder.none,
@@ -1006,7 +1060,9 @@ class _MedRefillPageState extends State<MedRefillPage> {
                 child: TextField(
                   controller: ctrl,
                   keyboardType: TextInputType.numberWithOptions(decimal: !isInteger),
-                  inputFormatters: isInteger ? [FilteringTextInputFormatter.digitsOnly] : [],
+                  inputFormatters: isInteger 
+                      ? [FilteringTextInputFormatter.digitsOnly] 
+                      : [FilteringTextInputFormatter.allow(RegExp(r'^\d*\.?\d{0,2}'))],
                   onChanged: onChanged,
                   style: const TextStyle(fontSize: 14),
                   decoration: InputDecoration(

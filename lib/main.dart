@@ -28,6 +28,7 @@ import 'ReminderModule/reminderHome.dart';
 import 'dart:async';
 import 'package:flutter/foundation.dart';
 
+import 'package:flutter_dotenv/flutter_dotenv.dart';
 import 'package:care_companion/services/text_size_provider.dart';
 import 'package:care_companion/services/language_provider.dart';
 import 'package:care_companion/services/accessibility_provider.dart';
@@ -39,6 +40,7 @@ final GlobalKey<NavigatorState> navigatorKey = GlobalKey<NavigatorState>();
 
 void main() async {
   WidgetsFlutterBinding.ensureInitialized();
+  await dotenv.load(fileName: ".env");
 
   // Initialize Firebase FIRST (required before FCM)
   try {
